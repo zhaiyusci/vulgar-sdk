@@ -1,0 +1,235 @@
+import {useContext} from 'react';
+import {HostContext} from '../../plate-editor-context';
+'use client';
+
+import * as React from 'react';
+
+import type { DropdownMenuProps } from '@radix-ui/react-dropdown-menu';
+
+import {
+  Code2,
+  FileCodeIcon,
+  Heading1Icon,
+  Heading2Icon,
+  Heading3Icon,
+  Link2Icon,
+  ListIcon,
+  ListOrderedIcon,
+  MinusIcon,
+  PenToolIcon,
+  PilcrowIcon,
+  PlusIcon,
+  QuoteIcon,
+  RadicalIcon,
+  SquareIcon,
+  SuperscriptIcon,
+  TableOfContentsIcon,
+} from 'lucide-react';
+import { KEYS } from 'platejs';
+import { type PlateEditor, useEditorRef } from 'platejs/react';
+
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+  insertBlock,
+  insertInlineElement,
+} from '@/components/editor/transforms';
+import {insertEndnote} from '@/components/editor/insert-endnote';
+
+import { ToolbarButton, ToolbarMenuGroup } from './toolbar';
+
+type Group = {
+  group: string;
+  items: Item[];
+};
+
+type Item = {
+  icon: React.ReactNode;
+  value: string;
+  onSelect: (editor: PlateEditor, value: string) => void;
+  focusEditor?: boolean;
+  label?: string;
+};
+
+const groups: Group[] = [
+  {
+    group: 'Basic blocks',
+    items: [
+      {
+        icon: <PilcrowIcon />,
+        label: 'Paragraph',
+        value: KEYS.p,
+      },
+      {
+        icon: <Heading1Icon />,
+        label: 'Heading 1',
+        value: 'h1',
+      },
+      {
+        icon: <Heading2Icon />,
+        label: 'Heading 2',
+        value: 'h2',
+      },
+      {
+        icon: <Heading3Icon />,
+        label: 'Heading 3',
+        value: 'h3',
+      },
+      {
+        icon: <FileCodeIcon />,
+        label: 'Code',
+        value: KEYS.codeBlock,
+      },
+      {
+        icon: <QuoteIcon />,
+        label: 'Quote',
+        value: KEYS.blockquote,
+      },
+      {
+        icon: <MinusIcon />,
+        label: 'Divider',
+        value: KEYS.hr,
+      },
+    ].map((item) => ({
+      ...item,
+      onSelect: (editor, value) => {
+        insertBlock(editor, value);
+      },
+    })),
+  },
+  {
+    group: 'Lists',
+    items: [
+      {
+        icon: <ListIcon />,
+        label: 'Bulleted list',
+        value: KEYS.ul,
+      },
+      {
+        icon: <ListOrderedIcon />,
+        label: 'Numbered list',
+        value: KEYS.ol,
+      },
+      {
+        icon: <SquareIcon />,
+        label: 'To-do list',
+        value: KEYS.listTodo,
+      },
+    ].map((item) => ({
+      ...item,
+      onSelect: (editor, value) => {
+        insertBlock(editor, value);
+      },
+    })),
+  },
+  {
+    group: 'Advanced blocks',
+    items: [
+      {
+        icon: <TableOfContentsIcon />,
+        label: 'Table of contents',
+        value: KEYS.toc,
+      },
+      {
+        focusEditor: false,
+        icon: <RadicalIcon />,
+        label: 'Equation',
+        value: KEYS.equation,
+      },
+      {
+        icon: <PenToolIcon />,
+        label: 'Excalidraw',
+        value: KEYS.excalidraw,
+      },
+      {
+        icon: <Code2 />,
+        label: 'Code Drawing',
+        value: KEYS.codeDrawing,
+      },
+    ].map((item) => ({
+      ...item,
+      onSelect: (editor, value) => {
+        insertBlock(editor, value);
+      },
+    })),
+  },
+  {
+    group: 'Inline',
+    items: [
+      {
+        icon: <Link2Icon />,
+        label: 'Link',
+        value: KEYS.link,
+      },
+      {
+        focusEditor: true,
+        icon: <SuperscriptIcon />,
+        label: 'Endnote',
+        value: 'action_footnote',
+      },
+      {
+        focusEditor: false,
+        icon: <RadicalIcon />,
+        label: 'Inline Equation',
+        value: KEYS.inlineEquation,
+      },
+    ].map((item) => ({
+      ...item,
+      onSelect: (editor, value) => {
+        insertInlineElement(editor, value);
+      },
+    })),
+  },
+];
+
+export function InsertToolbarButton(props: DropdownMenuProps) {
+  const editor = useEditorRef();
+  const host=useContext(HostContext);
+  const [open, setOpen] = React.useState(false);
+  const keptInsertionFocus=React.useRef(false);
+
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen} modal={false} {...props}>
+      <DropdownMenuTrigger asChild>
+        <ToolbarButton pressed={open} tooltip="Insert" isDropdown>
+          <PlusIcon />
+        </ToolbarButton>
+      </DropdownMenuTrigger>
+
+      <DropdownMenuContent
+        onCloseAutoFocus={event=>{if(keptInsertionFocus.current){event.preventDefault();keptInsertionFocus.current=false;}}}
+        className="flex max-h-[500px] min-w-0 flex-col overflow-y-auto"
+        align="start"
+      >
+        {groups.map(({ group, items: nestedItems }) => (
+          <ToolbarMenuGroup key={group} label={group}>
+            {nestedItems.map(({ icon, label, value, onSelect }) => (
+              <DropdownMenuItem
+                key={value}
+                className="min-w-[180px]"
+                onSelect={() => {
+                  if((value===KEYS.equation||value===KEYS.inlineEquation)&&host){
+                    keptInsertionFocus.current=true;
+                    host.insertFormula(value===KEYS.equation);return;
+                  }
+                  if(value==='action_footnote'){
+                    keptInsertionFocus.current=true;insertEndnote(editor,host??undefined);return;
+                  }
+                  onSelect(editor, value);
+                  editor.tf.focus();
+                }}
+              >
+                {icon}
+                {label}
+              </DropdownMenuItem>
+            ))}
+          </ToolbarMenuGroup>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

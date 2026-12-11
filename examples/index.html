@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Vulgar SDK · Document editor</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; color: #202a37; background: #f3f5f7; font: 15px/1.5 system-ui, sans-serif; }
+    header, .tools { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+    header { background: white; padding: 15px 24px; border-bottom: 1px solid #d7dee5; }
+    h1 { font-size: 19px; margin: 0 auto 0 0; font-weight: 650; }
+    button, input { font: inherit; border: 1px solid #c6ced8; border-radius: 6px; color: inherit; background: white; padding: 7px 12px; }
+    input { width: 80px; padding-inline: 8px; }
+    button, summary { cursor: pointer; }
+    #render { color: white; background: #176652; border-color: #176652; }
+    button:disabled { opacity: .55; cursor: wait; }
+    main { display: grid; grid-template-columns: minmax(0, 3fr) minmax(340px, 2fr); gap: 18px; padding: 18px 24px; }
+    section { min-width: 0; }
+    h2 { font-size: 16px; font-weight: 600; margin: 0; }
+    .tools { justify-content: space-between; min-height: 44px; margin-bottom: 10px; }
+    #editor, #preview { display: block; width: 100%; background: white; border: 1px solid #d7dee5; border-radius: 8px; overflow: hidden; }
+    #editor { height: max(500px, calc(100dvh - 170px)); }
+    #preview { height: max(320px, calc(100dvh - 340px)); }
+    #status, #metrics { color: #576577; font-size: 14px; }
+    #status[data-error] { color: #b32828; }
+    #metrics { margin: 12px 0; min-height: 1.5em; }
+    details { border-top: 1px solid #d7dee5; padding-top: 12px; }
+    pre { margin: 12px 0; padding: 12px; background: white; overflow: auto; max-height: 320px; font-size: 13px; }
+    @media (max-width: 900px) {
+      main { grid-template-columns: 1fr; padding: 12px; }
+      header { padding: 12px; }
+      #editor { height: 65dvh; min-height: 480px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Vulgar SDK</h1>
+    <span id="status" role="status">Loading the editor…</span>
+    <button id="save" disabled>Download .vulgar</button>
+    <button id="render" disabled>Capture &amp; render</button>
+  </header>
+  <main>
+    <section>
+      <div class="tools"><h2>Document editor</h2></div>
+      <div id="editor"></div>
+    </section>
+    <section>
+      <div class="tools">
+        <h2>Print preview</h2>
+        <label>Width <input id="width" type="number" min="120" max="14400" value="320" required> pt</label>
+      </div>
+      <iframe id="preview" sandbox title="Rendered document"></iframe>
+      <p id="metrics"></p>
+      <details>
+        <summary>Captured editor layout</summary>
+        <pre id="layout"></pre>
+      </details>
+      <p><button id="html" disabled>Download preview HTML</button></p>
+    </section>
+  </main>
+  <script type="module">
+    import {mountDocumentEditor, createPrintRenderer} from '/client/index.js';
+
+    // Draw an offline illustration for the sample's native image node.
+    function wavePlot() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 800;
+      canvas.height = 200;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#f4f8f7';
+      ctx.fillRect(0, 0, 800, 200);
+      ctx.strokeStyle = '#a8c2bc';
+      ctx.beginPath();
+      ctx.moveTo(20, 100);
+      ctx.lineTo(780, 100);
+      ctx.stroke();
+      ctx.strokeStyle = '#176652';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      for (let x = 0; x <= 760; x++) {
+        const t = 6 * x / 760;
+        ctx.lineTo(20 + x, 100 - 83 * Math.exp(-0.4 * t) * Math.cos(2 * Math.PI * t));
+      }
+      ctx.stroke();
+      return canvas.toDataURL();
+    }
+
+    const sample = {
+      version: 1,
+      value: [
+        {type: 'h2', children: [{text: 'A damped oscillation'}]},
+        {type: 'p', children: [
+          {text: 'The amplitude starts at '},
+          {type: 'inline_equation', texExpression: 'A=1', children: [{text: ''}]},
+          {text: ' and decays at a rate of '},
+          {type: 'inline_equation', texExpression: '\\lambda=0.4', children: [{text: ''}]},
+          {text: ' per second.'},
+        ]},
+        {type: 'equation', texExpression: 'y(t)=Ae^{-\\lambda t}\\cos(2\\pi t)', numbered: true, children: [{text: ''}]},
+        {type: 'img', url: wavePlot(), alt: 'A cosine wave with decreasing amplitude', width: '100%', children: [{text: ''}]},
+        {type: 'p', children: [{text: 'Figure 1. ', bold: true}, {text: 'Displacement over six seconds.'}]},
+      ],
+    };
+
+    const get = id => document.getElementById(id);
+    const status = get('status');
+    let editor, renderer, html;
+
+    function showError(error) {
+      status.dataset.error = '';
+      status.textContent = error.message || String(error);
+    }
+    function download(name, contents, type) {
+      const url = URL.createObjectURL(new Blob([contents], {type}));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = name;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    }
+
+    // Measure the live DOM during capture. The renderer accepts the same native
+    // snapshot at a different width, independently of the editor's viewport.
+    async function render() {
+      if (!get('width').reportValidity()) return;
+      const widthPt = get('width').valueAsNumber;
+      get('render').disabled = true;
+      delete status.dataset.error;
+      status.textContent = 'Rendering…';
+      try {
+        const snapshot = await editor.captureLayout(({root, formulas, equationNumberCount, document}) => {
+          const origin = root.getBoundingClientRect();
+          const positions = Array.from(formulas, ([element, formula]) => {
+            const box = element.getBoundingClientRect();
+            return {display: formula.display, x: box.x - origin.x, y: box.y - origin.y, width: box.width, height: box.height};
+          });
+          return {document, positions, equationNumberCount};
+        });
+        const result = await renderer.document(snapshot.document, {widthPt});
+        const parsed = new DOMParser().parseFromString(result, 'text/html');
+        const height = parsed.querySelector('meta[name="vn-page-height-pt"]').content;
+        get('preview').srcdoc = html = result;
+        get('metrics').textContent = widthPt + ' × ' + height + ' pt · ' + snapshot.positions.length +
+          ' formulas · ' + snapshot.equationNumberCount + ' numbered';
+        get('layout').textContent = JSON.stringify({units: 'CSS pixels', formulas: snapshot.positions}, null, 2);
+        get('html').disabled = false;
+        status.textContent = 'Preview ready';
+      } catch (error) {
+        showError(error);
+      } finally {
+        get('render').disabled = false;
+      }
+    }
+
+    try {
+      const options = {baseUrl: '/assets/', locale: 'en'};
+      editor = await mountDocumentEditor(get('editor'), options);
+      editor.load(JSON.stringify(sample));
+      get('save').onclick = () => download('document.vulgar', editor.save(), 'application/json');
+      get('save').disabled = false;
+      renderer = await createPrintRenderer(options);
+      get('html').onclick = () => download('preview.html', html, 'text/html');
+      get('render').onclick = render;
+      await render();
+    } catch (error) {
+      showError(error);
+    }
+  </script>
+</body>
+</html>

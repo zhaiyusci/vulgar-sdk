@@ -1,0 +1,8 @@
+export function formulaTypesetSource(
+  source:string,display:boolean,numbered:boolean,print:boolean,intrinsic:boolean,
+):string {
+  const content=source||'\\vphantom{X}';
+  if(intrinsic)return print?'\\['+content+'\\]':content;
+  if(!display)return '\\('+content+'\\)';
+  return numbered?'\\begin{equation}'+content+'\\end{equation}':'\\['+content+'\\]';
+}

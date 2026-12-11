@@ -1,0 +1,464 @@
+'use client';
+
+import * as React from 'react';
+import {flushSync} from 'react-dom';
+
+import type { TFootnoteElement } from '@platejs/footnote';
+import { NodeApi, PathApi, type Path } from 'platejs';
+import { FootnoteReferencePlugin } from '@platejs/footnote/react';
+import type { PlateEditor, PlateElementProps } from 'platejs/react';
+
+import {
+  PlateElement,
+  useEditorSelector,
+  useFocused,
+  usePath,
+  useSelected,
+} from 'platejs/react';
+
+import {ReferencePreview} from '@/components/ui/reference-preview';
+import {
+  Popover,
+  PopoverAnchor,
+  PopoverContent,
+} from '@/components/ui/popover';
+import {
+  Command,
+  CommandGroup,
+  CommandItem,
+  CommandList,
+} from '@/components/ui/command';
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import {
+  InlineCombobox,
+  InlineComboboxContent,
+  InlineComboboxEmpty,
+  InlineComboboxGroup,
+  InlineComboboxInput,
+  InlineComboboxItem,
+} from '@/components/ui/inline-combobox';
+import {bibliographyItems} from '@/references';
+import {useBibliographyLibraries} from '@/use-bibliography';
+import {BibtexBibliography} from '@/components/ui/bibtex-bibliography';
+import {t} from '@/i18n';
+
+const NUMERIC_FOOTNOTE_QUERY = /^\d+$/;
+
+const getFootnotePreviewLabel = (text?: string) => {
+  const normalized = text?.replace(/\s+/g, ' ').trim();
+
+  if (!normalized) return 'Empty footnote';
+
+  return normalized.length > 48
+    ? `${normalized.slice(0, 45).trimEnd()}...`
+    : normalized;
+};
+
+const getReferenceContextLabel = (
+  editor: PlateEditor,
+  path: Path,
+  index: number
+) => {
+  const parentEntry = editor.api.parent(path);
+  const fallback = `Reference ${index + 1}`;
+
+  if (!parentEntry) return fallback;
+
+  const text = editor.api.string(parentEntry[1]);
+  const normalized = text.replace(/\s+/g, ' ').trim();
+
+  if (!normalized) return fallback;
+
+  return normalized.length > 56
+    ? `${normalized.slice(0, 53).trimEnd()}...`
+    : normalized;
+};
+
+export function FootnoteReferenceElement(
+  props: PlateElementProps<TFootnoteElement>
+) {
+  const { editor, element } = props;
+  const identifier = element.identifier ?? '';
+  const libraries=useBibliographyLibraries();
+  const number=useEditorSelector(current=>bibliographyItems(current.children,libraries).find(item=>item.kind==='endnote'&&item.identifier===identifier)?.number,[identifier,libraries]);
+  const footnoteApi = editor.getApi(FootnoteReferencePlugin).footnote;
+  const footnoteTransforms = editor.getTransforms(
+    FootnoteReferencePlugin
+  ).footnote;
+  const [hoverOpen, setHoverOpen] = React.useState(false);
+  const focused = useFocused();
+  const path = usePath();
+  const fallbackResolved =
+    identifier && footnoteApi ? footnoteApi.isResolved({ identifier }) : false;
+  const fallbackPreviewText =
+    identifier && footnoteApi
+      ? footnoteApi.definitionText({ identifier })
+      : undefined;
+  const livePreview = useEditorSelector(() => {
+    if (!hoverOpen || !identifier) return null;
+
+    return {
+      isResolved: footnoteApi.isResolved({ identifier }),
+      previewText: footnoteApi.definitionText({ identifier }),
+    };
+  }, [hoverOpen, identifier]);
+  const isResolved = livePreview?.isResolved ?? fallbackResolved;
+  const previewText = livePreview?.previewText ?? fallbackPreviewText;
+  const selected = useSelected();
+  const isSelectionInsideAtom = useEditorSelector(
+    (currentEditor) => {
+      const selection = currentEditor.selection;
+
+      if (!path || !selection) return false;
+
+      return (
+        PathApi.equals(selection.anchor.path, path.concat([0])) &&
+        PathApi.equals(selection.focus.path, path.concat([0])) &&
+        selection.anchor.offset === selection.focus.offset
+      );
+    },
+    [path]
+  );
+  const isReferenceSelected=focused&&(selected||isSelectionInsideAtom);
+
+  return (
+    <PlateElement
+      {...props}
+      as="span"
+      className="endnote-reference tex-reference group/footnote-ref"
+      attributes={{
+        ...props.attributes,
+        contentEditable: false,
+        draggable: true,
+        'data-endnote-selected':isReferenceSelected?'true':'false',
+        'data-reference-selected':isReferenceSelected?'true':'false',
+      }}
+    >
+      {props.children}
+      <ReferencePreview
+        open={hoverOpen}
+        onOpenChange={setHoverOpen}
+        entries={previewText?[{key:identifier,number,description:previewText}]:undefined}
+        fallback={!previewText&&identifier?(isResolved?t('No preview available.'):
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-6 rounded-xs px-2 text-[11px]"
+            onMouseDown={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              footnoteTransforms.createDefinition({ identifier });
+              setHoverOpen(false);
+            }}
+          >
+            {t('Create endnote')}
+          </Button>
+        ):undefined}
+      >
+          <button
+            type="button"
+            className={cn(
+              'tex-reference-content',
+              number?'text-blue-700':'text-red-600 underline decoration-wavy'
+            )}
+            aria-description={number?t('Endnote'):t('Unresolved or duplicate endnote')}
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              if(event.metaKey||event.ctrlKey){
+                if(isResolved)footnoteTransforms.focusDefinition({identifier});else footnoteTransforms.createDefinition({identifier});
+                return;
+              }
+              if(!path)return;
+              const rect=event.currentTarget.getBoundingClientRect();
+              const side=event.clientX<rect.left+3?'before':event.clientX>rect.right-3?'after':null;
+              const sibling=side?[...path.slice(0,-1),path[path.length-1]+(side==='after'?1:-1)]:undefined;
+              const adjacent=sibling?NodeApi.get(editor,sibling):undefined;
+              const point=adjacent&&typeof adjacent.text==='string'?{path:sibling!,offset:side==='after'?0:adjacent.text.length}:undefined;
+              flushSync(()=>editor.tf.select(point||editor.api.range(path)!));editor.tf.focus();
+            }}
+            onMouseDown={(event) => {
+              event.preventDefault();event.stopPropagation();
+            }}
+          >
+            [{number||'??'}]
+          </button>
+      </ReferencePreview>
+    </PlateElement>
+  );
+}
+
+export function FootnoteDefinitionElement(
+  props: PlateElementProps<TFootnoteElement>
+) {
+  const { editor, element } = props;
+  const identifier = element.identifier ?? '';
+  const libraries=useBibliographyLibraries();
+  const number=useEditorSelector(current=>bibliographyItems(current.children,libraries).find(item=>item.node===element)?.number,[element,libraries]);
+  const footnoteApi = editor.getApi(FootnoteReferencePlugin).footnote;
+  const footnoteTransforms = editor.getTransforms(
+    FootnoteReferencePlugin
+  ).footnote;
+  const path = usePath();
+  const definitionState = useEditorSelector(() => {
+    const isDuplicateDefinition =
+      !!path && !!footnoteApi.isDuplicateDefinition?.({ path });
+    const referenceItems =
+      !isDuplicateDefinition && identifier
+        ? footnoteApi
+            .references({ identifier })
+            .map((entry: any, index: number) => ({
+              index,
+              label: getReferenceContextLabel(editor, entry[1], index),
+            }))
+        : [];
+
+    return {
+      duplicateReplacementIdentifier: isDuplicateDefinition
+        ? footnoteApi.nextId?.()
+        : undefined,
+      isDuplicateDefinition,
+      path,
+      referenceItems,
+    };
+  }, [identifier, path]);
+  const isDuplicateDefinition = !!definitionState?.isDuplicateDefinition;
+  const duplicateReplacementIdentifier =
+    definitionState?.duplicateReplacementIdentifier;
+  const [referencePickerOpen, setReferencePickerOpen] = React.useState(false);
+  const referenceItems = definitionState?.referenceItems ?? [];
+  const hasMultipleReferences = referenceItems.length > 1;
+
+  return (
+    <PlateElement
+      {...props}
+      className={cn(
+        'mb-3',
+        isDuplicateDefinition &&
+          'rounded-md border border-amber-500/30 bg-amber-500/5 px-2 py-2'
+      )}
+    >
+      <BibtexBibliography beforeNode={element} />
+      <div className="flex items-start gap-2" data-bibliography-key={'endnote:'+identifier}>
+      <div contentEditable={false}>
+        {isDuplicateDefinition ? (
+          <div className="min-w-3 text-amber-700 text-xs tabular-nums">
+            [{number||'??'}]
+          </div>
+        ) : (
+          <Popover
+            open={referencePickerOpen}
+            onOpenChange={setReferencePickerOpen}
+          >
+            <PopoverAnchor asChild>
+              <button
+                type="button"
+                aria-expanded={
+                  hasMultipleReferences ? referencePickerOpen : undefined
+                }
+                aria-haspopup={hasMultipleReferences ? 'dialog' : undefined}
+                aria-label={t('Back to reference')+' '+(number||'??')}
+                className="min-w-3 cursor-pointer rounded-xs text-muted-foreground tabular-nums underline-offset-2 hover:text-foreground focus:ring-2 focus:ring-ring focus:ring-offset-1"
+                onClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                }}
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+
+                  if (hasMultipleReferences) {
+                    setReferencePickerOpen((open) => !open);
+
+                    return;
+                  }
+
+                  footnoteTransforms.focusReference({ identifier });
+                }}
+              >
+                [{number||'??'}]
+              </button>
+            </PopoverAnchor>
+
+            {hasMultipleReferences && referencePickerOpen ? (
+              <PopoverContent
+                className="w-72 p-0"
+                align="start"
+                sideOffset={8}
+                onCloseAutoFocus={(event) => event.preventDefault()}
+                onOpenAutoFocus={(event) => event.preventDefault()}
+              >
+                <Command>
+                  <CommandList>
+                    <CommandGroup>
+                      {referenceItems.map(
+                        (item: { index: number; label: string }) => (
+                          <CommandItem
+                            key={`${identifier}-${item.index}`}
+                            className="cursor-pointer gap-2"
+                            onMouseDown={(event) => event.preventDefault()}
+                            onSelect={() => {
+                              setReferencePickerOpen(false);
+                              footnoteTransforms.focusReference({
+                                identifier,
+                                index: item.index,
+                              });
+                            }}
+                          >
+                            <span className="font-mono text-muted-foreground text-xs">
+                              {item.index + 1}
+                            </span>
+                            <span className="truncate">{item.label}</span>
+                          </CommandItem>
+                        )
+                      )}
+                    </CommandGroup>
+                  </CommandList>
+                </Command>
+              </PopoverContent>
+            ) : null}
+          </Popover>
+        )}
+      </div>
+      <div className="endnote-content min-w-0 flex-1 [&>.slate-p:first-child]:mt-0 [&>.slate-p:first-child]:pt-0 [&>.slate-p:last-child]:mb-0 [&>.slate-p:last-child]:pb-0">
+        {isDuplicateDefinition ? (
+          <div
+            contentEditable={false}
+            className="mb-2 flex flex-wrap items-center gap-2"
+          >
+            {duplicateReplacementIdentifier && path ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-6 rounded-xs border-amber-500/40 px-2 text-[11px] text-amber-700 hover:bg-amber-500/10 hover:text-amber-800"
+                onClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                }}
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  footnoteTransforms.normalizeDuplicateDefinition({
+                    identifier: duplicateReplacementIdentifier,
+                    path,
+                  });
+                }}
+              >
+                {t('Resolve duplicate endnote')}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        {props.children}
+      </div>
+      </div>
+      <BibtexBibliography afterNode={element} />
+    </PlateElement>
+  );
+}
+
+export function FootnoteInputElement(props: PlateElementProps) {
+  const { editor, element } = props;
+  const [search, setSearch] = React.useState('');
+  const footnoteApi = editor.getApi(FootnoteReferencePlugin).footnote;
+  const insertTransforms = editor.getTransforms(FootnoteReferencePlugin).insert;
+
+  const identifiers = footnoteApi.identifiers?.() ?? [];
+  const nextIdentifier = footnoteApi.nextId?.() ?? '1';
+  const query = search.trim();
+  const numericQuery = NUMERIC_FOOTNOTE_QUERY.test(query) ? query : '';
+  const proposedIdentifier = numericQuery || nextIdentifier;
+  const showCreateOption = !identifiers.includes(proposedIdentifier);
+
+  const filteredIdentifiers = identifiers.filter((identifier: string) => {
+    if (!query) return true;
+
+    const preview = footnoteApi.definitionText?.({ identifier }) ?? '';
+
+    return (
+      identifier.includes(query) ||
+      preview.toLowerCase().includes(query.toLowerCase())
+    );
+  });
+
+  const insertSelectedFootnote = React.useCallback(
+    (identifier: string) => {
+      const before = editor.selection && editor.api.before(editor.selection);
+
+      if (before) {
+        const range = editor.api.range(before, editor.selection);
+
+        if (range && editor.api.string(range) === '[') {
+          editor.tf.deleteBackward('character');
+        }
+      }
+
+      insertTransforms.footnote({
+        focusDefinition: false,
+        identifier,
+      });
+    },
+    [editor, insertTransforms]
+  );
+
+  return (
+    <PlateElement {...props} as="span">
+      <InlineCombobox
+        value={search}
+        element={element}
+        filter={false}
+        setValue={setSearch}
+        trigger="^"
+      >
+        <InlineComboboxInput className="min-w-[1ch]" />
+
+        <InlineComboboxContent className="my-1.5 w-72">
+          {showCreateOption || filteredIdentifiers.length > 0 ? null : (
+            <InlineComboboxEmpty>No footnotes</InlineComboboxEmpty>
+          )}
+
+          <InlineComboboxGroup>
+            {showCreateOption && (!query || numericQuery) ? (
+              <InlineComboboxItem
+                value={`new-${proposedIdentifier}`}
+                onClick={() => insertSelectedFootnote(proposedIdentifier)}
+              >
+                <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
+                  <span className="font-mono text-muted-foreground">
+                    [^{proposedIdentifier}]
+                  </span>
+                  <span className="truncate">: New footnote...</span>
+                </span>
+              </InlineComboboxItem>
+            ) : null}
+
+            {filteredIdentifiers.map((identifier: string) => (
+              <InlineComboboxItem
+                key={identifier}
+                value={`footnote-${identifier}`}
+                onClick={() => insertSelectedFootnote(identifier)}
+              >
+                <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
+                  <span className="font-mono text-muted-foreground">
+                    [^{identifier}]
+                  </span>
+                  <span className="truncate">
+                    :{' '}
+                    {getFootnotePreviewLabel(
+                      footnoteApi.definitionText?.({ identifier })
+                    )}
+                  </span>
+                </span>
+              </InlineComboboxItem>
+            ))}
+          </InlineComboboxGroup>
+        </InlineComboboxContent>
+      </InlineCombobox>
+
+      {props.children}
+    </PlateElement>
+  );
+}

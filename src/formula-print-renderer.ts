@@ -1,0 +1,17 @@
+import type {FormulaContent} from './formula-editor-content';
+import {formulaTypesetSource} from './formula-typeset-source';
+import {preparePrintHtml,type PrintLayout,type PrintRenderOptions} from './print-document';
+import {standaloneMathEnvironmentBounds} from './tex-display-environment';
+
+/** Typeset a single immutable formula with the same print engine as documents. */
+export function renderFormulaPrintHtml(document:Document,{source,display,numbered}:FormulaContent,layout:PrintLayout,options:PrintRenderOptions={}):Promise<string>{
+  const firstNumber=options.equationNumberOffset??0;
+  if(!Number.isSafeInteger(firstNumber)||firstNumber<0)throw Error('Invalid equation number offset.');
+  const intrinsic=!!standaloneMathEnvironmentBounds(source),block=display||intrinsic;
+  const root=document.createElement('div'),formula=document.createElement('span');
+  root.className='document-zoom-surface';
+  formula.className=block?'inline-formula display-formula':'inline-formula';
+  root.append(formula);
+  const typesetSource=formulaTypesetSource(source,block,numbered,true,intrinsic);
+  return preparePrintHtml(root,{formulas:[{element:formula,source,typesetSource,firstNumber}]},layout,options);
+}
