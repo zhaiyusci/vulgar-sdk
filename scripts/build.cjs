@@ -4,6 +4,7 @@ const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const {build} = require('esbuild');
 const {reactDOMSelectionPlugin} = require('./react-dom-selection.cjs');
+const blockFonts = require('./block-fonts.cjs');
 const {writeNotices} = require('./notices.cjs');
 
 const root = fs.realpathSync(path.resolve(__dirname, '..'));
@@ -47,7 +48,8 @@ function copyRuntime(out, bundles) {
     fs.cpSync(path.join(root, name), path.join(out, name), {recursive: true});
   }
   fs.copyFileSync(path.join(modules, 'mathjax/LICENSE'), path.join(out, 'licenses/mathjax-Apache-2.0.txt'));
-  writeNotices(out, bundles, [...packages.map(([name]) => name),
+  blockFonts.copyBlockFonts(modules, out);
+  writeNotices(out, bundles, [...blockFonts.packages.map(([name]) => name), ...packages.map(([name]) => name),
     'tailwindcss', 'tailwind-scrollbar-hide', 'tw-animate-css']);
   fs.copyFileSync(path.join(root, 'src/standalone-math-editor.css'), path.join(out, 'standalone-math-editor.css'));
 }
@@ -59,14 +61,15 @@ function writePages(out) {
     '.formula-file-actions,.formula-file-name,.formula-language{display:none}';
   const pages = [
     ['document', 'mathjax4_editor_prototype_document_typeset.html', 'editor-ui.js', documentStyle],
+    ['block', 'mathjax4_editor_prototype_document_typeset.html', 'editor-ui.js', ''],
     ['formula', 'math-editor.html', 'standalone-math-editor.js', formulaStyle],
   ];
   for (const [name, template, entry, style] of pages) {
     const html = fs.readFileSync(path.join(root, template), 'utf8')
       .replace('src="' + entry + '"', 'src="' + name + '.js"')
-      .replace('href="editor-ui.css"', 'href="document.css"')
+      .replace('href="editor-ui.css"', 'href="' + name + '.css"')
       .replace(/https:\/\/cdn\.jsdelivr\.net\/npm\/mathjax@[^/]+\/tex-chtml\.js/g, 'vendor/mathjax/tex-chtml.js')
-      .replace('</head>', '<style>' + style + '</style></head>');
+      .replace('</head>', '<link rel="icon" href="data:,"><style>' + style + '</style></head>');
     if (!html.includes('src="' + name + '.js"') || !html.includes('src="vendor/mathjax/tex-chtml.js"')) {
       throw Error('Missing editor or local MathJax entry in ' + template);
     }
@@ -77,6 +80,11 @@ function writePages(out) {
     '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Print renderer</title>' +
     '<link rel="stylesheet" href="render.css"><link rel="stylesheet" href="plate.css">' +
     '<script type="module" src="render.js"></script></head><body></body></html>');
+  fs.writeFileSync(path.join(out, 'block-svg.html'),
+    '<!doctype html><html><head><meta charset="utf-8"><title>Block formulas</title>' +
+    '<style>.block-vector-math-stage mjx-container[display]{padding:0!important}</style>' +
+    '<script src="mathjax-svg-config.js"></script><script defer src="vendor/mathjax/tex-svg.js"></script>' +
+    '<script type="module" src="block-svg.js"></script></head><body></body></html>');
   fs.writeFileSync(path.join(out, 'render-svg.html'),
     '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Formula SVG renderer</title>' +
     '<script src="mathjax-svg-config.js"></script><script defer src="vendor/mathjax/tex-svg.js"></script>' +
@@ -89,6 +97,12 @@ const localFonts = [
   "MathJax.loader.paths['mathjax-bboldx-extension'] = new URL('vendor/mathjax-bboldx', document.baseURI).href;",
   "MathJax.loader.paths['mathjax-mhchem-extension'] = new URL('vendor/mathjax-mhchem', document.baseURI).href;",
   "MathJax.output.fontExtensions = [MathJax.loader.paths['mathjax-bboldx-extension']];",
+  // Editor code owns the palette and formula stages, including deferred categories.
+  "MathJax.startup.typeset = false;",
+  "if (location.pathname.endsWith('/block.html') || document.documentElement.hasAttribute('data-office-bridge')) {",
+  "  MathJax.output.unknownFamily = 'Times New Roman, SimSun, serif';",
+  "  MathJax.output.mtextInheritFont = true;",
+  "}",
   "MathJax.chtml = {fontURL: MathJax.loader.paths['mathjax-newcm'] + '/chtml/woff2', dynamicPrefix: '[mathjax-newcm]/chtml/dynamic'};",
 ].join('\n');
 
@@ -100,7 +114,7 @@ async function bundle(out) {
   return Promise.all([
     build({
       ...shared,
-      entryPoints: ['src/embed/document.ts', 'src/embed/formula.ts', 'src/embed/render.ts', 'src/embed/render-svg.ts'],
+      entryPoints: ['src/embed/block.ts', 'src/embed/block-svg.ts', 'src/embed/document.ts', 'src/embed/formula.ts', 'src/embed/render.ts', 'src/embed/render-svg.ts'],
       format: 'esm', splitting: true, chunkNames: 'chunks/[name]-[hash]',
       define: {'process.env.NODE_ENV': '"production"'},
       alias: {path: 'path-browserify'},
@@ -133,7 +147,8 @@ async function main() {
     if (path.dirname(assets) !== dist || path.dirname(out) !== dist) throw Error('Invalid SDK output path.');
     fs.rmSync(assets, {recursive: true, force: true});
     fs.renameSync(out, assets);
-    console.log('Built ' + assets);
+    // Keep npm pack --json stdout machine-readable.
+    console.error('Built ' + assets);
   } finally {
     if (path.dirname(out) === dist) fs.rmSync(out, {recursive: true, force: true});
   }

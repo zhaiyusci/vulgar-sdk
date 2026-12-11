@@ -1,4 +1,4 @@
-import type {FontInternals,FontParser,FontDef,StyleFunction,StyleResult} from './mathjax-font-types';
+import type {FontInternals,FontParser,FontDef,OutputFont,StyleFunction,StyleResult} from './mathjax-font-types';
 import {unicodeMathGreek} from './unicode-math-greek';
 import {extraLetterStyles} from './letter-variants';
 // Adapted from Davide Cervone's MathJax #3536 workaround (2026-03-22).
@@ -296,8 +296,18 @@ export function installUnicodeFonts(internals:FontInternals,output:'chtml_ts'|'s
   
   const font = Object.values(internals.output.fonts).flatMap(entry=>Object.values(entry[output]??{}))[0];
   if(!font)throw Error('The MathJax output font has not loaded.');
-  font.defaultVariants.push(['-double-struck-italic', 'double-struck', 'bold-italic']);
-  font.defaultCssFonts['-double-struck-italic'] = ['unknown', true, true];
+  installUnicodeFontVariants(font);
+}
+
+/** Apply only the output mappings to dynamically loaded fonts. Reinstalling
+ * the TeX patch would wrap the parser repeatedly on every font switch. */
+export function installUnicodeFontVariants(font:OutputFont):void {
+  if(!font.defaultVariants.some(([name])=>name==='-double-struck-italic')){
+    font.defaultVariants=[...font.defaultVariants,['-double-struck-italic','double-struck','bold-italic']];
+  }
+  font.defaultCssFonts={...font.defaultCssFonts,'-double-struck-italic':['unknown',true,true]};
+  // Some output classes inherit the same static tables. Copy before editing.
+  font.VariantSmp={...font.VariantSmp,'double-struck':[...font.VariantSmp['double-struck']]};
   font.VariantSmp['double-struck'][5] = {
     0x0393: 0x213E,
     0x03A0: 0x213F,

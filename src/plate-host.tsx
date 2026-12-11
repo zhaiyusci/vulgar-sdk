@@ -16,7 +16,7 @@ import {TooltipProvider} from './components/ui/tooltip';
 import {Toaster,toast} from 'sonner';
 import {EditorModel,type MathItem} from './editor-model';
 import type {DocumentHost,MathHostHooks,FormulaEntry} from './document-host';
-import {defaultTypography,parseTypography,type DocumentTypography} from './document-typography';
+import {bodyFontCss,defaultTypography,parseTypography,type DocumentTypography} from './document-typography';
 import {documentStorageKey,formulaNode,isFormula,newId,plateLatex,restoreDocumentEnvelope,parseDocumentEnvelope,validateDocumentLibraries,isBlankDocument,type DocumentEnvelope,type FormulaNode} from './plate-document';
 import {convertMath} from './tex-convert';
 import {normalizeMathSource} from './tex-import';
@@ -261,7 +261,7 @@ export class PlateMathHost implements DocumentHost {
     if(!surface)return;
     const {bodyFont,bodyPt,mathFont,mathPt}=this.typography;
     surface.dataset.mathFont=mathFont;surface.dataset.typeSizes=bodyPt+'-'+mathPt;
-    surface.style.setProperty('--vn-body-font',bodyFont?'"'+bodyFont+'"':'');
+    surface.style.setProperty('--vn-body-font',bodyFontCss(bodyFont));
     surface.style.setProperty('--vn-body-size',bodyPt===12?'':bodyPt+'pt');
     surface.style.setProperty('--vn-math-size',mathPt===null?'':mathPt+'pt');
   }
@@ -328,6 +328,7 @@ export class PlateMathHost implements DocumentHost {
     return {version:1,...(JSON.stringify(this.typography)!==JSON.stringify(defaultTypography)?{typography:this.typography}:{}),value:this.editor.children,bibliographyLibraries:this.bibliographyLibraries,bibliographyMode:'full' as const,...(bibliographyCapturedLibraryIds.length?{bibliographyCapturedLibraryIds}:{}),...(this.bibliographyStyle!=='simple'?{bibliographyStyle:this.bibliographyStyle}:{})};
   }
   get readOnlyView(){return this.options.readOnly===true;}
+  private get blockEditor(){return this.mount.ownerDocument.body.dataset.embeddedEditor==='block';}
   get readOnly(){return this.readOnlyView||(this.collaborationState.active?!this.collaborationState.writable:this.mount.querySelector('[data-slate-editor]')?.getAttribute('contenteditable')==='false');}
   constructor(readonly mount:HTMLElement,initial:EditorModel,private hooks:MathHostHooks,private options:PlateHostOptions={}){
     const recover=options.recovery!==false;
@@ -707,6 +708,14 @@ export class PlateMathHost implements DocumentHost {
   }
   openDocument(source:string){
     const opened=parseDocumentEnvelope(source);
+    if(this.blockEditor){
+      // A legacy top-level void makes Plate append a non-removable paragraph.
+      // Use the same inline display and real caret boundaries as insertFormula.
+      // Keep every authored paragraph, including any empty one in an old file.
+      opened.value=opened.value.map(node=>node.type==='equation'
+        ?{type:'p',children:[{text:''},{...node,type:'inline_equation',display:true},{text:''}]}
+        :node);
+    }
     this.proofreader.reset();
     this.finishCollaboration(true);
     this.persist();
@@ -718,6 +727,9 @@ export class PlateMathHost implements DocumentHost {
       this.applyTypography(opened.typography??defaultTypography);this.bibliographyStyle=opened.bibliographyStyle??'simple';this.restoreBibliography(opened.bibliographyLibraries,opened.value,opened.bibliographyMode==='full',opened.bibliographyCapturedLibraryIds);this.editor.tf.setValue(opened.value);
       this.ensureFormulas();
       this.editor.tf.withoutSaving(()=>this.editor.tf.normalize({force:true}));
+      // A reused block can change typography in this same React flush. Publish
+      // the new Slate tree before a render can see stale leaves from the last block.
+      if(this.blockEditor)this.editor.api.onChange();
     });
     for(const [raw] of NodeApi.nodes(this.editor)){
       if(!isFormula(raw))continue;
@@ -893,6 +905,10 @@ export class PlateMathHost implements DocumentHost {
     const node=formulaNode(model,display||!!model.formulaLayout());node.numbered=numbered;this.models.set(node.id,model);
     flushSync(()=>this.editor.tf.withNewBatch(()=>{
       if(!this.editor.selection)this.editor.tf.select(this.editor.api.end([]));
+      if(this.blockEditor){
+        const size=this.editor.api.marks()?.fontSize;
+        if(size!==undefined)node.children[0].fontSize=size;
+      }
       this.editor.tf.insertNodes(node,{select:true});
       this.editor.api.onChange();
     }));
@@ -921,6 +937,7 @@ export class PlateMathHost implements DocumentHost {
         }
       }
       if(point)this.editor.tf.select(point);
+      if(this.blockEditor)this.editor.api.onChange();
     });
     if(focus)this.editor.tf.focus();
   }
@@ -937,6 +954,30 @@ export class PlateMathHost implements DocumentHost {
     this.editor.tf.focus();
     flushSync(()=>{this.editor.tf.select(this.objectRange(entry[1]));this.editor.api.onChange();});
   }
+  private deleteBlankAfterDisplay(event:React.KeyboardEvent,point:{path:number[];offset:number}):boolean{
+    if(!this.blockEditor||point.path.length!==2||point.offset!==0||event.ctrlKey||event.altKey||event.metaKey||event.shiftKey)return false;
+    const [index,leaf]=point.path;
+    const blocks=this.editor.children;
+    // Backspace in the blank line, Delete at the previous boundary, or
+    // Delete on the very last blank line. Never treat a void as empty text.
+    const blankIndex=event.key==='Delete'&&index<blocks.length-1?index+1:index;
+    const blank=blocks[blankIndex],previous=blocks[blankIndex-1];
+    if(blank?.type!=='p'||blank.children.length!==1||blank.children[0].text!==''||blank.listStyleType||blank.indent)return false;
+    if(previous?.type!=='p'||previous.children.at(-1)?.text!=='')return false;
+    const formula=previous.children.at(-2);
+    if(formula?.type!=='inline_equation'||formula.display!==true)return false;
+    const end=previous.children.length-1;
+    if(index===blankIndex?leaf!==0:leaf!==end)return false;
+    event.preventDefault();event.stopPropagation();
+    flushSync(()=>{
+      this.editor.tf.withNewBatch(()=>{
+        this.editor.tf.removeNodes({at:[blankIndex]});
+        this.editor.tf.select({path:[blankIndex-1,end],offset:0});
+      });
+      this.editor.api.onChange();
+    });
+    this.editor.tf.focus();return true;
+  }
   private handleObjectDelete(event:React.KeyboardEvent):boolean{
     if((event.key==='Backspace'||event.key==='Delete')&&!event.nativeEvent.isComposing){
       const selection=this.editor.selection;
@@ -945,6 +986,7 @@ export class PlateMathHost implements DocumentHost {
         if(selected){event.preventDefault();event.stopPropagation?.();if(!event.repeat)this.editor.tf.withNewBatch(()=>this.editor.tf.removeNodes({at:selected[1]}));return true;}
       }
       if(selection&&Range.isCollapsed(selection)){
+        if(this.deleteBlankAfterDisplay(event,selection.anchor))return true;
         const match=(n:TElement)=>isFormula(n)||n.type==='tex_reference'||n.type===KEYS.footnoteReference;
         const selected=this.editor.api.above({at:selection.anchor,match,voids:true});
         if(selected){
@@ -966,6 +1008,25 @@ export class PlateMathHost implements DocumentHost {
   }
   private keyDown(event:React.KeyboardEvent){
     if(this.handleObjectDelete(event))return;
+    if(this.blockEditor&&event.key==='Enter'&&!event.shiftKey&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.nativeEvent.isComposing){
+      const selection=this.editor.selection;
+      const point=selection&&Range.isCollapsed(selection)?selection.anchor:undefined;
+      if(point?.offset===0&&point.path.length>1&&point.path.at(-1)===0){
+        const nextPath=Path.next(point.path),paragraphPath=Path.parent(point.path);
+        const next=this.editor.api.hasPath(nextPath)?NodeApi.get(this.editor,nextPath):undefined;
+        const leaf=NodeApi.get(this.editor,point.path),paragraph=NodeApi.get(this.editor,paragraphPath);
+        if(leaf?.text===''&&paragraph?.type==='p'&&next&&isFormula(next)&&next.display){
+          // Splitting the empty boundary leaf would keep the caret inside the
+          // formula paragraph. Insert a new preceding paragraph in one undo step.
+          event.preventDefault();event.stopPropagation();
+          flushSync(()=>{
+            this.editor.tf.withNewBatch(()=>this.editor.tf.insertNodes({...paragraph,type:'p',id:undefined,children:[{text:''}]},{at:paragraphPath,select:true}));
+            this.editor.api.onChange();
+          });
+          this.editor.tf.focus();return;
+        }
+      }
+    }
     if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){
       const bibliography=this.editor.api.above({match:n=>n.type==='bibliography_entry'||n.type===KEYS.footnoteDefinition});
       if(bibliography){

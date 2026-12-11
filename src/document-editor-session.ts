@@ -38,6 +38,11 @@ export interface DocumentEditorSession {
 
 /** Mount on the packaged document editor page. Each page owns one live session. */
 export function mountDocumentEditor(options:DocumentEditorOptions={}):DocumentEditorSession {
+  return createDocumentEditor(options).session;
+}
+
+/** Integration entry for editor surfaces that share the same document session. */
+export function createDocumentEditor(options:DocumentEditorOptions={}) {
   if(document.getElementById('plateMount'))throw Error('The document editor is already mounted.');
   const mount=elementById('textFlow',HTMLElement);
   const initial=mount.cloneNode(true) as HTMLElement;
@@ -65,7 +70,7 @@ export function mountDocumentEditor(options:DocumentEditorOptions={}):DocumentEd
   const load=(source:string)=>{
     checkMounted();host.openDocument(source);sourceRevision++;
   };
-  return {
+  const session:DocumentEditorSession={
     load,
     text(data){
       load(JSON.stringify({version:1,value:[{type:'p',children:[{text:data}]}]}));
@@ -110,4 +115,5 @@ export function mountDocumentEditor(options:DocumentEditorOptions={}):DocumentEd
       try{application.dispose();}finally{restoreMount();}
     },
   };
+  return {session,application};
 }

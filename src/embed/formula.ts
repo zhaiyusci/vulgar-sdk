@@ -7,6 +7,7 @@ exposeEditor({
   load:editor.load,
   save:editor.snapshot,
   latex:editor.setLatex,
+  setMathFont:editor.setMathFont,
   content:editor.getContent,
   commit:editor.commit,
   focus:editor.focus,

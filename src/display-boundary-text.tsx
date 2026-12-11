@@ -32,9 +32,11 @@ export function DisplayBoundaryText({attributes,children,text}:RenderTextProps){
       const height=parseFloat(getComputedStyle(element).fontSize)*1.2;
       // Rectangles use viewport pixels. Absolute positions inside the zoomed
       // document use its unscaled CSS pixels, including border and scroll offsets.
-      const left=((after?box.right:box.left)-origin.left)/scale-(after?0:3)-container.clientLeft+container.scrollLeft;
+      const block=element.ownerDocument.body.dataset.embeddedEditor==='block';
+      const rawLeft=((after?box.right:box.left)-origin.left)/scale-(after?0:3)-container.clientLeft+container.scrollLeft;
+      const left=block?Math.max(0,Math.min(rawLeft,container.clientWidth-8)):rawLeft;
       const top=((box.top+box.bottom)/2-origin.top)/scale-height/2-container.clientTop+container.scrollTop;
-      setPosition(old=>old?.left===left&&old?.top===top?old:{left,top});
+      setPosition(old=>old?.left===left&&old?.top===top?old:block?{left,top,width:8,zIndex:2}:{left,top});
     };
     const schedule=()=>{if(!frame)frame=requestAnimationFrame(place);};
     // MathJax replaces the inset asynchronously; siblings may also change when

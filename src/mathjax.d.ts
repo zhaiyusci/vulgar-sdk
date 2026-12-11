@@ -3,6 +3,7 @@ interface MathJaxRuntime {
   startup:{
     defaultReady():void;defaultPageReady():Promise<void>;
     input?:{parseOptions?:{tags?:{allCounter:number}}}[];
+    output?:{unknownCache?:Map<string,unknown>};
   };
   typesetClear(elements:HTMLElement[]):void;
   texReset(start?:number):void;

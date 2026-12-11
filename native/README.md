@@ -1,6 +1,6 @@
 # Vulgar SDK for native hosts
 
-The C ABI embeds a mixed document editor or a single formula editor in a Qt Widgets or Windows application. Both modes can export PDF or SVG with the widget hidden. The installation includes the public header in `include/vulgar.h` and a complete C host in `examples/example.c`.
+The C ABI embeds an auto-height content block, mixed document or single formula editor in a Qt Widgets or Windows application. All three modes can export PDF or SVG with the widget hidden. The installation includes the public header in `include/vulgar.h` and a complete C host in `examples/example.c`.
 
 ## Build on Windows
 
@@ -16,23 +16,35 @@ Set-Location build/installed
 windeployqt --release vulgar_embed.dll
 ```
 
-CMake copies the complete `dist/assets` tree to `build/installed/assets`. If you already have the matching prebuilt assets, set `-DVN_ASSETS_DIR=...` at configure time to the folder containing `document.html` and `formula.html`. The native runtime uses these local files, so Node.js is only a build dependency.
+CMake copies the complete `dist/assets` tree to `build/installed/assets`. If you already have the matching prebuilt assets, set `-DVN_ASSETS_DIR=...` at configure time to the complete assets folder containing `block.html`, `block-svg.html`, `document.html` and `formula.html`. The native runtime uses these local files, so Node.js is only a build dependency.
 
 Deploy the Qt runtime, plugins, WebEngine helper, locales and resources alongside the native library. For SVG export, put Poppler's `pdftocairo` executable and its runtime dependencies beside the host executable or on `PATH`.
+
+## Verify block rendering
+
+With the Qt runtime on `PATH` and matching assets in place, run the hidden-widget regression test from the SDK root. It covers loading a mixed document, saving and reopening it, invalid input, formula counting, frame style, HTML, SVG fragments and automatic height at two widths. The test uses the Qt web engine and requires no Poppler installation.
+
+```powershell
+cmake -S native -B build/native -DVN_BUILD_TESTS=ON
+cmake --build build/native --config Release
+ctest --test-dir build/native -C Release -R native_block --output-on-failure
+```
 
 ## Try the C example
 
 From the installation directory, open one of the supplied launchers or run these commands.
 
 ```powershell
+.\vn_example.exe assets block --edit
 .\vn_example.exe assets paragraph --edit
 .\vn_example.exe assets formula --edit
 New-Item -ItemType Directory -Force samples
+.\vn_example.exe assets block samples
 .\vn_example.exe assets paragraph samples
 .\vn_example.exe assets formula samples
 ```
 
-The export examples write 150 pt and 300 pt samples in each format. On Windows, `--check-host` exercises child-window attachment with a hidden parent. The sample uses both a structured formula and a paragraph with styled text and inline math.
+The export examples write 150 pt and 300 pt samples in each format. The block sample saves and reopens a mixed block, checks the two numbered equations, then writes JSON, HTML, PDF and SVG at both widths. On Windows, `--check-host` exercises child-window attachment with a hidden parent. The sample uses both a structured formula and a paragraph with styled text and inline math.
 
 ## Link and embed
 
@@ -61,6 +73,37 @@ Run SDK calls on the GUI thread. A Qt application uses its existing event loop. 
 
 ## Exchange content and render
 
-Use `vn_set_text` for a plain paragraph in `VN_DOCUMENT` mode, or `vn_set_latex` in `VN_FORMULA` mode. `vn_load` accepts UTF-8 JSON in the corresponding native format, `.vulgar` or `.vulgar-math`. Save editable JSON with `vn_save` and free that returned string with `vn_free`. The host controls persistence.
+Use `vn_set_text` for a plain paragraph in `VN_DOCUMENT` or `VN_BLOCK` mode, or `vn_set_latex` in `VN_FORMULA` mode. `vn_load` accepts UTF-8 JSON in the corresponding native format, `.vblock`, `.vulgar` or `.vulgar-math`. Save editable JSON with `vn_save` and free that returned string with `vn_free`. The host controls persistence.
 
-`vn_set_layout_width` controls the widget's editing width. Each `vn_export` call chooses its own width in typographic points (72 per inch). A height of zero fits content to one sheet. A positive PDF height paginates longer documents. SVG uses height zero and converts the single PDF page to outlines with Poppler. Raster images remain raster images. Nonzero dimensions range from 1 to 14,400 pt. A formula that cannot fit within the requested measure can produce a layout error.
+`vn_set_layout_width` controls the widget's editing width. In document and formula modes each `vn_export` call chooses its own width in typographic points (72 per inch). A height of zero fits content to one sheet. A positive PDF height paginates longer documents. SVG uses height zero and converts the single PDF page to outlines with Poppler. Raster images remain raster images. Nonzero dimensions range from 1 to 14,400 pt. A formula that cannot fit within the requested measure can produce a layout error.
+
+## Content blocks
+
+Use `VN_BLOCK` to preserve the authored width, padding, typography, frame colors and equation offset along with the native document. Height always follows the content. The block accepts either a saved block from `vn_save` or a native document from `VN_DOCUMENT`. A successful load replaces the previous content.
+
+```c
+#include "vulgar.h"
+#include <stdio.h>
+
+int main(void) {
+    vn_editor *block = vn_create(VN_BLOCK, "assets", 0);
+    int count = 0;
+    int ok = block && vn_set_text(block, "A measured content block.")
+        && vn_set_layout_width(block, 280)
+        && vn_set_block_style(block, "{\"paddingPt\":8,\"fillColor\":\"#f4f7ff\",\"equationNumberOffset\":0}")
+        && vn_measure_equation_count(block, &count);
+    char *json = ok ? vn_export_vector_block(block) : NULL;
+    if (json) puts(json);
+    else fprintf(stderr, "%s\n", vn_last_error());
+    ok = json != NULL;
+    vn_free(json);
+    if (block) vn_destroy(block);
+    vn_shutdown();
+    return ok ? 0 : 1;
+}
+```
+
+- `vn_set_block_style` takes a JSON object containing the `BlockStyle` fields to change. Supply `equationNumberOffset` as the count of numbered equations before this block. Use `vn_measure_equation_count` to calculate the increment for the next block without generating graphics.
+- `vn_export_vector_block` returns the complete `VectorBlock` JSON, including the editable document, LaTeX, dimensions, count and `vectorScene`. Scene coordinates are points relative to the unpadded area. Text uses baseline positions. Rectangles and formula SVGs use their top edges. On Windows the SDK's `windows/BlockSvg.cs` and `windows/VectorScene.cs` convert this JSON to a standalone outlined SVG.
+- `vn_export_block_html` returns a self-contained HTML snapshot. Both it and `vn_export_vector_block` return UTF-8 strings owned by the caller. Pass each to `vn_free` once. Neither method requires Poppler.
+- For a PDF or a PDF-derived SVG use `vn_export(block, VN_PDF, 0, 0, "block.pdf")` or `vn_export(block, VN_SVG, 0, 0, "block.svg")`. Width zero uses the block's authored width. You can also pass its exact current width. Call `vn_set_layout_width` to reflow the content before exporting. Height must be zero.

@@ -1,11 +1,11 @@
 import {installUnicodeFonts} from './mathjax-unicode-fonts';
 import {installMathDelimiters} from './install-math-delimiters';
-import {mathFontBase} from './document-typography';
+import {mathFontBase,mathFontOrDefault} from './document-typography';
 import {mathJaxExtensionLoads,mathJaxTexPackages,mathJaxDisabledTexPackages,mathJaxRequireOptions} from './mathjax-extension-policy';
 
 // Exported formulas use the same TeX and alphabets as the editor, while the
 // official menu supplies Show Math As and Copy to Clipboard to readers.
-const font=document.querySelector('[data-math-font="mathjax-stix2"]')?'mathjax-stix2':'mathjax-newcm';
+const font=mathFontOrDefault(document.querySelector('[data-math-font]')?.getAttribute('data-math-font'));
 const fontBase=mathFontBase(font,document);
 const configuration={
   chtml:{font:'['+font+']',fontURL:fontBase+'/chtml/woff2',dynamicPrefix:'['+font+']/chtml/dynamic'},

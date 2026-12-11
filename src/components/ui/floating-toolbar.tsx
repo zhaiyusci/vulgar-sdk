@@ -66,7 +66,7 @@ export function FloatingToolbar({
 
   const ref = useComposedRef<HTMLDivElement>(props.ref, floatingRef);
 
-  if (hidden) return null;
+  if (hidden || document.body.dataset.embeddedEditor === 'block') return null;
 
   return (
     <div ref={clickOutsideRef}>

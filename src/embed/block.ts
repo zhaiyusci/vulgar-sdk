@@ -1,0 +1,267 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import {initLocale,locale} from '../i18n';
+import {createDocumentEditor,type LiveDocumentLayout} from '../document-editor-session';
+import {blockDimensions} from '../block/block-geometry';
+import {layoutOfficeLists} from '../block/list-layout';
+import {installViewZoom} from '../block/view-zoom';
+import {installLatexImport} from '../block/latex-import';
+import {resetTransientUi} from '../block/reset-transient';
+import {installOfficeBridge} from '../block/office-bridge';
+import {resetBlockColors} from '../block/colors';
+import {installControls} from '../block/controls';
+import {defaults,parseStyle,readBlock,typography,type BlockSource,type BlockStyle,type BlockContext} from '../block/style';
+import {blockHtml} from '../block/snapshot';
+import '../block/document.css';
+import '../block/block-content.css';
+
+initLocale();
+const renderer=new URLSearchParams(location.search).has('renderOnly');
+document.body.dataset.documentView='editor';
+document.body.dataset.embeddedEditor='block';
+document.getElementById('documentHome')!.hidden=true;
+document.getElementById('openPreferences')?.remove();
+const {session,application}=createDocumentEditor();
+const {host,math}=application;
+const controls=installControls();
+const latexImport=installLatexImport(application);
+const content=document.getElementById('plateMount')!;
+const sheet=document.getElementById('preview')!;
+const viewport=document.createElement('div');
+viewport.id='blockViewport';
+sheet.before(viewport);viewport.append(sheet);
+const stage=document.createElement('div');
+stage.id='officePaperStage';sheet.before(stage);stage.append(sheet);
+const events=new AbortController();
+const {signal}=events;
+let context:BlockContext={},numberingWait='';
+const listeners=new Set<(style:BlockStyle)=>void>();
+const announce=()=>{for(const listener of listeners)listener({...style});};
+const pendingText=()=>locale==='zh-CN'?'正在计算全篇公式编号…':'Waiting for equation numbering…';
+let style=defaults,baseline='',revision=0,frameRequest=0,invalid:Error|undefined;
+const dimensions=()=>blockDimensions(content,style.layoutWidthPt,style.paddingPt);
+function refresh(){
+  if(!content.querySelector('[data-slate-editor]'))return;
+  layoutOfficeLists(content);
+  const box=dimensions();
+  stage.style.setProperty('--office-paper-height',box.heightPt+'pt');
+  sheet.dataset.contentHeightPt=String(box.contentHeightPt);
+  sheet.style.setProperty('--block-border-size',Math.min(style.borderWidthPt,box.widthPt,box.heightPt)+'pt');
+  controls.dimensions(style,box.heightPt);
+}
+function schedule(){
+  if(!frameRequest&&!signal.aborted)frameRequest=requestAnimationFrame(()=>{frameRequest=0;refresh();});
+}
+const resize=new ResizeObserver(schedule),mutation=new MutationObserver(schedule);
+resize.observe(content);
+mutation.observe(content,{childList:true,characterData:true,attributes:true,attributeFilter:['style','class','role','start'],subtree:true});
+document.fonts.addEventListener('loadingdone',schedule,{signal});
+if(renderer){
+  controls.panel.hidden=true;
+  controls.get('documentZoomDock').hidden=true;
+  document.body.dataset.renderOnly='true';
+}else{
+  const handle=document.createElement('span');
+  handle.id='blockResize';
+  handle.title=document.documentElement.lang==='zh-CN'?'左右拖动调整宽度，高度自动适应内容':'Drag horizontally to change width. Height follows the content.';
+  stage.append(handle);
+  handle.addEventListener('pointerdown',event=>{
+    if(event.button!==0)return;
+    event.preventDefault();event.stopPropagation();
+    const start=dimensions(),rect=sheet.getBoundingClientRect();
+    const ratio=start.widthPt/rect.width;
+    const maxCenteredWidth=Math.max(0,viewport.clientWidth-40)*ratio;
+    const startEdge=start.widthPt<=maxCenteredWidth?(maxCenteredWidth+start.widthPt)/2:start.widthPt;
+    const resize=(move:PointerEvent)=>{
+      if(move.pointerId!==event.pointerId)return;
+      const edge=startEdge+(move.clientX-event.clientX)*ratio;
+      const width=edge<=maxCenteredWidth?2*edge-maxCenteredWidth:edge;
+      const value=move.clientX===event.clientX?start.widthPt:Math.min(2000,Math.max(30,2*style.paddingPt+1,Math.round(width*2)/2));
+      if(value!==style.layoutWidthPt){apply(parseStyle({layoutWidthPt:value},style));announce();}
+    };
+    handle.setPointerCapture(event.pointerId);
+    handle.addEventListener('pointermove',resize,{signal});
+    handle.addEventListener('lostpointercapture',()=>handle.removeEventListener('pointermove',resize),{once:true,signal});
+  },{signal});
+  installViewZoom(viewport,sheet,scale=>{
+    stage.style.setProperty('--office-view-scale',String(scale));
+    sheet.dataset.officePaperScale=String(scale);
+    sheet.style.transform=scale===1?'none':'scale('+scale+')';
+    schedule();
+  },signal);
+}
+content.addEventListener('pointerdown',event=>{
+  const leaf=(event.target as Element).closest<HTMLElement>('[data-empty-text="true"]');
+  if(!leaf)return;
+  const before=leaf.previousElementSibling,after=leaf.nextElementSibling;
+  const wrapper=before?.matches('.math-block-node')?before:after?.matches('.math-block-node')?after:null;
+  const formula=wrapper?.querySelector<HTMLElement>('.inline-formula');
+  if(formula){event.preventDefault();event.stopPropagation();host.exit(formula,wrapper===before?1:-1);}
+},{capture:true,signal});
+function apply(next:BlockStyle,update=true){
+  host.setTypography(typography(next));
+  session.setEquationNumberOffset(next.equationNumberOffset);
+  style=next;revision++;invalid=undefined;
+  if(update)controls.update(style);
+  controls.status(numberingWait);
+  const css=document.documentElement.style;
+  css.setProperty('--block-width',style.layoutWidthPt+'pt');
+  css.setProperty('--block-padding',style.paddingPt+'pt');
+  css.setProperty('--block-leading',String(style.lineSpacing));
+  css.setProperty('--block-color',style.color);
+  css.setProperty('--block-fill',style.fillColor||'white');
+  css.setProperty('--block-border-color',style.borderColor);
+  refresh();schedule();
+}
+controls.panel.addEventListener('input',event=>{
+  if(!(event.target as Element).closest('.block-controls'))return;
+  try{apply(controls.read(style),false);}
+  catch(error){invalid=error as Error;revision++;controls.status(invalid.message);return;}
+  announce();
+},{signal});
+controls.get('followTextSize').addEventListener('click',()=>{
+  apply(parseStyle({mathFontSize:null},style));announce();
+},{signal});
+for(const id of ['blockInline','blockDisplay','blockMultiline']){
+  const button=controls.get(id);
+  button.addEventListener('pointerdown',event=>event.preventDefault(),{signal});
+  button.addEventListener('click',()=>{
+    host.prepareTextInsertion();
+    if(id==='blockMultiline')host.insertFormulaEntry(controls.get('blockMultilineKind').value);
+    else host.insertFormula(id==='blockDisplay');
+  },{signal});
+}
+function snapshot(document:string){
+  if(invalid)throw invalid;
+  if(numberingWait)throw Error(numberingWait);
+  return {version:1 as const,kind:'document' as const,document,...style,...structuredClone(context)};
+}
+// Numbering is host context. It does not affect authored changes.
+function styleKey({equationNumberOffset,...authored}:BlockStyle){return JSON.stringify(authored);}
+function loadBlock(input:BlockSource){
+  const next=readBlock(input);
+  resetBlockColors();latexImport.reset();resetTransientUi();math.hooks.leave();
+  session.load(next.document);
+  if(next.latex)session.insertFormula(next.latex,true);
+  context=next.context;
+  numberingWait=next.pending?pendingText():'';
+  apply(next.style);
+  session.markSaved(session.save());baseline=styleKey(style);
+}
+function load(json:string){
+  const parsed=JSON.parse(json);
+  loadBlock(Array.isArray(parsed?.value)?{document:json}:parsed);
+}
+async function settle(){
+  await session.settle();await document.fonts.ready;
+  refresh();
+}
+async function captureLayout<T>(fn:(view:LiveDocumentLayout)=>T|Promise<T>){
+  if(invalid)throw invalid;
+  const start=revision;
+  const check=()=>{if(start!==revision||signal.aborted)throw Error('The block changed during layout capture.');};
+  return session.captureLayout(async view=>{
+    check();refresh();
+    const result=await fn(view);
+    check();return result;
+  });
+}
+async function measureEquationNumberCount(){
+  const before=revision;
+  await settle();
+  if(signal.aborted||revision!==before)throw Error('The block changed during numbering.');
+  return math.renderedLayout().equationNumberCount;
+}
+function setEquationNumberPending(pending:boolean,message?:string){
+  numberingWait=pending?message||pendingText():'';
+  revision++;controls.status(invalid?.message||numberingWait);
+}
+function setEquationNumberOffset(equationNumberOffset:number|null){
+  const next=parseStyle({equationNumberOffset},style);
+  // A late host response must not overwrite a draft or invalid numeric field.
+  session.setEquationNumberOffset(equationNumberOffset);
+  style=next;setEquationNumberPending(false);schedule();
+}
+async function exportBlock(vector=false){
+  if(numberingWait)throw Error(numberingWait);
+  return captureLayout(async view=>{
+    const data=snapshot(view.document);
+    if(view.root.querySelector('mjx-container .math-invalid-source,mjx-merror'))
+      throw Error(locale==='zh-CN'?'内容块中有 MathJax 无法排版的公式。请修改其 LaTeX 后重试。':'Correct invalid formulas before exporting the block.');
+    if((style.equationNumberOffset??0)+view.equationNumberCount>2147483647)
+      throw Error('Equation numbers exceed the supported range.');
+    const box=dimensions();
+    if(box.heightPt>14400)throw Error('Block height exceeds 14400 pt.');
+    const common={...data,...box,latex:view.latex,equationNumberCount:view.equationNumberCount};
+    if(vector){
+      const {captureBlockVectorScene}=await import('../block/vector');
+      return {...common,vectorScene:await captureBlockVectorScene(view,style.layoutWidthPt-2*style.paddingPt)};
+    }
+    return {...common,html:await blockHtml(view.root,style,box.heightPt)};
+  });
+}
+function dispose(){
+  if(signal.aborted)return;
+  listeners.clear();events.abort();resize.disconnect();mutation.disconnect();cancelAnimationFrame(frameRequest);
+  latexImport.dispose();session.dispose();
+}
+loadBlock({});
+if(renderer){
+  // A renderer owns a single off-screen layout surface. Queue requests to
+  // isolate document replacement and recover after a failed render.
+  let queue=Promise.resolve();
+  function run<T>(input:BlockSource,operation:()=>Promise<T>){
+    const source=structuredClone(input);
+    const result=queue.then(async()=>{
+      if(signal.aborted)throw Error('The block renderer has been disposed.');
+      loadBlock(source);await settle();return operation();
+    });
+    queue=result.then(()=>{},()=>{});
+    return result;
+  }
+  Object.assign(window,{vulgarBlockRenderer:{version:1,
+    render:(input:BlockSource)=>run(input,()=>exportBlock()),
+    renderVector:(input:BlockSource)=>run(input,()=>exportBlock(true)),
+    measureEquationNumberCount:(input:BlockSource)=>run(input,measureEquationNumberCount),dispose}});
+}else{
+  const setStyle=(patch:Partial<BlockStyle>)=>{
+    const next=parseStyle(patch,style);
+    if(patch.equationNumberOffset!==undefined)numberingWait='';
+    apply(next);
+  };
+  const saveBlock=()=>snapshot(session.save());
+  Object.assign(window,{vulgarEditor:{...session,version:1,dispose,load,loadBlock,saveBlock,settle,
+    save:()=>JSON.stringify(saveBlock()),
+    markSaved(json:string){
+      const saved=readBlock(JSON.parse(json));
+      baseline=styleKey(saved.style);
+      session.markSaved(saved.document);
+    },
+    isDirty:()=>!!invalid||styleKey(style)!==baseline||session.isDirty(),
+    text:(text:string)=>loadBlock({...context,...style,equationNumberPending:!!numberingWait,document:JSON.stringify({version:1,value:[{type:'p',children:[{text}]}]})}),
+    getStyle:()=>({...style}),setStyle,setWidth:(layoutWidthPt:number)=>setStyle({layoutWidthPt}),
+    setEquationNumberOffset,setEquationNumberPending,measureEquationNumberCount,
+    setFontCatalog:controls.setFontCatalog,
+    onStyleChange(listener:(style:BlockStyle)=>void){
+      listeners.add(listener);return ()=>{listeners.delete(listener);};
+    },
+    captureLayout,exportBlock:()=>exportBlock(),exportVectorBlock:()=>exportBlock(true),
+  }});
+}
+if(document.documentElement.hasAttribute('data-office-bridge')){
+  installOfficeBridge({
+    loadBlock,settle,measureEquationNumberCount,setEquationNumberOffset,setEquationNumberPending,
+    async exportBlock(vector){
+      if(!renderer){
+        const next=controls.read(style);
+        if(invalid||styleKey(next)!==styleKey(style))apply(next,false);
+      }
+      return exportBlock(vector);
+    },
+    setFontCatalog:controls.setFontCatalog,
+    isDirty(){
+      try{return !!invalid||styleKey(controls.read(style))!==baseline||session.isDirty();}
+      catch{return true;}
+    },
+    insertFormula:session.insertFormula,signal,renderer,panel:controls.panel,
+  });
+}

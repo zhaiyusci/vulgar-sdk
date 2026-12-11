@@ -1,13 +1,24 @@
 import {mathFonts,type MathFont} from './mathjax-font-assets';
-export {mathFonts,mathFontBase,type MathFont} from './mathjax-font-assets';
+export {mathFonts,mathFontBase,mathFontOrDefault,type MathFont} from './mathjax-font-assets';
 export interface DocumentTypography {bodyFont:string;bodyPt:number;mathFont:MathFont;mathPt:number|null}
 export const defaultTypography:DocumentTypography={bodyFont:'',bodyPt:12,mathFont:'mathjax-newcm',mathPt:null};
 
+const genericFamilies=new Set(['serif','sans-serif','monospace','system-ui','cursive','fantasy',
+  'ui-serif','ui-sans-serif','ui-monospace','ui-rounded','emoji','math','fangsong']);
+
+/** Keep comma-separated fallback families distinct, including names with spaces. */
+export function bodyFontCss(fonts:string):string {
+  return fonts.split(',').map(name=>name.trim()).filter(Boolean).map(name=>
+    genericFamilies.has(name.toLowerCase())?name.toLowerCase():'"'+name+'"'
+  ).join(', ');
+}
+
 export function parseTypography(value:unknown):DocumentTypography {
-  if(value===undefined)return defaultTypography;
+  if(value===undefined)return {...defaultTypography};
   const v=value as DocumentTypography;
-  const size=(n:number)=>Number.isFinite(n)&&n>=6&&n<=96;
-  if(!v||typeof v.bodyFont!=='string'||v.bodyFont.length>100||!/^[\p{L}\p{N} ._-]*$/u.test(v.bodyFont)||
-    !size(v.bodyPt)||!Object.hasOwn(mathFonts,v.mathFont)||!(v.mathPt===null||size(v.mathPt)))throw Error('Invalid document typography');
+  const size=(n:number)=>Number.isFinite(n)&&n>=1&&n<=200;
+  if(!v||typeof v.bodyFont!=='string'||v.bodyFont.length>200||/[\x00-\x1f\x7f-\x9f"\\]/.test(v.bodyFont)||
+    !size(v.bodyPt)||typeof v.mathFont!=='string'||!Object.hasOwn(mathFonts,v.mathFont)||
+    !(v.mathPt===null||size(v.mathPt)))throw Error('Invalid document typography');
   return {bodyFont:v.bodyFont.trim(),bodyPt:v.bodyPt,mathFont:v.mathFont,mathPt:v.mathPt};
 }

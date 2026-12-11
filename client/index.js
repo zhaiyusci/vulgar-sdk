@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 const pages = {
+  block: { title: 'Content block editor', api: 'vulgarEditor', method: 'exportBlock' },
+  'block-renderer': { title: 'Content block renderer', api: 'vulgarBlockRenderer', method: 'render' },
   document: { title: 'Document editor', api: 'vulgarEditor', method: 'captureLayout' },
   formula: { title: 'Formula editor', api: 'vulgarEditor', method: 'latex' },
   render: { title: 'Print renderer', api: 'vulgarRenderer', method: 'document' },
@@ -47,7 +49,8 @@ async function openFrame(container, page, { baseUrl = './assets/', locale, timeo
   const { title, api: name, method } = pages[page];
   const frame = doc.createElement('iframe');
   frame.title = title;
-  const url = new URL(page + '.html', base);
+  const url = new URL((page === 'block-renderer' ? 'block' : page) + '.html', base);
+  if (page === 'block-renderer') url.searchParams.set('renderOnly', '1');
   if (locale !== undefined) {
     if (locale !== 'en' && locale !== 'zh-CN') throw new RangeError('Unsupported SDK locale.');
     url.searchParams.set('locale', locale);
@@ -92,6 +95,14 @@ async function openFrame(container, page, { baseUrl = './assets/', locale, timeo
     signal?.removeEventListener('abort', abort);
     frame.onload = frame.onerror = null;
   }
+}
+
+export function mountBlockEditor(container, options) {
+  return openFrame(container, 'block', options);
+}
+
+export function createBlockRenderer(options) {
+  return openFrame(document.body, 'block-renderer', options);
 }
 
 export function mountDocumentEditor(container, options) {

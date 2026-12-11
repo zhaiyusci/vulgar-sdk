@@ -1,11 +1,12 @@
 import {safeClipboardJson} from './clipboard-fragment-wire';
 import {EditorModel} from './editor-model';
+import {parseMathFont,type MathFont} from './mathjax-font-assets';
 
 export const formulaFileExtension='.vulgar-math';
 export const maxFormulaFileBytes=10*1024*1024;
 export const formulaFileFormat='vulgar-notes-formula';
 
-export interface FormulaFileOptions {display:boolean;numbered:boolean}
+export interface FormulaFileOptions {display:boolean;numbered:boolean;mathFont?:MathFont}
 export interface DecodedFormulaFile extends FormulaFileOptions {model:EditorModel}
 
 function object(value:unknown):value is Record<string,unknown> {
@@ -48,7 +49,8 @@ export function decodeFormulaFile(text:string):DecodedFormulaFile {
   if(value.format===formulaFileFormat){
     if(value.version!==1||typeof value.display!=='boolean'||typeof value.numbered!=='boolean')
       throw new Error('The formula file has an invalid or unsupported format.');
-    return {model:restoreSnapshot(value.snapshot),display:value.display,numbered:value.numbered};
+    const font=value.mathFont===undefined?{}:{mathFont:parseMathFont(value.mathFont)};
+    return {model:restoreSnapshot(value.snapshot),display:value.display,numbered:value.numbered,...font};
   }
   // Older formula drafts stored only EditorModel.snapshot(), without a file
   // envelope. They carry no display/numbering settings, so open them inline.
@@ -61,7 +63,8 @@ export function encodeFormulaFile(model:EditorModel,options:FormulaFileOptions):
   if(!options||typeof options.display!=='boolean'||typeof options.numbered!=='boolean')
     throw new Error('Formula display and numbering settings must be booleans.');
   const source=model.snapshot();checkSize(source);
-  const value={format:formulaFileFormat,version:1,display:options.display,numbered:options.numbered,snapshot:JSON.parse(source)};
+  const font=options.mathFont===undefined?{}:{mathFont:parseMathFont(options.mathFont)};
+  const value={format:formulaFileFormat,version:1,display:options.display,numbered:options.numbered,...font,snapshot:JSON.parse(source)};
   if(!safeClipboardJson(value))throw new Error('The formula contains unsafe or excessively nested JSON.');
   restoreSnapshot(value.snapshot);
   const text=JSON.stringify(value,null,2)+'\n';checkSize(text);

@@ -16,7 +16,12 @@ function mathNodePlugin<K extends typeof KEYS.equation|typeof KEYS.inlineEquatio
     key,
     node:{isElement:true,isVoid:true,isInline},
     parsers:{html:{deserializer:{toNodeProps:({element})=>({texExpression:element.getAttribute('data-slate-tex-expression')??''})}}},
-  }).overrideEditor(({editor,type,tf:{normalizeNode}})=>({transforms:{normalizeNode(entry){
+  }).overrideEditor(({editor,type,api:{markableVoid},tf:{normalizeNode}})=>({
+    // The embed entry chooses its mode after the plugin modules have loaded.
+    api:{markableVoid(element){
+      return (element.type===type&&typeof document!=='undefined'&&document.body?.dataset.embeddedEditor==='block')||markableVoid(element);
+    }},
+    transforms:{normalizeNode(entry){
     const [node,path]=entry;
     if(ElementApi.isElement(node)&&node.type===type&&typeof node.texExpression!=='string'){
       const value=node.texExpression;

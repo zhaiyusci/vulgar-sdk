@@ -4,13 +4,17 @@ Embed a rich document editor or a single-formula editor in a web app. Reflow sav
 
 [中文快速开始](README.zh-CN.md) · [Runnable example](examples/index.html) · [TypeScript API](client/index.d.ts) · [Releases](https://github.com/zhaiyusci/vulgar-sdk/releases)
 
+## Vulgar SDK v0.2.0
+
+[Download the Windows x64 example](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.2.0/VulgarDemo-0.2.0-win-x64.zip) · [Download the browser SDK](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.2.0/vulgar-sdk-0.2.0.tgz)
+
+Extract the entire Windows ZIP and run `VulgarDemo.exe`. The demo uses WebView2 and works offline. It includes an auto-height editor for mixed text and equations, editable `.vblock` files, HTML export, outlined SVG and vector scene export. See the [Windows example](examples/windows/README.md) for requirements.
+
 ## Try the example
 
-Use Node.js 24 or newer and npm to build from source. The example opens a document with prose, two inline formulas, a numbered equation and a figure. Change the print width, compare the preview with the live editor and download either the editable document or the print HTML.
+Use Node.js 24 or newer and npm to build from source. The initial example opens an editable content block. Drag the right edge to adjust the width, adjust its typography or change the formula numbering. The bottom right of the canvas shows the measured size and zoom level. The HTML and vector exports use an independent offscreen renderer. The [long document example](examples/document.html) is linked from the footer.
 
 ```sh
-git clone https://github.com/zhaiyusci/vulgar-sdk.git
-cd vulgar-sdk
 npm ci
 npm run build
 npm run demo
@@ -20,10 +24,10 @@ Open <http://127.0.0.1:4173/>. Set `PORT` to choose another port. The example se
 
 ## Install in an existing web app
 
-Install the prebuilt package from GitHub Releases. It includes the ESM client, TypeScript declarations and compiled browser assets. React, Plate and MathJax run inside the SDK frames. Your app does not need to install them separately.
+Install the versioned tarball from GitHub Releases. It includes the ESM client, TypeScript declarations and compiled browser assets. React, Plate and MathJax run inside the SDK frames. Your app does not need to install them separately.
 
 ```sh
-npm install https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.1.0/vulgar-sdk-0.1.0.tgz
+npm install https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.2.0/vulgar-sdk-0.2.0.tgz
 npx vulgar-sdk-assets public/vulgar
 ```
 
@@ -60,6 +64,52 @@ try {
 ```
 
 Persist the string returned by `save()` as a native `.vulgar` document or a `.vulgar-math` formula. After the write succeeds, call `editor.markSaved(snapshot)` with that exact string. Later edits remain dirty. Restore the string with `editor.load(snapshot)`. The host controls file access and unsaved-change prompts.
+
+## Edit and render a content block
+
+Use the same editor and preview elements as above, with a separate editor mount.
+
+```js
+import { mountBlockEditor, createBlockRenderer } from 'vulgar-sdk'
+
+const options = { baseUrl: '/vulgar/', locale: 'en' }
+const editor = await mountBlockEditor(document.getElementById('editor'), options)
+editor.loadBlock({
+  layoutWidthPt: 480, paddingPt: 20,
+  fontSize: 18, mathFontSize: null,
+  document: JSON.stringify({ version: 1, value: [
+    { type: 'p', children: [
+      { text: 'Energy ' },
+      { type: 'inline_equation', texExpression: 'E=mc^2', children: [{ text: '' }] },
+      { text: '.' }
+    ] },
+    { type: 'equation', texExpression: 'F=ma', children: [{ text: '' }] }
+  ] })
+})
+await editor.settle()
+const snapshot = editor.saveBlock()
+const renderer = await createBlockRenderer(options)
+try {
+  const preview = await renderer.render(snapshot)
+  document.getElementById('preview').srcdoc = preview.html
+  const { vectorScene } = await renderer.renderVector(snapshot)
+  console.log(vectorScene.items)
+} finally {
+  renderer.dispose()
+}
+```
+
+`save()` and `load()` round-trip a block JSON string. The object APIs `saveBlock()` and `loadBlock()` expose the native document together with the surrounding layout. Height follows the content and twice the padding. Older fixed frame heights are ignored when loading a block. Block coordinates use points. A vector scene contains text runs with baseline coordinates, painted rectangles and formula SVGs relative to the unpadded content area. Offset the content by the padding on each axis when painting the scene. Images, media and checkboxes require the HTML path. The host supplies numbering offsets and handles storage. Dispose the editor when closing the view.
+
+## Host integration
+
+Keep application data in the JSON object `metadata`. Block snapshots also retain `blockId`, `objectKind` and `host`. Call `editor.markSaved(json)` with the exact result of `editor.save()` only after a successful write. Check `editor.isDirty()` on close. Invalid formulas can be stored in drafts, but both HTML and vector exports reject them.
+
+Supply installed font names with `editor.setFontCatalog(names)`. The callback passed to `editor.onStyleChange(listener)` receives user edits to the block style. Call the returned function to unsubscribe. The interactive width control accepts 30–2000 pt. Programmatic layout supports 1–14400 pt.
+
+Use `renderer.measureEquationNumberCount(block)` to count preceding blocks without exporting them. Load a block with `equationNumberPending: true` to allow editing while preventing premature saves. Apply the preceding count using `editor.setEquationNumberOffset(offset)`, including zero for the first block. Use `editor.setEquationNumberPending(true, message)` if the host calculation fails. Discard replies for an older session. Call `editor.measureEquationNumberCount()` for the active document.
+
+For a single formula, use `formula.setMathFont('mathjax-lete')` and await `formula.settle()`. SVG requests also accept `mathFont`. The [Windows converter](windows/README.md) turns a complete VectorBlock into a standalone SVG with outlined text. The [native C interface](native/README.md) includes `VN_BLOCK`, HTML export and vector scene export. The optional PowerPoint adapter uses `dist/powerpoint/document.html` and `dist/assets` mounted at `web/vulgar-sdk/` within the add-in. Use the regular mount functions above for other hosts.
 
 ## Read a whole document layout
 
@@ -107,9 +157,9 @@ formula.latex(String.raw`\frac{1}{\sqrt{2}}`, { display: true })
 await formula.settle()
 const svg = await createSvgRenderer(options)
 try {
-  const { source, display } = formula.content()
+  const { source, display, mathFont } = formula.content()
   const { svg: markup, widthPt, heightPt, depthPt } =
-    await svg.formula({ latex: source, display, fontSizePt: 18, color: '#234777' })
+    await svg.formula({ latex: source, display, mathFont, fontSizePt: 18, color: '#234777' })
   console.log(markup, widthPt, heightPt, depthPt)
 } finally {
   svg.dispose()
@@ -117,18 +167,18 @@ try {
 }
 ```
 
-`depthPt` measures the distance from the baseline to the bottom. For a printable formula, call `renderer.formula({ latex: 'x_g' }, { widthPt: 160 })` or pass `{ nativeJson: snapshot }`. Choose the interface language at mount time with the optional `locale` setting (`'en'` or `'zh-CN'`). All four factories accept `baseUrl` (default `./assets/`), `timeoutMs` (default 30000) and an optional `AbortSignal` as `signal` during startup. Each handle exposes its `frame` and an idempotent `dispose()`.
+`depthPt` measures the distance from the baseline to the bottom. For a printable formula, call `renderer.formula({ latex: 'x_g' }, { widthPt: 160 })` or pass `{ nativeJson: snapshot }`. Choose the interface language at mount time with the optional `locale` setting (`'en'` or `'zh-CN'`). All factories accept `baseUrl` (default `./assets/`), `timeoutMs` (default 30000) and an optional `AbortSignal` as `signal` during startup. Each handle exposes its `frame` and an idempotent `dispose()`.
 
 ## Build and verify
 
 - `npm test` builds the local pages, type-checks the sources and runs the Node tests.
-- `npx playwright install chromium` followed by `npm run test:browser` exercises both editors and both renderers while blocking external requests. Set `BROWSER_CHANNEL=msedge` to use an installed Edge browser.
-- `npm pack` builds a package from the checkout. The four pages are `document.html`, `formula.html`, `render.html` and `render-svg.html` in `dist/assets/`.
+- `npx playwright install chromium` followed by `npm run test:browser` exercises the editors, renderers and demo while blocking external requests. Set `BROWSER_CHANNEL=msedge` to use an installed Edge browser.
+- `npm pack` builds a package from the checkout. Pages and local fonts are under `dist/assets/`.
 - [Native build and deployment](native/README.md) covers the optional Qt C ABI and the Poppler dependency for full-page SVG export.
 
 The browser SDK needs a DOM and same-origin iframe access. Its assets include the MathJax runtime and fonts. Content that references remote media or explicitly enabled external services may still need a network connection. Citations and bibliography formatting are available. The separate library-management application is excluded.
 
 ## Source and licensing
 
-Derived from [Vulgar Notes](https://github.com/zhaiyusci/vulgar-notes). This repository contains the sources and build scripts for the SDK. The original code is [GPL-3.0-or-later](LICENSE). The bundled citeproc-js processor uses AGPL-3.0-or-later, including network source-availability requirements for the combination. Review [third-party notices](THIRD_PARTY_NOTICES.md) and the license files shipped with the assets before integrating or redistributing. The [v0.1.0 source tree](https://github.com/zhaiyusci/vulgar-sdk/tree/v0.1.0) corresponds to the prebuilt download above.
+Derived from [Vulgar Notes](https://github.com/zhaiyusci/vulgar-notes). This repository contains the sources and build scripts for the SDK. The original code is [GPL-3.0-or-later](LICENSE). The bundled citeproc-js processor uses AGPL-3.0-or-later, including network source-availability requirements for the combination. Review [third-party notices](THIRD_PARTY_NOTICES.md) and the license files shipped with the assets before integrating or redistributing.
 

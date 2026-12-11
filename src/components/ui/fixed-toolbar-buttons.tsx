@@ -45,9 +45,13 @@ import { MoreToolbarButton } from './more-toolbar-button';
 import { TableToolbarButton } from './table-toolbar-button';
 import { ToolbarGroup } from './toolbar';
 import { TurnIntoToolbarButton } from './turn-into-toolbar-button';
+import { BlockParagraphToolbar } from './block-paragraph-toolbar';
 
 export function FixedToolbarButtons() {
   const readOnly = useEditorReadOnly();
+  if (document.body.dataset.embeddedEditor === 'block') {
+    return readOnly ? null : <BlockParagraphToolbar />;
+  }
 
   return (
     <div className="flex w-full">

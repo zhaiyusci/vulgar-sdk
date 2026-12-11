@@ -133,18 +133,39 @@ template<class Action> int run(vn_editor *ed,Action action) {
         require(ed && ed->view && qApp && qApp->thread()==QThread::currentThread(),"Invalid editor or GUI thread.");
         require(!ed->busy,"The editor is busy.");
         QScopedValueRollback<bool> guard(ed->busy,true);
+        // A hidden widget can otherwise suspend animation frames and font
+        // loading. The page needs a live layout even for a headless export.
+        if(ed->mode==VN_BLOCK && !ed->view->isVisible())ed->view->page()->setVisible(true);
         action();lastError.clear();return 1;
     } catch (const std::exception &e) {lastError=e.what();return 0;}
 }
+char *copyResult(const QString &value) {
+    require(!value.isEmpty(),"The editor returned an empty result.");
+    const auto bytes=value.toUtf8();
+    auto copy=new char[bytes.size()+1];
+    std::memcpy(copy,bytes.constData(),bytes.size()+1);
+    return copy;
+}
+QString blockHtml(vn_editor *ed) {
+    require(ed->mode==VN_BLOCK,"HTML block export requires block mode.");
+    return evaluate(ed->view->page(),"window.vulgarEditor.exportBlock().then(block=>block.html)").toString();
+}
 QByteArray render(vn_editor *ed, vn_format format, double width, double height) {
     require(format==VN_PDF || format==VN_SVG,"Unknown output format.");
+    const bool block=ed->mode==VN_BLOCK;
+    if(block) {
+        const auto authored=ed->call("getStyle").toMap().value("layoutWidthPt").toDouble();
+        require(height==0,"Block height is automatic.");
+        require(width==0 || width==authored,"Set the block width with vn_set_layout_width before exporting.");
+        width=authored;
+    }
     require(std::isfinite(width) && width>=1 && width<=14400 && std::isfinite(height) &&
             (height==0 || (height>=1 && height<=14400)),"Page dimensions must be between 1 and 14400 pt.");
     require(format!=VN_SVG || height==0,"SVG requires automatic sheet height.");
     QJsonObject layout{{"widthPt",width}};
     const bool singleSheet=height==0;
     if(height) layout.insert("heightPt",height);
-    const QByteArray html=ed->call("print",{layout}).toString().toUtf8();
+    const QByteArray html=(block ? blockHtml(ed) : ed->call("print",{layout}).toString()).toUtf8();
     require(!html.isEmpty(),"The editor returned an empty print snapshot.");
     QTemporaryDir temp;
     require(temp.isValid(),"Cannot create a temporary print directory.");
@@ -191,8 +212,8 @@ QByteArray render(vn_editor *ed, vn_format format, double width, double height) 
 vn_editor *vn_create(vn_mode mode,const char *assets,uintptr_t parent) {
     try {
         initialize();
-        require(mode==VN_FORMULA || mode==VN_DOCUMENT,"Unknown editor mode.");
-        const QString path=QDir(input(assets)).absoluteFilePath(mode==VN_FORMULA?"formula.html":"document.html");
+        require(mode==VN_FORMULA || mode==VN_DOCUMENT || mode==VN_BLOCK,"Unknown editor mode.");
+        const QString path=QDir(input(assets)).absoluteFilePath(mode==VN_BLOCK?"block.html":mode==VN_FORMULA?"formula.html":"document.html");
         require(QFileInfo(path).isFile(),"Missing SDK assets: "+path);
         auto ed=std::make_unique<vn_editor>();
         ed->mode=mode;ed->view=new QWebEngineView;
@@ -236,7 +257,7 @@ int vn_set_layout_width(vn_editor *ed,double points){
     return run(ed,[&]{require(std::isfinite(points) && points>=1 && points<=14400,"Invalid layout width in points.");ed->call("setWidth",{points});});
 }
 int vn_set_text(vn_editor *ed,const char *value){
-    return run(ed,[&]{require(ed->mode==VN_DOCUMENT,"Use document mode for a paragraph.");ed->call("text",{input(value)});});
+    return run(ed,[&]{require(ed->mode==VN_DOCUMENT || ed->mode==VN_BLOCK,"Use document or block mode for a paragraph.");ed->call("text",{input(value)});});
 }
 int vn_set_latex(vn_editor *ed,const char *value){
     return run(ed,[&]{require(ed->mode==VN_FORMULA,"Use formula mode for LaTeX.");ed->call("latex",{input(value)});});
@@ -244,7 +265,40 @@ int vn_set_latex(vn_editor *ed,const char *value){
 int vn_load(vn_editor *ed,const char *value){return run(ed,[&]{ed->call("load",{input(value)});});}
 char *vn_save(vn_editor *ed){
     char *result=nullptr;
-    run(ed,[&]{auto bytes=ed->call("save").toString().toUtf8();result=new char[bytes.size()+1];std::memcpy(result,bytes.constData(),bytes.size()+1);});
+    run(ed,[&]{result=copyResult(ed->call("save").toString());});
+    return result;
+}
+int vn_set_block_style(vn_editor *ed,const char *style){
+    return run(ed,[&]{
+        require(ed->mode==VN_BLOCK,"Block styles require block mode.");
+        const auto parsed=QJsonDocument::fromJson(input(style).toUtf8());
+        require(parsed.isObject(),"Expected a JSON object with block style fields.");
+        ed->call("setStyle",{parsed.object()});
+    });
+}
+int vn_measure_equation_count(vn_editor *ed,int *count){
+    return run(ed,[&]{
+        require(ed->mode==VN_BLOCK && count,"Expected a block editor and a count pointer.");
+        bool ok=false;
+        const int measured=ed->call("measureEquationNumberCount").toInt(&ok);
+        require(ok && measured>=0,"The editor returned an invalid equation count.");
+        *count=measured;
+    });
+}
+char *vn_export_vector_block(vn_editor *ed){
+    char *result=nullptr;
+    run(ed,[&]{
+        require(ed->mode==VN_BLOCK,"Vector block export requires block mode.");
+        // Stringify in the web engine to avoid reconstructing nested objects
+        // and converting path coordinates through QVariant.
+        result=copyResult(evaluate(ed->view->page(),
+            "window.vulgarEditor.exportVectorBlock().then(block=>JSON.stringify(block))").toString());
+    });
+    return result;
+}
+char *vn_export_block_html(vn_editor *ed){
+    char *result=nullptr;
+    run(ed,[&]{result=copyResult(blockHtml(ed));});
     return result;
 }
 void vn_free(char *value){delete[] value;}

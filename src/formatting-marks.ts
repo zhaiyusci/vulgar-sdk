@@ -7,12 +7,19 @@ export function showFormattingMarks(editor:HTMLElement):()=>void {
   doc.body.append(canvas);
   const selector='.slate-p,.slate-h1,.slate-h2,.slate-h3,.slate-h4,.slate-h5,.slate-h6,.slate-blockquote,.slate-code_line';
   const visible=new Set<Element>();
+  const viewport=doc.body.dataset.embeddedEditor==='block'?editor.closest<HTMLElement>('#blockViewport'):null;
   let frame=0;
   function paint(){
     frame=0;
     const bounds=editor.getBoundingClientRect();
-    const left=Math.max(0,bounds.left),top=Math.max(0,bounds.top);
-    const width=Math.max(0,Math.min(view.innerWidth,bounds.right)-left),height=Math.max(0,Math.min(view.innerHeight,bounds.bottom)-top);
+    // The overlay lives under body, outside the scrolling paper's CSS clip.
+    const clip=viewport?.getBoundingClientRect();
+    const clipLeft=clip&&viewport?clip.left+viewport.clientLeft:0;
+    const clipTop=clip&&viewport?clip.top+viewport.clientTop:0;
+    const left=Math.max(0,bounds.left,clipLeft),top=Math.max(0,bounds.top,clipTop);
+    const right=Math.min(view.innerWidth,bounds.right,viewport?clipLeft+viewport.clientWidth:view.innerWidth);
+    const bottom=Math.min(view.innerHeight,bounds.bottom,viewport?clipTop+viewport.clientHeight:view.innerHeight);
+    const width=Math.max(0,right-left),height=Math.max(0,bottom-top);
     const ratio=view.devicePixelRatio||1;
     canvas.style.left=left+'px';canvas.style.top=top+'px';canvas.style.width=width+'px';canvas.style.height=height+'px';
     canvas.width=Math.ceil(width*ratio);canvas.height=Math.ceil(height*ratio);
@@ -45,6 +52,10 @@ export function showFormattingMarks(editor:HTMLElement):()=>void {
         if(synthetic)range.setEnd(text,raw.length);
         end=range.getClientRects()[0]??end;
       }
+      // A display owns its row. Its final caret target is positioned over the
+      // right edge of the equation number and has no prose line of its own.
+      if(viewport&&block.lastElementChild?.matches('[data-empty-text="true"]')&&
+        block.lastElementChild.previousElementSibling?.matches('.math-block-node'))continue;
       if(end){ctx.font=Math.max(8,end.height*.66)+'px system-ui';ctx.fillText('¶',end.right+1,end.top+end.height/2);}
     }
   }
@@ -67,7 +78,10 @@ export function showFormattingMarks(editor:HTMLElement):()=>void {
   });
   mutations.observe(editor,{subtree:true,childList:true,characterData:true,attributes:true});
   const resize=new ResizeObserver(schedule);resize.observe(editor);
+  // The paper zoom uses a transform, which does not trigger ResizeObserver.
+  if(viewport){resize.observe(viewport);view.addEventListener('office-view-zoom',schedule);}
   view.addEventListener('resize',schedule);doc.addEventListener('scroll',schedule,true);doc.fonts?.addEventListener('loadingdone',schedule);
   return ()=>{observer.disconnect();mutations.disconnect();resize.disconnect();view.cancelAnimationFrame(frame);
+    if(viewport)view.removeEventListener('office-view-zoom',schedule);
     doc.removeEventListener('scroll',schedule,true);view.removeEventListener('resize',schedule);doc.fonts?.removeEventListener('loadingdone',schedule);canvas.remove();};
 }

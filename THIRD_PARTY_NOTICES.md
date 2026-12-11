@@ -38,6 +38,19 @@ Source repository: <https://github.com/zhaiyusci/vulgar-sdk>. Source provided
 for a binary or web release must correspond to that release, including the
 source and build material required by the applicable licenses.
 
+## Content block editor and fonts
+
+The content block editor, measured list layout, typography, selection controls,
+vector scene and font adapters include code adapted from Tormulaext, copyright
+2026 Yu Zhai, distributed under GPL-3.0-or-later.
+
+Lete Sans Math by Chenjing Bu and Daniel Flipo and the adapted lowercase
+script outlines from Playwrite US Trad by The Playwrite Project Authors
+(2023) are licensed under SIL OFL-1.1. The Veusz font adapter by Yu Zhai
+(2026) is licensed under Apache-2.0. See [sources, hashes and build
+instructions](vendor/lete/SOURCE.md). The corresponding notices accompany
+the deployed font in the assets directory under vendor/mathjax-lete.
+
 ## Other third-party material
 
 The built browser assets include a generated inventory in

@@ -2,3 +2,5 @@
 *.cmd text eol=crlf
 *.woff2 binary
 licenses/citeproc/citeproc_commonjs.js -text
+
+vendor/lete/veusz-mathjax-lete.js -text

@@ -3,11 +3,13 @@ import {formulaContent,formulaFromLatex,type FormulaContent} from './formula-edi
 import {createMathEditor,type MathDocumentAdapter,type MathEditorOptions} from './math-editor';
 import {decodeFormulaFile,encodeFormulaFile,type DecodedFormulaFile,type FormulaFileOptions} from './math-editor-file';
 import {convertMath} from './tex-convert';
+import {parseMathFont,type MathFont} from './mathjax-font-assets';
 
 export interface FormulaEditorSession {
   readonly dirty:boolean;
   load(data:string):void;
   setLatex(source:string,options?:Partial<FormulaFileOptions>):void;
+  setMathFont(font:MathFont):void;
   getContent():FormulaContent;
   snapshot():string;
   markSaved(snapshot?:string):void;
@@ -23,18 +25,23 @@ export interface FormulaEditorSessionOptions extends Pick<MathEditorOptions,'ele
   onChange?:()=>void;
 }
 
-function contentKey({model,display,numbered}:DecodedFormulaFile):string {
-  return JSON.stringify({root:JSON.parse(model.snapshot()).root,display,numbered});
+function contentKey({model,display,numbered,mathFont}:DecodedFormulaFile):string {
+  return JSON.stringify({root:JSON.parse(model.snapshot()).root,display,numbered,mathFont});
 }
 
 /** Mount one formula in a host-owned surface. File handling and storage belong to the host. */
 export function createFormulaEditorSession({elements,clipboard,sourceEditor,initial,savedContentKey,onChange}:FormulaEditorSessionOptions){
-  let state=initial?{...initial}:{model:convertMath(''),display:true,numbered:false};
+  let state:DecodedFormulaFile=initial?{...initial}:{model:convertMath(''),display:true,numbered:false};
   let baseline=savedContentKey??contentKey(state);
   let connected=false;
   const {formula}=elements;
   formula.dataset.mathId??='standalone-formula';
 
+  function applyFont(){
+    if(state.mathFont)elements.content.dataset.mathFont=state.mathFont;
+    else delete elements.content.dataset.mathFont;
+  }
+  applyFont();
   const math=createMathEditor({elements,clipboard,sourceEditor,initialModel:state.model});
   function sync(){
     formula.classList.toggle('display-formula',state.display||!!state.model.formulaLayout());
@@ -86,6 +93,7 @@ export function createFormulaEditorSession({elements,clipboard,sourceEditor,init
   function replace(next:DecodedFormulaFile){
     commit();
     state={...next};
+    applyFont();
     baseline=contentKey(state);
     focus();
     sync();
@@ -93,7 +101,17 @@ export function createFormulaEditorSession({elements,clipboard,sourceEditor,init
   return {
     get dirty(){return contentKey(pendingState())!==baseline;},
     load(data:string){replace(decodeFormulaFile(data));},
-    setLatex(source:string,options?:Partial<FormulaFileOptions>){replace(formulaFromLatex(source,options));},
+    setLatex(source:string,options?:Partial<FormulaFileOptions>){
+      replace(formulaFromLatex(source,{mathFont:state.mathFont,...options}));
+    },
+    setMathFont(font:MathFont){
+      if(!connected)throw Error('The formula editor is no longer mounted.');
+      const selected=parseMathFont(font);
+      if(selected===state.mathFont)return;
+      state.mathFont=selected;
+      applyFont();
+      math.hooks.change();
+    },
     getContent:()=>formulaContent(pendingState()),
     snapshot(){const current=pendingState();return encodeFormulaFile(current.model,current);},
     markSaved(snapshot?:string){baseline=contentKey(snapshot===undefined?pendingState():decodeFormulaFile(snapshot));sync();},

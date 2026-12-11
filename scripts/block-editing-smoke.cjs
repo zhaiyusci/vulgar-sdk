@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+const assert = require('node:assert/strict');
+const {once} = require('node:events');
+const {chromium} = require('playwright');
+const {createDemoServer} = require('./demo.cjs');
+
+const paragraph = (...children) => ({type:'p', children});
+const formula = display => ({
+  type:'inline_equation', id:'sample', texExpression:'x+y', display, numbered:false, children:[{text:''}],
+});
+const block = (...value) => ({fontSize:24, document:JSON.stringify({version:1,value})});
+const nodes = saved => JSON.parse(saved.document).value;
+const formulas = saved => nodes(saved).flatMap(p=>p.children).filter(n=>n.type==='inline_equation');
+
+async function checkEditing(page) {
+  const load = data => page.evaluate(async data=>{
+    window.vulgarEditor.loadBlock(data);
+    await window.vulgarEditor.settle();
+  },data);
+  const save = () => page.evaluate(()=>window.vulgarEditor.saveBlock());
+  const settle = () => page.evaluate(()=>window.vulgarEditor.settle());
+  const math = page.locator('#plateMount .inline-formula').first();
+  const press = key => page.keyboard.press(key);
+  const text = page.getByText('选中正文',{exact:true});
+  const paint = async (target,color) => {
+    await page.locator('[data-office-color-target="'+target+'"]').click();
+    await page.locator('[data-office-color="'+color+'"]').click();
+  };
+
+  const mixed = block(paragraph({text:'选中正文'}),paragraph({text:''},formula(true),{text:''}));
+  await load(mixed);
+  assert.equal(await page.locator('#mathPanel .math-color-button').count(),0);
+  await text.click();
+  await press('Home');
+  await press('Shift+End');
+  await page.waitForFunction(()=>window.getSelection()?.toString()==='选中正文');
+  await paint('text','#FF0000');
+  await paint('background','#FFFF00');
+  const prose = await save();
+  assert.match(nodes(prose)[0].children[0].color,/^#ff0000$/i);
+  assert.match(nodes(prose)[0].children[0].backgroundColor,/^#ffff00$/i);
+  assert.equal(formulas(prose)[0].texExpression,'x+y');
+  await math.click();
+  await press('Control+a');
+  await paint('text','#0000FF');
+  await paint('background','#FFFF00');
+  const painted = await save();
+  assert.match(formulas(painted)[0].texExpression,/\\textcolor/);
+  assert.match(formulas(painted)[0].texExpression,/\\bbox\[0px,#FFFF00\]/);
+  await load(painted);
+  assert.equal(formulas(await save())[0].texExpression,formulas(painted)[0].texExpression);
+  await math.click();
+  await press('Control+a');
+  await page.locator('[data-office-color-target="background"]').click();
+  await page.getByRole('button',{name:'无背景色',exact:true}).click();
+  const cleared = formulas(await save())[0].texExpression;
+  assert.doesNotMatch(cleared,/\\bbox/);
+  assert.match(cleared,/\\textcolor/);
+  console.log('通过正文和公式选区配色、保存与重开检查');
+
+  const openImport = () => page.getByRole('button',{name:'导入 LaTeX',exact:true}).click();
+  const source = page.locator('#latexImportSource');
+  await math.click();
+  await openImport();
+  assert.equal(await page.locator('#latexImportMode').inputValue(),'replace');
+  await source.fill('$$x');
+  await page.locator('#latexImportApply').click();
+  assert.ok(await page.locator('#latexImportError').textContent());
+  await source.fill('\\[x^2+y^2=z^2\\]');
+  await page.locator('#latexImportApply').click();
+  await settle();
+  const replaced = await save();
+  assert.equal(formulas(replaced).length,1);
+  assert.equal(formulas(replaced)[0].texExpression.replace(/[{}]/g,''),'x^2+y^2=z^2');
+  await openImport();
+  await source.fill('stale');
+  await load(mixed);
+  assert.ok(await page.locator('#blockLatexImport').isHidden());
+  await openImport();
+  assert.equal(await source.inputValue(),'');
+  await page.locator('#latexImportMode').selectOption('inline');
+  await page.locator('#blockLatexImport input[type=file]').setInputFiles({
+    name:'formula.tex', mimeType:'text/plain', buffer:Buffer.from('\\(\\frac{a}{b}\\)'),
+  });
+  await page.waitForFunction(()=>document.querySelector('#latexImportSource').value.includes('frac'));
+  await page.locator('#latexImportApply').click();
+  await settle();
+  assert.ok(formulas(await save()).some(node=>!node.display&&node.texExpression==='\\frac{a}{b}'));
+  console.log('通过 LaTeX 导入校验、替换和会话重置检查');
+
+  for(const [kind,method] of [['align','keyboard'],['gather','mouse'],['multline','keyboard']]) {
+    await load({});
+    await page.locator('#blockMultilineKind').selectOption('formula-'+kind);
+    await page.locator('#blockMultiline').click();
+    await page.waitForFunction(()=>document.activeElement?.id==='mathInput');
+    await page.keyboard.insertText('a');
+    await press('Home');
+    if(method==='keyboard')await press('ArrowLeft');
+    else await page.locator('#plateMount [data-empty-text="true"]:has(+ .math-block-node)').first().click();
+    await page.waitForFunction(()=>document.activeElement?.matches('[data-slate-editor]'));
+    await press('Enter');
+    await page.keyboard.insertText('公式前的正文');
+    const result = await save();
+    assert.equal(nodes(result)[0].children[0].text,'公式前的正文',kind);
+    assert.equal(formulas(result).length,1);
+    assert.match(formulas(result)[0].texExpression,/a/);
+    assert.doesNotMatch(formulas(result)[0].texExpression,/正文/);
+  }
+  console.log('通过多行公式键盘和鼠标退出、前置段落检查');
+
+  const size = () => math.evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
+  for(const display of [true,false]){
+    await load(block(paragraph({text:'左侧',fontSize:'12pt'},formula(display),{text:'右侧',fontSize:'12pt'})));
+    assert.equal(await size(),16);
+  }
+  await page.getByText('左侧',{exact:true}).click();
+  await press('Control+Home');
+  await press('Control+Shift+End');
+  const input = page.getByRole('textbox',{name:'局部字号（pt）',exact:true});
+  await input.fill('18');
+  await input.press('Enter');
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('#plateMount .inline-formula')).fontSize==='24px');
+  const resized = await save();
+  assert.equal(formulas(resized)[0].children[0].fontSize,'18pt');
+  await press('Control+z');
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('#plateMount .inline-formula')).fontSize==='16px');
+  await press('Control+y');
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('#plateMount .inline-formula')).fontSize==='24px');
+  await load(resized);
+  assert.equal(await size(),24);
+  await page.evaluate(()=>window.vulgarEditor.setStyle({mathFontSize:30}));
+  await settle();
+  assert.equal(await size(),40);
+  await load(block(paragraph({text:'新公式',fontSize:'10pt'})));
+  await page.getByText('新公式',{exact:true}).click();
+  await press('End');
+  await page.locator('#blockInline').click();
+  await page.keyboard.insertText('x');
+  await settle();
+  assert.equal(formulas(await save())[0].children[0].fontSize,'10pt');
+  assert.ok(Math.abs(await size()-40/3)<.01);
+  assert.equal(await page.locator('#plateMount mjx-merror').count(),0);
+  console.log('通过旧公式局部字号、跨选区改字号、独立字号与新公式继承检查');
+}
+
+async function main() {
+  const server = createDemoServer();
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  let browser;
+  const errors = [];
+  try {
+    browser = await chromium.launch({channel:process.env.BROWSER_CHANNEL||undefined,headless:true});
+    const page = await browser.newPage({viewport:{width:1280,height:880}});
+    page.on('pageerror',error=>errors.push(error.message));
+    page.setDefaultTimeout(15000);
+    const response = await page.goto('http://127.0.0.1:'+server.address().port+'/assets/block.html?locale=zh-CN');
+    assert.equal(response.status(),200,'Build the SDK before running this test.');
+    await page.waitForFunction(()=>window.vulgarEditor?.version===1);
+    await checkEditing(page);
+    await page.evaluate(()=>window.vulgarEditor.dispose());
+    assert.deepEqual(errors,[]);
+  } catch (error) {
+    if(errors.length)console.error(errors);
+    throw error;
+  } finally {
+    try { await browser?.close(); } finally { server.close(); }
+  }
+}
+main().catch(error=>{console.error(error);process.exitCode=1;});

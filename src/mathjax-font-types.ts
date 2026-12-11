@@ -29,7 +29,7 @@ interface FontMethods {
   MathFont:(parser:FontParser,name:string,variant:string,italic?:string,altItalic?:string,greekLC?:boolean)=>void;
   SetFont:(parser:FontParser,name:string,font:string)=>void;
 }
-interface OutputFont {
+export interface OutputFont {
   defaultVariants:string[][];
   defaultCssFonts:Record<string,[string,boolean,boolean]>;
   VariantSmp:Record<string,(number|undefined|Record<number,number>)[]>;

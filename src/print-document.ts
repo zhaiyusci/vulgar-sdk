@@ -2,7 +2,7 @@
 import {cloneExportContent,embeddedStyles,escapeHtml,exportAssets,type HtmlExportOptions} from './html-export';
 import printContentCss from '../dist/print-content.css' with {type:'text'};
 import {t} from './i18n';
-import {mathFontBase} from './document-typography';
+import {mathFontBase,mathFontOrDefault} from './document-typography';
 import documentPrintCss from './document-print.css' with {type:'text'};
 import {installUnicodeFonts} from './mathjax-unicode-fonts';
 import {installMathDelimiters} from './install-math-delimiters';
@@ -122,7 +122,7 @@ async function typesetPrintMath(frame:HTMLIFrameElement,owner:Document,signal:Ab
   const formulas=[...doc.querySelectorAll<HTMLElement>('[data-export-math-source]')];
   if(!formulas.length)return;
   const assets=mathAssets(owner,options.mathJaxEntry);
-  const font=doc.querySelector('[data-math-font="mathjax-stix2"]')?'mathjax-stix2':'mathjax-newcm';
+  const font=mathFontOrDefault(doc.querySelector('[data-math-font]')?.getAttribute('data-math-font'));
   const fontBase=assets.local?new URL('../'+font,assets.entry).href:mathFontBase(font,owner);
   const runtime=()=>view.MathJax as unknown as MathJaxRuntime;
   await new Promise<void>((resolve,reject)=>{

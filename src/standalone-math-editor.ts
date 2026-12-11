@@ -1,5 +1,4 @@
 import {createFormulaEditorSession} from './formula-editor-session';
-import {formulaFromLatex} from './formula-editor-content';
 import {convertMath} from './tex-convert';
 import {decodeFormulaFile,formulaFileExtension as extension,maxFormulaFileBytes,type FormulaFileOptions} from './math-editor-file';
 import {initLocale,locale,t} from './i18n';
@@ -133,7 +132,10 @@ export function mountStandaloneMathEditor(){
   function replace(next:ReturnType<typeof decodeFormulaFile>){name='';handle=undefined;editor.replace(next);}
   return {math,get model(){return editor.model;},get dirty(){return editor.dirty;},openFile,save,replace,
     load(data:string){replace(decodeFormulaFile(data));},
-    setLatex(source:string,options?:Partial<FormulaFileOptions>){replace(formulaFromLatex(source,options));},
+    setLatex(source:string,options?:Partial<FormulaFileOptions>){
+      editor.setLatex(source,options);name='';handle=undefined;sync();
+    },
+    setMathFont:editor.setMathFont,
     getContent:editor.getContent,snapshot:editor.snapshot,markSaved:editor.markSaved,focus:editor.focus,commit:editor.commit,render:editor.render,
     dispose(){
       if(disposed)return;disposed=true;events.abort();fileInput.remove();

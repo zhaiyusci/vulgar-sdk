@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+const assert = require('node:assert/strict');
+const {once} = require('node:events');
+const {chromium} = require('playwright');
+const {createDemoServer} = require('./demo.cjs');
+
+const paragraph = (text, marks = {}) => ({type: 'p', children: [{text, ...marks}]});
+const display = {
+  type: 'p',
+  children: [
+    {text: ''},
+    {type: 'inline_equation', id: 'display', display: true, numbered: false, texExpression: 'x+y', children: [{text: ''}]},
+    {text: ''},
+  ],
+};
+const long = prefix => Array.from({length: 70}, (_, i) => paragraph(prefix + ' line with spaces ' + i));
+
+async function load(page, value, style = {}) {
+  await page.evaluate(async input => {
+    window.vulgarEditor.loadBlock(input);
+    await window.vulgarEditor.settle();
+  }, {document: JSON.stringify({version: 1, value}), layoutWidthPt: 360, bodyFont: 'Arial', fontSize: 18, ...style});
+}
+
+function geometry(page) {
+  return page.evaluate(() => {
+    const root = document.querySelector('#plateMount');
+    const origin = root.getBoundingClientRect();
+    return Array.from(root.querySelectorAll('.slate-p'), el => {
+      const box = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return {
+        left: box.left - origin.left, top: box.top - origin.top, height: box.height,
+        gutter: parseFloat(style.getPropertyValue('--office-list-marker')) || 0,
+        breaks: el.querySelectorAll('br').length,
+      };
+    });
+  });
+}
+
+async function checkLayout(page, output) {
+  await load(page, [
+    paragraph('Ordinary paragraph'),
+    {...paragraph('Bullet'), indent: 1, listStyleType: 'disc'},
+    {...paragraph('Nested'), indent: 2, listStyleType: 'circle'},
+    {...paragraph('Numbered'), indent: 1, listStyleType: 'decimal', listRestart: 99},
+    {...paragraph('Indented prose'), indent: 1},
+    paragraph(''), paragraph('', {fontSize: '30pt'}), display, paragraph('Last paragraph'),
+  ]);
+  const html = await page.evaluate(async () => (await window.vulgarEditor.exportBlock()).html);
+  await output.setContent(html);
+  await output.evaluate(() => document.fonts.ready);
+  const [live, printed] = await Promise.all([geometry(page), geometry(output)]);
+  assert.equal(live.length, 9);
+  assert.equal(printed.length, live.length);
+  assert.equal(live[0].left, 0);
+  assert.ok(live[1].gutter > 0);
+  assert.equal(live[1].left, live[1].gutter, 'First list level added a paragraph indent');
+  assert.equal(live[2].left, live[2].gutter + 24);
+  assert.equal(live[3].left, live[1].left);
+  assert.equal(live[4].left, 24);
+  assert.ok(live[5].height > 0 && live[6].height > live[5].height, 'Blank line lost its authored size');
+  assert.equal(printed[5].breaks, 1);
+  assert.equal(printed[6].breaks, 1);
+  assert.equal(printed[7].breaks, 0, 'Display formula acquired an extra prose line');
+  assert.equal(await output.locator('.math-block-node').count(), 1);
+  assert.equal(await output.locator('[data-empty-text], [data-slate-zero-width]').count(), 0);
+  for (let i = 0; i < live.length; i++) {
+    for (const key of ['left', 'top', 'height']) {
+      assert.ok(Math.abs(printed[i][key] - live[i][key]) < 1,
+        'Exported paragraph ' + i + ' changed ' + key + ' from ' + live[i][key] + ' to ' + printed[i][key]);
+    }
+  }
+}
+
+async function checkMarks(page) {
+  await load(page, [paragraph('Formatting marks follow the paper.')]);
+  const toggle = page.locator('#documentToolsSection [aria-label="显示格式标记"]');
+  await toggle.click();
+  await page.waitForFunction(() => document.querySelector('canvas[data-formatting-marks]')?.width > 0);
+  const zoom = page.locator('#documentZoomDock select');
+  await zoom.selectOption('150');
+  await page.waitForFunction(() => {
+    const editor = document.querySelector('[data-slate-editor]').getBoundingClientRect();
+    const marks = document.querySelector('canvas[data-formatting-marks]').getBoundingClientRect();
+    return editor.width > 700 && ['left', 'top', 'width', 'height'].every(key => Math.abs(editor[key] - marks[key]) < 1);
+  });
+  await zoom.selectOption('100');
+  await load(page, long('Scroll'));
+  await page.locator('#blockViewport').evaluate(el => { el.scrollTop = 250; });
+  await page.waitForFunction(() => {
+    const clip = document.getElementById('blockViewport').getBoundingClientRect();
+    const marks = document.querySelector('canvas[data-formatting-marks]').getBoundingClientRect();
+    return document.getElementById('blockViewport').scrollTop > 100 && marks.height > 300 &&
+      marks.left >= clip.left && marks.right <= clip.right && marks.top >= clip.top && marks.bottom <= clip.bottom;
+  });
+  await toggle.click();
+  await page.locator('canvas[data-formatting-marks]').waitFor({state: 'detached'});
+}
+
+async function checkReuse(page) {
+  await load(page, long('Previous'));
+  const first = page.locator('#plateMount [data-slate-string]').first();
+  await first.click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  await page.waitForFunction(() => window.getSelection()?.toString().includes('Previous'));
+  const areas = page.locator('#blockViewport, #editorSidebarContent');
+  const initial = await areas.evaluateAll(els => els.map(el => { el.scrollTop = 200; return el.scrollTop; }));
+  assert.equal(initial.length, 2);
+  assert.ok(initial.every(n => n > 0), 'Test requires the paper and sidebar to be scrollable');
+  await load(page, long('Current'));
+  assert.deepEqual(await areas.evaluateAll(els => els.map(el => el.scrollTop)), [0, 0]);
+  assert.equal(await page.evaluate(() => document.activeElement === document.body && !getSelection()?.rangeCount), true);
+  await page.keyboard.insertText('Stray text');
+  assert.equal(await page.evaluate(() => window.vulgarEditor.isDirty()), false);
+  assert.doesNotMatch(await page.evaluate(() => window.vulgarEditor.save()), /Previous|Stray text/);
+
+  const size = page.locator('#documentToolsSection input[data-plate-focus]').first();
+  await size.fill('33');
+  await load(page, [paragraph('Next')], {fontSize: 16});
+  await page.waitForFunction(() => document.querySelector('#documentToolsSection input[data-plate-focus]').value === '16');
+  await page.locator('[data-slot="popover-content"]').waitFor({state: 'hidden'});
+  assert.equal(await page.evaluate(() => document.activeElement === document.body), true);
+
+  await load(page, [display]);
+  await page.locator('#plateMount .inline-formula').click();
+  await page.locator('#formulaSourceButton').click();
+  await page.locator('#formulaSourceInput').fill('old-source');
+  await load(page, [paragraph('Replacement')]);
+  assert.ok(await page.locator('#formulaSourceDialog').isHidden());
+  assert.equal(await page.locator('#formulaSourceInput').inputValue(), '');
+  assert.equal(await page.evaluate(() => document.activeElement === document.body), true);
+  await first.click();
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+y');
+  assert.equal(await first.textContent(), 'Replacement');
+  assert.equal(await page.evaluate(() => window.vulgarEditor.isDirty()), false);
+}
+
+async function checkTrailingDisplay(page) {
+  const legacy = {type:'equation',id:'tail',numbered:true,texExpression:'a=b',children:[{text:'',fontSize:'20pt'}]};
+  const modern = {type:'p',children:[{text:''},{...legacy,type:'inline_equation',display:true},{text:''}]};
+  const state=()=>page.evaluate(async()=>{
+    const api=window.vulgarEditor;
+    await api.settle();
+    const saved=api.saveBlock();
+    const nodes=JSON.parse(saved.document).value;
+    const formula=nodes.flatMap(n=>n.children).find(n=>n.type==='inline_equation');
+    return {rows:nodes.length, height:Number(document.querySelector('#preview').dataset.contentHeightPt),
+      dirty:api.isDirty(), formula:formula&&[formula.id,formula.texExpression,formula.numbered,formula.children[0].fontSize],
+      last:nodes.at(-1).children.at(-1).text};
+  });
+  const blank=page.locator('#plateMount .slate-p').last();
+  for(const equation of [legacy,modern]){
+    const body=paragraph('Text');
+    await load(page,[body,equation]);
+    const initial=await state();
+    assert.equal(initial.rows,2,'A terminal formula must not generate a trailing paragraph');
+    assert.deepEqual(initial.formula,['tail','a=b',true,'20pt']);
+    assert.equal(initial.dirty,false);
+    await load(page,[body,equation,paragraph('')]);
+    const before=await state();
+    assert.equal(before.rows,3,'Opening a saved document must preserve authored blank lines');
+    assert.ok(before.height>initial.height);
+    await blank.click({position:{x:6,y:10}});
+    await page.keyboard.press('Backspace');
+    const removed=await state();
+    assert.deepEqual(removed,{...initial,dirty:true});
+    await page.keyboard.press('Control+z');
+    assert.deepEqual(await state(),before);
+    await page.keyboard.press('Control+y');
+    assert.deepEqual(await state(),removed);
+    await page.keyboard.press('Enter');
+    assert.equal((await state()).rows,3);
+    await page.keyboard.press('Delete');
+    assert.deepEqual(await state(),removed);
+    const saved=await page.evaluate(()=>window.vulgarEditor.saveBlock());
+    await page.evaluate(s=>window.vulgarEditor.loadBlock(s),saved);
+    assert.deepEqual(await state(),initial);
+    const output=await page.evaluate(async()=>{
+      const e=window.vulgarEditor;
+      const a=await e.exportBlock(),b=await e.exportVectorBlock();
+      return [a.contentHeightPt,b.contentHeightPt,b.equationNumberCount];
+    });
+    assert.deepEqual(output,[initial.height,initial.height,1]);
+    await load(page,[body,equation,paragraph(''),paragraph('Next')]);
+    await page.locator('#plateMount .math-block-node + [data-empty-text="true"]').last().click();
+    await page.waitForFunction(()=>document.activeElement?.matches('[data-slate-editor]')&&
+      getSelection()?.anchorNode?.parentElement?.closest('.math-block-node + [data-empty-text="true"]'));
+    await page.keyboard.press('Delete');
+    assert.deepEqual(await state(),{...before,dirty:true,last:'Next'});
+  }
+  await load(page,[legacy,paragraph('More')]);
+  await blank.click();await page.keyboard.press('End');await page.keyboard.press('Backspace');
+  assert.equal((await state()).last,'Mor','Normal text editing must not remove a paragraph.');
+}
+
+async function main() {
+  const server = createDemoServer();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  let browser;
+  try {
+    browser = await chromium.launch({channel: process.env.BROWSER_CHANNEL || undefined, headless: true});
+    const page = await browser.newPage({viewport: {width: 1280, height: 760}});
+    const output = await browser.newPage();
+    const errors = [];
+    for (const target of [page, output]) target.on('pageerror', error => errors.push(error.message));
+    page.setDefaultTimeout(15000);
+    const origin = 'http://127.0.0.1:' + server.address().port;
+    const response = await page.goto(origin + '/assets/block.html?locale=zh-CN');
+    assert.equal(response.status(), 200, 'Build the SDK before running these checks.');
+    await page.waitForFunction(() => window.vulgarEditor?.version === 1);
+    await checkLayout(page, output);
+    console.log('Passed list indent, blank line and display boundary export checks.');
+    await checkTrailingDisplay(page);
+    console.log('Passed terminal equation, blank line deletion, undo/redo, reopen and export checks.');
+    await checkMarks(page);
+    console.log('Passed formatting marks zoom and clipping checks.');
+    await checkReuse(page);
+    console.log('Passed block replacement focus, selection, scroll, dialog and history checks.');
+    await page.evaluate(() => window.vulgarEditor.dispose());
+    assert.deepEqual(errors, []);
+  } finally {
+    try { await browser?.close(); } finally { server.close(); }
+  }
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1; });

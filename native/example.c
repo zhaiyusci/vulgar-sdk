@@ -19,10 +19,30 @@ static const char paragraph[] =
     "{\"type\":\"inline_equation\",\"id\":\"amplitude\",\"texExpression\":\"\\\\frac{1}{\\\\sqrt{2}}\","
     "\"display\":false,\"numbered\":false,\"children\":[{\"text\":\"\"}]},"
     "{\"text\":\". The same expression can occur inside a paragraph and the surrounding words wrap at the requested width.\"}]}]}";
+static const char blockDocument[] =
+    "{\"version\":1,\"value\":[{\"type\":\"p\",\"children\":["
+    "{\"text\":\"A highlighted \",\"bold\":true,\"backgroundColor\":\"#fff099\"},"
+    "{\"type\":\"inline_equation\",\"id\":\"inline\",\"texExpression\":\"\\\\frac{x}{2}\",\"children\":[{\"text\":\"\"}]},"
+    "{\"text\":\" and two numbered equations reflow at the chosen width.\"}]},"
+    "{\"type\":\"equation\",\"id\":\"first\",\"texExpression\":\"a=b\",\"numbered\":true,\"children\":[{\"text\":\"\"}]},"
+    "{\"type\":\"equation\",\"id\":\"second\",\"texExpression\":\"c=d\",\"numbered\":true,\"children\":[{\"text\":\"\"}]}]}";
+
+static int write_result(const char *folder,int width,const char *extension,char *value){
+    if(!value)return 0;
+    char path[4096];
+    int n=snprintf(path,sizeof(path),"%s/block-%d.%s",folder,width,extension);
+    FILE *file=n>=0 && n<(int)sizeof(path)?fopen(path,"wb"):NULL;
+    int ok=file && fputs(value,file)>=0;
+    if(file && fclose(file)!=0)ok=0;
+    vn_free(value);
+    if(ok)puts(path);else fprintf(stderr,"Could not write the block %s file.\n",extension);
+    return ok;
+}
 int main(int argc,char **argv){
-    if(argc!=4){fprintf(stderr,"Usage: vn_example ASSETS formula|paragraph OUTPUT_DIR|--edit|--check-host\n");return 2;}
+    if(argc!=4){fprintf(stderr,"Usage: vn_example ASSETS formula|paragraph|block OUTPUT_DIR|--edit|--check-host\n");return 2;}
     int formula=strcmp(argv[2],"formula")==0;
-    if(!formula && strcmp(argv[2],"paragraph")!=0)return 2;
+    int block=strcmp(argv[2],"block")==0;
+    if(!formula && !block && strcmp(argv[2],"paragraph")!=0)return 2;
     uintptr_t parent=0;
     int edit=strcmp(argv[3],"--edit")==0;
     int check=strcmp(argv[3],"--check-host")==0;
@@ -39,16 +59,24 @@ int main(int argc,char **argv){
 #else
     if(edit || check){fprintf(stderr,"This native-window example needs Windows.\n");return 2;}
 #endif
-    vn_editor *ed=vn_create(formula?VN_FORMULA:VN_DOCUMENT,argv[1],parent);
+    vn_editor *ed=vn_create(block?VN_BLOCK:formula?VN_FORMULA:VN_DOCUMENT,argv[1],parent);
     int ok=ed!=NULL;
     if(ok)ok=formula?vn_set_latex(ed,"S=\\frac{1}{\\sqrt{2}}+a+b+c+d+e+f+g+h+i+j+k+l+m+n"):
-                     vn_load(ed,paragraph);
+                     vn_load(ed,block?blockDocument:paragraph);
+    if(ok && block)ok=vn_set_block_style(ed,
+        "{\"paddingPt\":6,\"fillColor\":\"#f5f8ff\",\"borderColor\":\"#315b96\","
+        "\"borderWidthPt\":1,\"fontSize\":15,\"equationNumberOffset\":3}");
     if(ok){
         char *data=vn_save(ed);
         ok=data && vn_load(ed,data);
         vn_free(data);
     }
     if(ok)ok=vn_set_layout_width(ed,300);
+    if(ok && block){
+        int count=0;
+        ok=vn_measure_equation_count(ed,&count);
+        if(ok && count!=2){fprintf(stderr,"Expected two numbered formulas, got %d.\n",count);ok=0;}
+    }
 #ifdef _WIN32
     if(ok && check){
         ok=vn_show(ed,640,480);
@@ -72,10 +100,15 @@ int main(int argc,char **argv){
     }
 #endif
     for(int width=150;ok && !edit && !check && width<=300;width+=150){
+        if(block){
+            ok=vn_set_layout_width(ed,width) &&
+                write_result(argv[3],width,"json",vn_export_vector_block(ed)) &&
+                write_result(argv[3],width,"html",vn_export_block_html(ed));
+        }
         for(int f=VN_PDF;ok && f<=VN_SVG;f++){
             char path[4096];
             if(snprintf(path,sizeof(path),"%s/%s-%d.%s",argv[3],argv[2],width,f==VN_PDF?"pdf":"svg")>=(int)sizeof(path)){ok=0;break;}
-            ok=vn_export(ed,(vn_format)f,width,0,path);
+            ok=vn_export(ed,(vn_format)f,block?0:width,0,path);
             if(ok)puts(path);
         }
     }

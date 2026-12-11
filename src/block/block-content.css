@@ -1,0 +1,8 @@
+/* MathJax's browser display padding is UI spacing, not authored Office padding.
+   Keep the formula's own line box and inter-paragraph display margins. */
+#plateMount .inline-formula.display-formula{padding:0!important}
+#plateMount .inline-formula mjx-container[display]{padding:0!important}
+#plateMount .office-list-layout{margin-left:calc(var(--office-list-indent,0px) + var(--office-list-marker,0px))!important}
+
+/* Keep text ink above neighboring inline highlights, including overhangs. */
+#plateMount [data-slate-string]{position:relative}

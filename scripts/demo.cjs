@@ -25,6 +25,7 @@ function resolveRequest(url) {
   if (pathname === '/' || pathname === '/index.html' || pathname === '/examples/index.html') {
     return path.join(root, 'examples', 'index.html');
   }
+  if (pathname === '/document.html' || pathname === '/examples/document.html') return path.join(root, 'examples', 'document.html');
   if (pathname === '/client/index.js') return path.join(root, 'client', 'index.js');
   if (!pathname.startsWith('/assets/') || /[\\:\0]/.test(pathname) || pathname.split('/').includes('..')) return;
   const file = fs.realpathSync(path.join(assets, pathname.slice('/assets/'.length)));

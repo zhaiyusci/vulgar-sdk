@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {mathFontOrDefault} from './mathjax-font-assets';
+import {paperViewScale} from './block/block-geometry';
 
 export interface HtmlExportTarget {element:Element;id:string}
 export interface HtmlExportLink {element:Element;href:string}
@@ -20,7 +22,7 @@ const editOnly=[
   '.document-metadata-marker','.metadata-entry-controls','.metadata-entry-group-label',
   '.tex-label-marker','.slate-gutterLeft','.slate-blockToolbarWrapper','.slate-dropLine',
   '.slate-selection-area','[data-slot="block-selection"]','[role="toolbar"]',
-  '[data-slate-spacer]','[data-slate-placeholder]','[data-empty-text="true"]',
+  '[data-slate-spacer]','[data-slate-placeholder]',
   '[data-resizing]','[class~="group/resize"]','[data-editor-ui]',
   '.math-caret','.document-zoom-controls','.document-zoom-dock',
 ].join(',');
@@ -92,6 +94,7 @@ export function exportAssets(base:string,options:HtmlExportOptions={}) {
 export async function cloneExportContent(root:HTMLElement,options:HtmlExportOptions,assets=exportAssets(root.ownerDocument.baseURI,options)) {
   const document=root.ownerDocument,view=document.defaultView;
   if(!view)throw Error('The document view is unavailable for HTML export.');
+  const block=document.body?.dataset.embeddedEditor==='block';
   const base=document.baseURI,clone=root.cloneNode(true) as HTMLElement;
   const copies=new Map<Element,Element>();
   const originals=[root,...Array.from(root.querySelectorAll('*'))],clones=[clone,...Array.from(clone.querySelectorAll('*'))];
@@ -128,7 +131,7 @@ export async function cloneExportContent(root:HTMLElement,options:HtmlExportOpti
   // only its measured empty space, never a square, an editing class or a label.
   for(const original of originals.filter(element=>element.classList.contains('math-placeholder'))){
     const placeholder=copies.get(original);if(!placeholder||!clone.contains(placeholder))continue;
-    const rect=original.getBoundingClientRect();let zoom=1;
+    const rect=original.getBoundingClientRect();let zoom=block?paperViewScale(original):1;
     for(let current:Element|null=original;current;current=current.parentElement){
       const value=view.getComputedStyle(current).zoom;
       const factor=value?.endsWith('%')?parseFloat(value)/100:parseFloat(value);
@@ -143,6 +146,12 @@ export async function cloneExportContent(root:HTMLElement,options:HtmlExportOpti
     element.classList.remove('math-boundary','boundary-start','boundary-end');
     element.removeAttribute('title');element.setAttribute('aria-hidden','true');
   });
+  // A blank paragraph owns its line break and font-size wrapper. Empty
+  // insertion points beside a display formula belong to the editing UI.
+  for(const leaf of clone.querySelectorAll('[data-empty-text="true"]')){
+    if(!block||leaf.previousElementSibling?.matches('.math-block-node')||leaf.nextElementSibling?.matches('.math-block-node'))leaf.remove();
+    else leaf.removeAttribute('data-empty-text');
+  }
   clone.querySelectorAll(editOnly).forEach(element=>element.remove());
   if(options.mathRuntime==='none'){
     // Slate wraps even a single unformatted text run in three spans. Only
@@ -313,11 +322,14 @@ html,body{width:auto!important;height:auto!important;max-width:none!important;ma
   const lang=options.lang||htmlRoot.lang||'en';
   // The standard MathJax component supplies its own source/copy menu. Keep the
   // already-rendered output as the initial view while the native runtime loads.
-  const readerMath=hasMath&&options.mathRuntime!=='none';
+  const font=mathFontOrDefault(clone.dataset.mathFont??clone.querySelector('[data-math-font]')?.getAttribute('data-math-font'));
+  // Standalone reader HTML has no vendor directory. Preserve Lete's embedded
+  // glyphs instead of loading a nonexistent MathJax font package from the CDN.
+  const readerMath=hasMath&&options.mathRuntime!=='none'&&font!=='mathjax-lete';
   const mathConfig=readerMath?await(await fetchResource(new URL('mathjax-export-config.js',base).href)).text():'';
   const random=new Uint8Array(16);if(readerMath)view.crypto.getRandomValues(random);
   const nonce=readerMath?Array.from(random,byte=>byte.toString(16).padStart(2,'0')).join(''):'';
-  const mathFont=clone.dataset.mathFont==='mathjax-stix2'?' data-math-font="mathjax-stix2"':'';
+  const mathFont=font==='mathjax-newcm'?'':' data-math-font="'+font+'"';
   const attributes=mathFont+' lang="'+escapeHtml(lang)+'"'+
     (htmlRoot.className?' class="'+escapeHtml(htmlRoot.className)+'"':'')+
     (htmlRoot.dataset.colorScheme?' data-color-scheme="'+escapeHtml(htmlRoot.dataset.colorScheme)+'"':'');
