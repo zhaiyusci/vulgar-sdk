@@ -4,7 +4,7 @@ v0.2.0 支持正文、行内公式和独立公式混排。内容块的高度会�
 
 ## 直接试用
 
-- [下载 Windows x64 示例程序](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.2.0/VulgarDemo-0.2.0-win-x64.zip)，完整解压后双击 `VulgarDemo.exe`。系统要求见 [Windows 示例说明](examples/windows/README.md)。
+- [下载 Windows x64 示例程序](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.2.1/VulgarDemo-0.2.1-win-x64.zip)，完整解压后双击 `VulgarDemo.exe`。系统要求见 [Windows 示例说明](examples/windows/README.md)。
 - 选择“简谐运动”或“积分与级数”，在白色内容块里修改正文与公式。左右拖动右侧边缘可调整宽度。高度始终随内容与上下留白变化。缩放只作用于视图。
 - 尺寸和缩放位于编辑区右下角，公式字号默认跟随正文。“保存内容块”下载可重新打开的 `.vblock` 文件。“导出 HTML”生成静态页面。“导出矢量数据”保存文字、矩形与公式 SVG 的排版数据，供宿主继续绘制。矢量场景不支持嵌入图片、媒体和复选框。
 - [网页示例](examples/index.html)和 Windows 示例使用同一套编辑与渲染接口。[长文档示例](examples/document.html)适合带图片的文档。原生 C 接口说明见 [native](native/README.md)。
@@ -15,7 +15,7 @@ v0.2.0 支持正文、行内公式和独立公式混排。内容块的高度会�
 在应用目录执行以下命令，直接安装 GitHub Release 中的 SDK。
 
 ```sh
-npm install https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.2.0/vulgar-sdk-0.2.0.tgz
+npm install https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.2.1/vulgar-sdk-0.2.1.tgz
 npx vulgar-sdk-assets public/vulgar
 ```
 

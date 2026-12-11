@@ -73,6 +73,28 @@ async function checkLayout(page, output) {
   }
 }
 
+async function checkPaperZoom(page) {
+  const formula = {type: 'inline_equation', id: 'note', texExpression: '\\LaTeX', children: [{text: ''}]};
+  await load(page, [{type: 'p', children: [{text: ''}, formula, {text: ''}]}], {
+    layoutWidthPt: 141, paddingPt: 3, fontSize: 10, bodyFont: '', borderWidthPt: 1,
+  });
+  const zoom = page.locator('#documentZoomDock select');
+  const original = await page.evaluate(async () => (await window.vulgarEditor.exportBlock()).heightPt);
+  for (const percent of [200, 50, 125, 100]) {
+    await zoom.selectOption(String(percent));
+    const {heightPt, stage, paper} = await page.evaluate(async () => {
+      const {heightPt} = await window.vulgarEditor.exportBlock();
+      const stage = document.getElementById('officePaperStage').getBoundingClientRect();
+      const paper = document.getElementById('preview').getBoundingClientRect();
+      return {heightPt, stage: stage.height, paper: paper.height};
+    });
+    assert.equal(heightPt, original, 'View zoom changed exported height');
+    const expected = original * 96 / 72 * percent / 100;
+    assert.ok(Math.abs(stage - expected) < 0.1 && Math.abs(paper - expected) < 0.1,
+      percent + '% zoom: expected ' + expected + 'px, stage ' + stage + 'px, paper ' + paper + 'px');
+  }
+}
+
 async function checkMarks(page) {
   await load(page, [paragraph('Formatting marks follow the paper.')]);
   const toggle = page.locator('#documentToolsSection [aria-label="显示格式标记"]');
@@ -216,6 +238,8 @@ async function main() {
     console.log('Passed list indent, blank line and display boundary export checks.');
     await checkTrailingDisplay(page);
     console.log('Passed terminal equation, blank line deletion, undo/redo, reopen and export checks.');
+    await checkPaperZoom(page);
+    console.log('Passed paper zoom and invariant export height checks.');
     await checkMarks(page);
     console.log('Passed formatting marks zoom and clipping checks.');
     await checkReuse(page);

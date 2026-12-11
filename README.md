@@ -4,9 +4,9 @@ Embed a rich document editor or a single-formula editor in a web app. Reflow sav
 
 [中文快速开始](README.zh-CN.md) · [Runnable example](examples/index.html) · [TypeScript API](client/index.d.ts) · [Releases](https://github.com/zhaiyusci/vulgar-sdk/releases)
 
-## Vulgar SDK v0.2.0
+## Vulgar SDK v0.2.1
 
-[Download the Windows x64 example](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.2.0/VulgarDemo-0.2.0-win-x64.zip) · [Download the browser SDK](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.2.0/vulgar-sdk-0.2.0.tgz)
+[Download the Windows x64 example](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.2.1/VulgarDemo-0.2.1-win-x64.zip) · [Download the browser SDK](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.2.1/vulgar-sdk-0.2.1.tgz)
 
 Extract the entire Windows ZIP and run `VulgarDemo.exe`. The demo uses WebView2 and works offline. It includes an auto-height editor for mixed text and equations, editable `.vblock` files, HTML export, outlined SVG and vector scene export. See the [Windows example](examples/windows/README.md) for requirements.
 
@@ -27,7 +27,7 @@ Open <http://127.0.0.1:4173/>. Set `PORT` to choose another port. The example se
 Install the versioned tarball from GitHub Releases. It includes the ESM client, TypeScript declarations and compiled browser assets. React, Plate and MathJax run inside the SDK frames. Your app does not need to install them separately.
 
 ```sh
-npm install https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.2.0/vulgar-sdk-0.2.0.tgz
+npm install https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.2.1/vulgar-sdk-0.2.1.tgz
 npx vulgar-sdk-assets public/vulgar
 ```
 

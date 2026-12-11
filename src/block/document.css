@@ -13,7 +13,8 @@ body>h2,#documentHome,#documentZoomDock[hidden]{display:none!important}
 .document-editor-frame{grid-column:1!important;grid-row:1;display:grid!important;grid-template-rows:minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr);min-width:0;min-height:0;height:100%;box-sizing:border-box;overflow:hidden!important;background:#e9edf2}
 #blockViewport{min-width:0;min-height:0;overflow:auto;padding:20px;scrollbar-gutter:stable;touch-action:pan-x pan-y}
 #officePaperStage{position:relative;width:calc(var(--block-width,360pt) * var(--office-view-scale,1));height:calc(var(--office-paper-height,1pt) * var(--office-view-scale,1));margin-inline:auto;overflow:clip;overflow-clip-margin:12px}
-#preview{position:absolute;inset:0 auto auto 0;width:var(--block-width,360pt)!important;height:var(--office-paper-height,1pt);box-sizing:border-box!important;margin:0;padding:0!important;background:var(--block-fill,white);border:0!important;outline:1px solid #b9c5d5;overflow:visible!important;min-height:0!important;transform-origin:top left}
+/* The stage reserves scaled space. Override the shared page's height:100% before transforming the sheet. */
+#officePaperStage > #preview{position:absolute;inset:0 auto auto 0;width:var(--block-width,360pt)!important;height:var(--office-paper-height,1pt);box-sizing:border-box!important;margin:0;padding:0!important;background:var(--block-fill,white);border:0!important;outline:1px solid #b9c5d5;overflow:visible!important;min-height:0!important;transform-origin:top left}
 #documentZoomDock{align-self:end;justify-content:flex-end;gap:10px;min-height:36px;min-width:0;padding:3px 10px 5px;background:transparent}
 #documentZoomDock .document-zoom-controls{background:#f8fafc;border:1px solid #cdd7e1;border-radius:6px;padding:1px}
 #documentZoomDock .document-zoom-select{width:4.2rem;background:transparent;color:#23354b;font-variant-numeric:tabular-nums}
