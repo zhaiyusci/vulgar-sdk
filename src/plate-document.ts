@@ -1,3 +1,4 @@
+import {equationNumberingEnabled} from './host-features';
 import {documentSessionId,draftStorage} from './platform';
 import type {TElement, Value, Descendant} from 'platejs';
 import {type JSONContent, migrateLegacy, documentLatex} from './document-format';
@@ -71,7 +72,7 @@ export const isFormula=(n:unknown):boolean=>!!n&&typeof n==='object'&&'type' in 
 export type FormulaNode=TElement & {id:string; snapshot?:string;texExpression:string;numbered:boolean;display?:boolean;texLabel?:string};
 export const newId=()=>'math-'+crypto.randomUUID();
 export function formulaNode(model:EditorModel,display=false):FormulaNode {
-  return {type:'inline_equation',display,id:newId(),snapshot:model.snapshot(),texExpression:model.exportLatex(),numbered:true,children:[{text:''}]};
+  return {type:'inline_equation',display,id:newId(),snapshot:model.snapshot(),texExpression:model.exportLatex(),numbered:equationNumberingEnabled,children:[{text:''}]};
 }
 /** Markdown has block math only; adapt a copy, without splitting the editing tree. */
 export function markdownDisplayBlocks(nodes:Descendant[],renderFragment?:(nodes:Descendant[])=>string):Descendant[]{
@@ -119,7 +120,7 @@ export function markdownDisplayBlocks(nodes:Descendant[],renderFragment?:(nodes:
       const prefix=number?(locale==='zh-CN'?label+number+'　':label+' '+number+'. '):'';
       return [html(floatMarkdown(node,children=>renderFragment?renderFragment([...children]):children.map(outlineHeadingText).join(''),prefix))];
     }
-    if(isFormula(node))return [...((node.type==='equation'||node.display===true)&&node.numbered!==false&&validReferenceKey(node.texLabel)?[html('<a id="'+node.texLabel+'"></a>')]:[]),node];
+    if(isFormula(node))return [...(equationNumberingEnabled&&(node.type==='equation'||node.display===true)&&node.numbered!==false&&validReferenceKey(node.texLabel)?[html('<a id="'+node.texLabel+'"></a>')]:[]),node];
     if(!Array.isArray(node.children))return [node];
     const children=node.children as Descendant[],heading=headings.get(node as TElement);
     const prefix=heading?[html('<a id="'+heading.anchor+'"></a>'),...(validReferenceKey(node.texLabel)?[html('<a id="'+node.texLabel+'"></a>')]:[])]:[];

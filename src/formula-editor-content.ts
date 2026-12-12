@@ -2,6 +2,7 @@ import type {DecodedFormulaFile,FormulaFileOptions} from './math-editor-file';
 import {convertMath} from './tex-convert';
 import {parseMathFont} from './mathjax-font-assets';
 import {normalizeMathSource} from './tex-import';
+import {equationNumberingEnabled} from './host-features';
 
 export interface FormulaContent extends FormulaFileOptions {
   source:string;
@@ -13,11 +14,11 @@ export function formulaFromLatex(source:string,options:Partial<FormulaFileOption
   return {
     model:convertMath(normalized?.source??source),
     display:options.display??(explicit?normalized.display:true),
-    numbered:options.numbered??false,
+    numbered:equationNumberingEnabled&&(options.numbered??false),
     ...(options.mathFont===undefined?{}:{mathFont:parseMathFont(options.mathFont)}),
   };
 }
 
 export function formulaContent({model,display,numbered,mathFont}:DecodedFormulaFile):FormulaContent {
-  return {source:model.exportLatex(),display,numbered,...(mathFont?{mathFont}:{})};
+  return {source:model.exportLatex(),display,numbered:equationNumberingEnabled&&numbered,...(mathFont?{mathFont}:{})};
 }

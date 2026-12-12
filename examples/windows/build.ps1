@@ -27,7 +27,7 @@ foreach ($file in @($Compiler, $core, $forms, $loader, $license, $notice)) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing build dependency $file" }
 }
 foreach ($file in @('examples\index.html', 'examples\document.html', 'client\index.js',
-                    'dist\assets\block.html', 'dist\assets\block-svg.html', 'dist\assets\document.html')) {
+                    'dist\assets\block.html', 'dist\assets\block-svg.html', 'dist\assets\document.html', 'dist\assets\formula.html')) {
     if (-not (Test-Path -LiteralPath (Join-Path $root $file) -PathType Leaf)) {
         throw "Missing $file. Build the SDK from its repository root before packaging the desktop example."
     }

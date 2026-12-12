@@ -15,6 +15,13 @@ const compiled=build({entryPoints:['src/standalone-math-editor.ts'],bundle:true,
       const layout=()=>host.setDisplay(elements.formula,elements.layout.value==='display');
       elements.layout.addEventListener('change',layout);
       return {initialModel:model,connect(adapter){host=adapter;},notifyLoadFailure(){},render(){return Promise.resolve();},
+        openSource(){
+          const owner=model;
+          options.sourceEditor.open({isCurrent:()=>owner===model,apply(source){
+            if(owner!==model)return false;
+            host.replaceFormulaSource(elements.formula,source);return true;
+          }});
+        },
         hooks:{activate(element,next,edge){model=next;model.pendingFont=undefined;model.setCursor(model.root.id,edge==='start'?0:model.root.items.length);change();},
           leave(){model.pendingFont=undefined;change();},change,pendingMathSnapshot(){},isComposing(){return false;},renderForExport(){return Promise.resolve();}},
         dispose(){elements.layout.removeEventListener('change',layout);}
@@ -23,15 +30,17 @@ const compiled=build({entryPoints:['src/standalone-math-editor.ts'],bundle:true,
   `}));
 }}]}).then(result=>result.outputFiles[0].text);
 const reloadKey='vulgar-notes.formula-editor.language-reload';
+const viewKey='vulgar-notes.formula-editor.views';
 const plain=value=>JSON.parse(JSON.stringify(value));
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 async function waitFor(predicate){for(let i=0;i<30;i++){if(predicate())return;await tick();}assert.ok(predicate(),'Expected asynchronous UI state did not appear');}
 
-async function harness(t,{reload,locale='en'}={}){
+async function harness(t,{reload,locale='en',views,url='http://localhost/math-editor.html'}={}){
   const {Window}=await import('happy-dom');
-  const window=new Window({url:'http://localhost/math-editor.html',settings:{disableCSSFileLoading:true,disableJavaScriptFileLoading:true}});
+  const window=new Window({url,settings:{disableCSSFileLoading:true,disableJavaScriptFileLoading:true}});
   window.document.write(fs.readFileSync('math-editor.html','utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,''));
   window.localStorage.setItem('editor.locale',locale);
+  if(views)window.localStorage.setItem(viewKey,JSON.stringify(views));
   if(reload)window.sessionStorage.setItem(reloadKey,reload);
   window.ready=false;window.MathJax={typesetClear(){},texReset(){},async typesetPromise(){}};
   let frame=0;window.requestAnimationFrame=()=>++frame;window.cancelAnimationFrame=()=>{};
@@ -64,6 +73,61 @@ test('standalone editor starts empty and tracks content/layout, not cursor movem
   h.get('formulaLayout').value='inline';h.get('formulaLayout').dispatchEvent(new h.window.Event('change'));
   assert.equal(app.dirty,true,'The display setting is persistent content');
   const dirtyUnload=new h.window.Event('beforeunload',{cancelable:true});h.window.dispatchEvent(dirtyUnload);assert.equal(dirtyUnload.defaultPrevented,true);
+});
+
+test('the inspector starts closed and remembers explicit choices after reopening',async t=>{
+  const fresh=await harness(t);
+  assert.equal(fresh.get('formulaInspector').hidden,true);
+  assert.equal(fresh.get('syntaxTreePane').hidden,true);
+  assert.equal(fresh.get('showSyntaxTree').getAttribute('aria-pressed'),'false');
+  assert.equal(fresh.window.localStorage.getItem(viewKey),null);
+
+  fresh.get('showSyntaxTree').click();
+  assert.equal(fresh.get('syntaxTreePane').hidden,false);
+  const reopened=await harness(t,{views:JSON.parse(fresh.window.localStorage.getItem(viewKey))});
+  assert.equal(reopened.get('formulaInspector').hidden,false);
+  assert.equal(reopened.get('showSyntaxTree').getAttribute('aria-pressed'),'true');
+
+  reopened.get('closeInspector').click();
+  const closed=await harness(t,{views:JSON.parse(reopened.window.localStorage.getItem(viewKey))});
+  assert.equal(closed.get('formulaInspector').hidden,true);
+});
+
+test('legacy view preferences keep the math panel and source view but adopt the collapsed tree default',async t=>{
+  const old=await harness(t,{views:{mathPanel:false,tab:'tree'}});
+  assert.equal(old.get('mathPanel').hidden,true);
+  assert.equal(old.get('formulaInspector').hidden,true);
+  assert.deepEqual(JSON.parse(old.window.localStorage.getItem(viewKey)),{mathPanel:false,tab:'tree'});
+
+  const source=await harness(t,{views:{mathPanel:true,tab:'latex'}});
+  assert.equal(source.get('mathPanel').hidden,false);
+  assert.equal(source.get('formulaInspector').hidden,false);
+  assert.equal(source.get('latexPane').hidden,false);
+  assert.equal(source.get('showLatex').getAttribute('aria-pressed'),'true');
+});
+
+test('importing from the input board preserves the inspector, its preference and formula history',async t=>{
+  const h=await harness(t),dialog=h.get('latexImportDialog');
+  h.app.setLatex('x');
+  h.get('importLatex').click();
+  assert.equal(dialog.open,true);
+  assert.equal(h.get('formulaInspector').hidden,true);
+  dialog.querySelector('[data-choice=cancel]').click();
+  assert.equal(h.app.getContent().source,'x');
+  assert.equal(h.window.localStorage.getItem(viewKey),null);
+
+  h.get('showSyntaxTree').click();
+  const before=h.window.localStorage.getItem(viewKey);
+  h.get('importLatex').click();
+  const input=h.get('latexImportSource');
+  input.value='y+2';input.dispatchEvent(new h.window.Event('input'));
+  dialog.querySelector('[data-choice=save]').click();
+  assert.equal(dialog.open,false);
+  assert.equal(h.app.getContent().source,'y+2');
+  assert.equal(h.get('syntaxTreePane').hidden,false);
+  assert.equal(h.window.localStorage.getItem(viewKey),before);
+  h.app.model.undo();
+  assert.equal(h.app.getContent().source,'x');
 });
 
 test('opening invalid JSON shows the error without replacing live content or prompting to discard it',async t=>{
@@ -150,6 +214,19 @@ test('embedded formula operations preserve native selection and track the snapsh
   h.edit('z');app.markSaved(saved);
   assert.equal(app.dirty,true);
   app.markSaved();assert.equal(app.dirty,false);
+});
+
+test('a host can disable formula numbering while round-tripping an existing file',async t=>{
+  const h=await harness(t,{url:'http://localhost/math-editor.html?equationNumbering=0'});
+  const incoming=JSON.parse(h.formulaFile('x+y'));
+  incoming.display=true;
+  h.app.load(JSON.stringify(incoming));
+  assert.deepEqual(plain(h.app.getContent()),{source:'x+y',display:true,numbered:false});
+  assert.deepEqual(JSON.parse(h.app.snapshot()),incoming);
+  assert.equal(h.app.dirty,false);
+  h.app.setLatex('x+y',{display:true,numbered:true});
+  assert.equal(h.app.getContent().numbered,false);
+  assert.equal(JSON.parse(h.app.snapshot()).numbered,false);
 });
 
 test('language reload retains the formula, selection, filename and unsaved baseline once',async t=>{

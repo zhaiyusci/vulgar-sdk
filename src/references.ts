@@ -1,3 +1,4 @@
+import {equationNumberingEnabled} from './host-features';
 import type {KEYS,TElement,Value} from 'platejs';
 import {parseBibLibraries,validCitationKey,type BibLibrary} from './bibtex';
 import {formatBibliography} from './bibliography-format';
@@ -57,7 +58,7 @@ function referenceIndex(value:Value,libraries:readonly BibLibrary[],style:Biblio
     if(node.type==='tex_label'){
       result.push({node,path,kind:'anchor',key:node.texLabel||'',number:currentHeading,description:node.texLabel||''});return;
     }
-    if(node.type==='equation'||node.type==='inline_equation'){
+    if(equationNumberingEnabled&&(node.type==='equation'||node.type==='inline_equation')){
       const source=String(node.texExpression??''),intrinsic=standaloneMathEnvironmentBounds(source);
       const numbered=intrinsic?intrinsic.numbered!==false:(node.type==='equation'||node.display)&&node.numbered!==false;
       if(numbered){

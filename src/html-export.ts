@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {mathFontOrDefault} from './mathjax-font-assets';
+import {equationNumberingEnabled} from './host-features';
 import {paperViewScale} from './block/block-geometry';
 
 export interface HtmlExportTarget {element:Element;id:string}
@@ -330,7 +331,7 @@ html,body{width:auto!important;height:auto!important;max-width:none!important;ma
   const random=new Uint8Array(16);if(readerMath)view.crypto.getRandomValues(random);
   const nonce=readerMath?Array.from(random,byte=>byte.toString(16).padStart(2,'0')).join(''):'';
   const mathFont=font==='mathjax-newcm'?'':' data-math-font="'+font+'"';
-  const attributes=mathFont+' lang="'+escapeHtml(lang)+'"'+
+  const attributes=mathFont+(equationNumberingEnabled?'':' data-equation-numbering="0"')+' lang="'+escapeHtml(lang)+'"'+
     (htmlRoot.className?' class="'+escapeHtml(htmlRoot.className)+'"':'')+
     (htmlRoot.dataset.colorScheme?' data-color-scheme="'+escapeHtml(htmlRoot.dataset.colorScheme)+'"':'');
   return '<!doctype html>\n<html'+attributes+'><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+

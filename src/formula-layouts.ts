@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type {Definition} from './editor-model';
+import {equationNumberingEnabled} from './host-features';
 
 export type FormulaKind='equation'|'align'|'gather'|'multline'|'cases';
 export type FormulaNumbering='none'|'single'|'rows'|'subrows';
@@ -36,6 +37,14 @@ layout('multline','single','multline');layout('multline','none','multline*');
 layout('cases','single','equation','cases');layout('cases','none','equation*','cases');
 layout('cases','rows','numcases',undefined,'standard','numcases');
 layout('cases','subrows','subnumcases',undefined,'standard','subnumcases');
+
+/** Choose the matching unnumbered template for new insertions in this host. */
+export function effectiveFormulaLayoutType(type:string):string {
+  if(equationNumberingEnabled)return type;
+  const layout=formulaLayouts.find(item=>item.type===type);
+  if(!layout||layout.numbering==='none')return type;
+  return formulaLayouts.find(item=>item.kind===layout.kind&&item.alignment===layout.alignment&&item.numbering==='none')!.type;
+}
 
 export function renderFormulaLayout(layout:FormulaLayout,content:string,left=''):string {
   const environment=layout.environment;

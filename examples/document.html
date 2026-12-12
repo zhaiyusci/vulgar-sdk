@@ -156,7 +156,7 @@
     }
 
     try {
-      const options = {baseUrl: '/assets/', locale: 'en'};
+      const options = {baseUrl: '/assets/', locale: 'en', features: window.vulgarDemoFeatures};
       editor = await mountDocumentEditor(get('editor'), options);
       editor.load(JSON.stringify(sample));
       get('save').onclick = () => download('document.vulgar', editor.save(), 'application/json');

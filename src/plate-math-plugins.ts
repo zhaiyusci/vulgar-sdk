@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {equationNumberingEnabled} from './host-features';
 import {ElementApi,KEYS,createSlatePlugin,type InsertNodesOptions,type SlateEditor} from 'platejs';
 
 /** Plate stores equation nodes; our independent MathJax editor owns rendering. */
 export function insertEquation(editor:SlateEditor,options?:InsertNodesOptions):void {
-  editor.tf.insertNodes({type:editor.getType(KEYS.equation),texExpression:'',children:[{text:''}]},options);
+  editor.tf.insertNodes({type:editor.getType(KEYS.equation),numbered:equationNumberingEnabled,texExpression:'',children:[{text:''}]},options);
 }
 
 export function insertInlineEquation(editor:SlateEditor,texExpression?:string,options?:InsertNodesOptions):void {
   const source=texExpression??(editor.selection?editor.api.string(editor.selection):'');
-  editor.tf.insertNodes({type:editor.getType(KEYS.inlineEquation),texExpression:source,children:[{text:''}]},options);
+  editor.tf.insertNodes({type:editor.getType(KEYS.inlineEquation),numbered:equationNumberingEnabled,texExpression:source,children:[{text:''}]},options);
 }
 
 function mathNodePlugin<K extends typeof KEYS.equation|typeof KEYS.inlineEquation>(key:K,isInline:boolean){

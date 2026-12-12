@@ -1,3 +1,4 @@
+import {equationNumberingEnabled} from './host-features';
 import {flushSync} from 'react-dom';
 import {mountApplicationEditor} from './application-editor';
 import {elementById} from './dom';
@@ -85,7 +86,7 @@ export function createDocumentEditor(options:DocumentEditorOptions={}) {
     },
     setEquationNumberOffset(offset){
       checkMounted();
-      if(offset===equationNumberOffset)return;
+      if(!equationNumberingEnabled||offset===equationNumberOffset)return;
       math.setEquationNumberOffset(offset);equationNumberOffset=offset;sourceRevision++;
     },
     async captureLayout(capture){

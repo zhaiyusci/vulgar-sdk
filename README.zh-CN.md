@@ -1,10 +1,10 @@
 # Vulgar SDK 中文快速开始
 
-v0.2.0 支持正文、行内公式和独立公式混排。内容块的高度会随内容自动调整。长文档、单公式、打印和公式 SVG 接口继续可用。
+v0.3.0 支持宿主按实例关闭公式编号。混排与单公式编辑器采用一致的布局，Windows 示例可在两者之间切换。混排内容块的高度随内容自动调整。
 
 ## 直接试用
 
-- [下载 Windows x64 示例程序](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.2.1/VulgarDemo-0.2.1-win-x64.zip)，完整解压后双击 `VulgarDemo.exe`。系统要求见 [Windows 示例说明](examples/windows/README.md)。
+- [下载 Windows x64 示例程序](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.3.0/VulgarDemo-0.3.0-win-x64.zip)，完整解压后双击 `VulgarDemo.exe`。系统要求见 [Windows 示例说明](examples/windows/README.md)。
 - 选择“简谐运动”或“积分与级数”，在白色内容块里修改正文与公式。左右拖动右侧边缘可调整宽度。高度始终随内容与上下留白变化。缩放只作用于视图。
 - 尺寸和缩放位于编辑区右下角，公式字号默认跟随正文。“保存内容块”下载可重新打开的 `.vblock` 文件。“导出 HTML”生成静态页面。“导出矢量数据”保存文字、矩形与公式 SVG 的排版数据，供宿主继续绘制。矢量场景不支持嵌入图片、媒体和复选框。
 - [网页示例](examples/index.html)和 Windows 示例使用同一套编辑与渲染接口。[长文档示例](examples/document.html)适合带图片的文档。原生 C 接口说明见 [native](native/README.md)。
@@ -15,11 +15,23 @@ v0.2.0 支持正文、行内公式和独立公式混排。内容块的高度会�
 在应用目录执行以下命令，直接安装 GitHub Release 中的 SDK。
 
 ```sh
-npm install https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.2.1/vulgar-sdk-0.2.1.tgz
+npm install https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.3.0/vulgar-sdk-0.3.0.tgz
 npx vulgar-sdk-assets public/vulgar
 ```
 
 第二条命令把编辑器和渲染器页面、脚本、样式、字体和许可文件复制到指定目录。首次使用时请指定空目录。假设你的应用把 `public` 作为静态资源根目录，就可以用 `/vulgar/` 访问这些文件。宿主页面和资源必须同源，请使用 HTTP 或 HTTPS。升级后重新复制资源，确保客户端和资源版本一致。
+
+### 在宿主中关闭公式编号
+
+创建编辑器和渲染器时，传入同一份宿主配置。省略 `features.equationNumbering` 时允许编号。
+
+```js
+const options = { baseUrl: '/vulgar/', features: { equationNumbering: false } }
+const editor = await mountBlockEditor(container, options)
+const renderer = await createBlockRenderer(options)
+```
+
+此设置也适用于 `mountFormulaEditor`、`mountDocumentEditor`、`createPrintRenderer` 和 `createSvgRenderer`。关闭后，公式菜单隐藏编号操作，排版、打印、矢量输出以及编号计数都遵守该设置。可编辑文件和作者输入的 LaTeX 源码可保留原有编号信息，以便在允许编号的宿主中再次编辑。
 
 ## 在网页里使用内容块
 

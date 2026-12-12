@@ -111,6 +111,104 @@ async function checkBridge(page,origin){
     return [await api.measureEquationNumberCount(),(await api.exportVectorBlock()).blockId];
   },data),[1,'persist']);
 }
+async function checkNumberingPolicy(page,origin){
+  await page.route(origin+'/feature-test',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><main style="height:650px"></main>'}));
+  await page.goto(origin+'/feature-test');
+  await page.evaluate(async sample=>{
+    const sdk=await import('/client/index.js');
+    const options={baseUrl:'/assets/',features:{equationNumbering:false}};
+    const expect=(condition,message)=>{if(!condition)throw Error(message)};
+    const checkHtml=html=>{
+      const root=new DOMParser().parseFromString(html,'text/html');
+      expect(root.querySelector('mjx-math')&&!root.querySelector('mjx-labels,mjx-merror'),'Expected unnumbered typeset HTML');
+    };
+    const restricted=await sdk.mountBlockEditor(document.querySelector('main'), options);
+    const renderer=await sdk.createBlockRenderer(options);
+    const print=await sdk.createPrintRenderer(options);
+    const svg=await sdk.createSvgRenderer(options);
+    try {
+      const input={...sample,equationNumberOffset:7,equationNumberPending:true};
+      restricted.loadBlock(input);
+      restricted.setEquationNumberPending(true);
+      await restricted.settle();
+      const doc=restricted.frame.contentDocument;
+      const owner=doc.querySelector('#plateMount .inline-formula');
+      expect(owner?.querySelector('mjx-math')&&!owner.querySelector('mjx-labels'),'The live block still has a number');
+      owner.dispatchEvent(new doc.defaultView.MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
+      const menu=doc.querySelector('.variant-menu:not([hidden])');
+      expect(menu?.querySelector('[data-edit-formula-source]'),'Expected formula context menu with source editing');
+      expect(!menu.querySelector('[data-numbered]'),'Disabled numbering menu still available');
+      expect(await restricted.measureEquationNumberCount()===0,'Restricted count is nonzero');
+      checkHtml((await restricted.exportBlock()).html);
+      const output=await renderer.renderVector(input);
+      const formula=output.vectorScene.items.find(item=>item.kind==='svg');
+      expect(output.equationNumberCount===0 && formula && !formula.svg.includes('data-labels='),'Restricted vector contains an equation number');
+      checkHtml(await print.document(input.document,{widthPt:300},{equationNumberOffset:10}));
+      const source='\\begin{align}a&=b\\tag{CUSTOM}\\\\c&=d\\end{align}';
+      const vector=await svg.formula({latex:source,fontSizePt:16,display:true});
+      const shape=new DOMParser().parseFromString(vector.svg,'image/svg+xml');
+      expect(shape.querySelector('path')&&!shape.querySelector('[data-labels],[data-mml-node="merror"]'),'Explicit or automatic equation tag in SVG');
+      checkHtml(await print.formula({latex:source,numbered:true},{widthPt:300},{equationNumberOffset:7}));
+      const enabled=await sdk.createBlockRenderer({baseUrl:'/assets/'});
+      try {
+        expect(await enabled.measureEquationNumberCount({...input,equationNumberPending:false})===1,'Restricted editor affected another host');
+      } finally { enabled.dispose(); }
+    } finally {
+      restricted.dispose(); renderer.dispose(); print.dispose(); svg.dispose();
+    }
+  },data);
+}
+async function checkDocumentNumbering(page,origin){
+  for(const enabled of [false,true]){
+    await page.goto(origin+'/assets/document.html?locale=en'+(enabled?'':'&equationNumbering=0'));
+    await page.waitForFunction(()=>!!window.vulgarEditor);
+    const formula=equation('a=b');
+    formula.children[1].texLabel='eq:old';
+    const value=[{type:'p',children:[{text:'Write here'}]},formula];
+    await page.evaluate(async source=>{
+      window.vulgarEditor.load(source);await window.vulgarEditor.settle();
+    },doc(value));
+    const math=page.locator('#textFlow .inline-formula');
+    assert.equal(await math.getAttribute('data-tex-label'),enabled?'eq:old':'');
+    assert.equal(await math.getAttribute('data-numbered'),String(enabled));
+    const latex=await page.evaluate(()=>window.vulgarEditor.exportLatex());
+    assert.ok(latex.includes(enabled?'\\begin{equation}':'\\begin{equation*}'));
+    assert.equal(latex.includes('\\label{eq:old}'),enabled);
+    await math.dispatchEvent('contextmenu',{button:2,clientX:100,clientY:110});
+    const menu=page.locator('.variant-menu:visible');
+    await menu.waitFor();
+    assert.equal(await menu.locator('button[data-numbered]').count(),enabled?2:0);
+    await page.keyboard.press('Escape');
+
+    await page.getByRole('button',{name:'Cross-reference',exact:true}).click();
+    const dialog=page.getByRole('dialog');
+    assert.equal(await dialog.locator('option[value="eqref"]').count(),Number(enabled));
+    await dialog.getByRole('button',{name:'Cancel'}).click();
+
+    await page.locator('#textFlow [data-slate-string]').filter({hasText:'Write here'}).click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' \\eqref{eq:old} \\ref{sec:intro}');
+    const stored=await page.evaluate(()=>JSON.parse(window.vulgarEditor.save()).value);
+    const prose=stored[0].children;
+    assert.equal(prose.some(node=>node.command==='eqref'),enabled);
+    assert.equal(prose.some(node=>node.text?.includes('\\eqref{eq:old}')),!enabled);
+    assert.ok(prose.some(node=>node.command==='ref'),'Regular references remain available');
+    const original=stored[1].children.find(node=>node.type==='inline_equation');
+    assert.equal(original.numbered,true);
+    assert.equal(original.texLabel,'eq:old');
+
+    await page.getByRole('button',{name:'Insert display equation',exact:true}).click();
+    await page.getByRole('menuitem',{name:'Aligned equations',exact:true}).click();
+    const inserted=await page.evaluate(()=>{
+      const value=JSON.parse(window.vulgarEditor.save()).value;
+      return value.flatMap(block=>block.children).find(node=>node.type==='inline_equation'&&node.id!=='f');
+    });
+    assert.ok(inserted);
+    assert.equal(inserted.numbered,enabled);
+    assert.ok(inserted.texExpression.includes(enabled?'\\begin{equation}':'\\begin{align*}'));
+    if(!enabled)assert.ok(await page.getByRole('button',{name:'Set label',exact:true}).isDisabled());
+  }
+}
 async function checkDemo(page,origin){
   await page.goto(origin+'/');await page.locator('#status[data-ready]').waitFor();
   const frame=page.frameLocator('#editor iframe');
@@ -141,7 +239,7 @@ async function checkDemo(page,origin){
     await once(server.listen(0,'127.0.0.1'),'listening');
     const origin='http://127.0.0.1:'+server.address().port;
     browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||undefined,headless:true});
-    for(const test of [checkSDK,checkBridge,checkDemo]){
+    for(const test of [checkSDK,checkBridge,checkNumberingPolicy,checkDocumentNumbering,checkDemo]){
       const page=await browser.newPage();page.setDefaultTimeout(20000);
       const errors=[];page.on('pageerror',error=>errors.push(error.message));
       await page.route('**/*',route=>{

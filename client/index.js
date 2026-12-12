@@ -34,7 +34,7 @@ function connect(frame, api) {
   return handle;
 }
 
-async function openFrame(container, page, { baseUrl = './assets/', locale, timeoutMs = 30000, signal } = {}) {
+async function openFrame(container, page, { baseUrl = './assets/', locale, features, timeoutMs = 30000, signal } = {}) {
   signal?.throwIfAborted();
   if (!container?.isConnected) throw new Error('Mount the SDK in a connected element.');
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2147483647) {
@@ -54,6 +54,15 @@ async function openFrame(container, page, { baseUrl = './assets/', locale, timeo
   if (locale !== undefined) {
     if (locale !== 'en' && locale !== 'zh-CN') throw new RangeError('Unsupported SDK locale.');
     url.searchParams.set('locale', locale);
+  }
+  if (features !== undefined) {
+    if (features === null || typeof features !== 'object' || Array.isArray(features)) {
+      throw new TypeError('Expected a features object.');
+    }
+    if (features.equationNumbering !== undefined && typeof features.equationNumbering !== 'boolean') {
+      throw new TypeError('features.equationNumbering must be a boolean.');
+    }
+    if (features.equationNumbering === false) url.searchParams.set('equationNumbering', '0');
   }
   frame.src = url.href;
   if (name === 'vulgarEditor') {

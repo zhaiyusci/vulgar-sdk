@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+export interface EditorFeatures {
+  /** Enable equation numbers in editing and typeset output. Defaults to true. */
+  equationNumbering?: boolean;
+}
+
 export interface FrameOptions {
+  /** Set by the host when creating an editor or renderer. */
+  features?: EditorFeatures;
   /** Directory of the SDK pages on the host's origin. Defaults to ./assets/. */
   baseUrl?: string | URL;
   /** Fixed for the lifetime of this frame. */

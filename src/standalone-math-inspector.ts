@@ -22,26 +22,39 @@ export function createStandaloneMathInspector(ports:InspectorPorts){
   const tree=createMathTreeView(get('syntaxTree'));
   const events=new AbortController();
   const on=(target:EventTarget,event:string,callback:EventListener)=>target.addEventListener(event,callback,{signal:events.signal});
-  let tab:InspectorTab='tree',mathPanel=true,context:MathSourceEditorContext|undefined;
+  let tab:InspectorTab='none',mathPanel=true,context:MathSourceEditorContext|undefined;
   let disposed=false;
-  try{const saved=JSON.parse(localStorage.getItem(viewKey)||'null');if(saved){mathPanel=saved.mathPanel!==false;if(['latex','tree','none'].includes(saved.tab))tab=saved.tab;}}catch{}
-  function remember(){try{localStorage.setItem(viewKey,JSON.stringify({mathPanel,tab}));}catch{}}
+  try{
+    const saved=JSON.parse(localStorage.getItem(viewKey)||'null');
+    if(saved){
+      mathPanel=saved.mathPanel!==false;
+      // Older versions wrote "tree" on startup, even without a user choice.
+      if(saved.tab==='latex'||(saved.version===2&&saved.tab==='tree'))tab=saved.tab;
+    }
+  }catch{}
+  function remember(){try{localStorage.setItem(viewKey,JSON.stringify({version:2,mathPanel,tab}));}catch{}}
   function update(model=ports.model()){
     const source=model.exportLatex();if(sourceView.textContent!==source)sourceView.textContent=source;
     if(tab==='tree')tree.update(model);
   }
-  function show(){
+  function renderView(){
     get('mathPanel').hidden=!mathPanel;workspace.classList.toggle('math-panel-hidden',!mathPanel);
     get('toggleMathPanel').setAttribute('aria-pressed',String(mathPanel));
     get('formulaInspector').hidden=tab==='none';workspace.classList.toggle('inspector-hidden',tab==='none');
     get('latexPane').hidden=tab!=='latex';get('syntaxTreePane').hidden=tab!=='tree';
     for(const [button,which] of [['showLatex','latex'],['showSyntaxTree','tree']] as const)get(button).setAttribute('aria-pressed',String(tab===which));
     for(const [button,which] of [['latexTab','latex'],['syntaxTreeTab','tree']] as const){get(button).setAttribute('aria-selected',String(tab===which));get(button).tabIndex=tab===which?0:-1;}
-    update();remember();ports.math()?.hooks.change();
+    update();ports.math()?.hooks.change();
+  }
+  function show(){
+    renderView();remember();
   }
   const sourceEditor={
     label:t('View LaTeX'),
-    open(next:MathSourceEditorContext){context=next;tab='latex';show();},
+    open(next:MathSourceEditorContext){
+      context=next;
+      if(!dialog.open){tab='latex';show();}
+    },
     close(){context=undefined;},
   };
   function openLatex(){ports.math()?.openSource();}
@@ -57,7 +70,8 @@ export function createStandaloneMathInspector(ports:InspectorPorts){
   const fileInput=document.createElement('input');fileInput.type='file';fileInput.accept='.tex,.latex,.txt,text/plain';fileInput.hidden=true;dialog.append(fileInput);
   let importEpoch=0;
   on(get('importLatex'),'click',()=>{
-    openLatex();input.value='';confirm.disabled=true;importError.textContent='';++importEpoch;dialog.showModal();input.focus();
+    input.value='';confirm.disabled=true;importError.textContent='';++importEpoch;
+    dialog.showModal();openLatex();input.focus();
   });
   on(input,'input',()=>{confirm.disabled=!input.value.trim();});
   on(fileButton,'click',()=>fileInput.click());
@@ -97,6 +111,6 @@ export function createStandaloneMathInspector(ports:InspectorPorts){
     const key=event as KeyboardEvent;if(!(key.target instanceof Element)||!key.target.closest('[role=tab]')||!['ArrowLeft','ArrowRight','Home','End'].includes(key.key))return;
     key.preventDefault();if(key.key==='Home'||(key.key==='ArrowLeft'||key.key==='ArrowRight')&&tab==='tree'){openLatex();get('latexTab').focus();}else{tab='tree';show();get('syntaxTreeTab').focus();}
   });
-  show();
+  renderView();
   return {sourceEditor,update,dispose(){disposed=true;events.abort();tree.dispose();dialog.remove();}};
 }

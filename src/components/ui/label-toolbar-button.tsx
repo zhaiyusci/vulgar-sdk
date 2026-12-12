@@ -1,6 +1,7 @@
+import {equationNumberingEnabled} from '@/host-features';
 import {useContext,useEffect,useRef,useState} from 'react';
 import {TagIcon} from 'lucide-react';
-import {useEditorRef} from 'platejs/react';
+import {useEditorRef,useEditorSelector} from 'platejs/react';
 import type {Range} from 'slate';
 import {HostContext} from '@/plate-editor-context';
 import {planLabelRename,referenceTargets,validReferenceKey} from '@/references';
@@ -12,6 +13,7 @@ import {Button} from './button';
 /** Both the toolbar and document markers open the same label-only editor. */
 export function LabelToolbarButton(){
   const editor=useEditorRef(),host=useContext(HostContext);
+  const hasSelection=useEditorSelector(editor=>!!editor.selection,[]);
   const [open,setOpen]=useState(false),[key,setKey]=useState(''),[error,setError]=useState('');
   const selection=useRef<Range|null>(null),targetId=useRef<string|undefined>(undefined);
   const targetPath=useRef<number[]|undefined>(undefined);
@@ -21,6 +23,7 @@ export function LabelToolbarButton(){
     const current=chosenId?undefined:editor.api.above({match:node=>node.type==='float'||/^h[1-6]$/.test(String(node.type))});
     const targets=referenceTargets(editor.children);
     const chosen=chosenId?targets.find(x=>x.node.id===chosenId&&x.kind!=='bibliography'&&x.kind!=='endnote'):current?targets.find(x=>x.node===current[0]):undefined;
+    if(!equationNumberingEnabled&&chosenId&&!chosen)return;
     host?.prepareTextInsertion();
     selection.current=editor.selection?structuredClone(editor.selection):null;
     targetId.current=chosen?.node.id as string|undefined;
@@ -53,7 +56,7 @@ export function LabelToolbarButton(){
     setOpen(false);editor.tf.focus();
   };
   return <>
-    <ToolbarButton tooltip={t('Set label')} onPointerDown={e=>e.preventDefault()} onClick={()=>start()}><TagIcon /></ToolbarButton>
+    <ToolbarButton disabled={!equationNumberingEnabled&&!hasSelection} tooltip={t('Set label')} onPointerDown={e=>e.preventDefault()} onClick={()=>start()}><TagIcon /></ToolbarButton>
     <Dialog open={open} onOpenChange={setOpen}><DialogContent onCloseAutoFocus={e=>e.preventDefault()}>
       <DialogTitle>{t('Set label')}</DialogTitle>
       <DialogDescription>{t('Label this location. Clear the name to remove an existing label.')}</DialogDescription>

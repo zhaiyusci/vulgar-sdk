@@ -1,3 +1,4 @@
+import {equationNumberingEnabled} from './host-features';
 import {documentSessionId,draftStorage,saveDocumentFile} from './platform';
 import {t} from './i18n';
 import React from 'react';
@@ -36,6 +37,7 @@ import {exportRenderedHtml,type HtmlExportFormula} from './html-export';
 import type {PrintLayout,PrintRenderOptions,RenderedPrintLayout} from './print-document';
 import {formulaTypesetSource} from './formula-typeset-source';
 import {equationNumbering} from './math-equation-numbering';
+import {effectiveFormulaLayoutType} from './formula-layouts';
 import {standaloneMathEnvironmentBounds} from './tex-display-environment';
 import {inactiveCollaboration,type CollaborationState,type CollaborationRemoteCursor} from './collaboration-types';
 import {createHostedInvite,collaborationInviteUrl,type CollaborationInvite} from './collaboration-invite';
@@ -800,13 +802,13 @@ export class PlateMathHost implements DocumentHost {
       const element=target.libraryId?rows.find(row=>row.dataset.bibliographyKey===target.key):this.editor.api.toDOMNode(target.node);
       const anchor=mark(element,'vn-target-'+order);if(anchor)references.set(target,anchor);
     });
-    let equationNumber=equationNumberOffset;
+    let equationNumber=equationNumberingEnabled?equationNumberOffset:0;
     for(const [node] of NodeApi.nodes(this.editor)){
       if(isFormula(node)){
         const formula=node as FormulaNode,element=this.mounts.get(formula.id),source=String(formula.texExpression??'');
         const intrinsic=standaloneMathEnvironmentBounds(source);
         const display=formula.type==='equation'||formula.display===true||!!intrinsic;
-        const numbered=intrinsic?intrinsic.numbered!==false:display&&formula.numbered!==false;
+        const numbered=equationNumberingEnabled&&(intrinsic?intrinsic.numbered!==false:display&&formula.numbered!==false);
         const firstNumber=equationNumber;
         if(numbered)equationNumber+=intrinsic?equationNumbering(source).count:1;
         if(element&&(source.trim()||print)){
@@ -857,8 +859,8 @@ export class PlateMathHost implements DocumentHost {
     if(!this.editor.selection)this.editor.tf.select(this.editor.api.end([]));
   }
   isDisplay(element:HTMLElement){return element.dataset.display==='true';}
-  isNumbered(element:HTMLElement){return element.dataset.numbered!=='false';}
-  setNumbered(element:HTMLElement,numbered:boolean){if(this.readOnly)return;const entry=this.locate(element);if(entry)this.editor.tf.withNewBatch(()=>this.editor.tf.setNodes({numbered},{at:entry[1]}));}
+  isNumbered(element:HTMLElement){return equationNumberingEnabled&&element.dataset.numbered!=='false';}
+  setNumbered(element:HTMLElement,numbered:boolean){if(this.readOnly||!equationNumberingEnabled)return;const entry=this.locate(element);if(entry)this.editor.tf.withNewBatch(()=>this.editor.tf.setNodes({numbered},{at:entry[1]}));}
   setDisplay(element:HTMLElement,display:boolean){
     if(this.readOnly)return;
     if(!display){
@@ -894,7 +896,7 @@ export class PlateMathHost implements DocumentHost {
       if(selected)return this.insertFormula(true,selected);
     }
     const model=this.sourceModel('');
-    if(!model.initializeFormula(type))throw Error('Unknown formula entry');
+    if(!model.initializeFormula(effectiveFormulaLayoutType(type)))throw Error('Unknown formula entry');
     return this.insertFormulaModel(model,true,'start');
   }
   private insertFormulaModel(model:EditorModel,display:boolean,edge:'start'|'end',numbered=true):FormulaEntry{
@@ -902,7 +904,7 @@ export class PlateMathHost implements DocumentHost {
     if(this.activeFormula?.isConnected)this.exit(this.activeFormula,1,false);
     this.hooks.leave();this.persist();
     model.setCursor(model.root.id,edge==='end'?model.root.items.length:0);
-    const node=formulaNode(model,display||!!model.formulaLayout());node.numbered=numbered;this.models.set(node.id,model);
+    const node=formulaNode(model,display||!!model.formulaLayout());node.numbered=equationNumberingEnabled&&numbered;this.models.set(node.id,model);
     flushSync(()=>this.editor.tf.withNewBatch(()=>{
       if(!this.editor.selection)this.editor.tf.select(this.editor.api.end([]));
       if(this.blockEditor){
@@ -1039,7 +1041,7 @@ export class PlateMathHost implements DocumentHost {
       const point=this.editor.selection.anchor,leaf=NodeApi.get(this.editor,point.path);
       const match=typeof leaf?.text==='string'?leaf.text.slice(0,point.offset).match(/\\(ref|eqref|cite|label)\{([^{}]+)$/):null;
       const code=this.editor.api.above({match:n=>n.type==='code_block'});
-      if(match&&!code){
+      if(match&&!code&&(equationNumberingEnabled||match[1]!=='eqref')){
         const keys=match[2].split(',').map(key=>key.trim());
         if(keys.every(match[1]==='cite'?validCitationKey:validReferenceKey)&&(match[1]==='cite'||keys.length===1)){
           event.preventDefault();this.editor.tf.withNewBatch(()=>{

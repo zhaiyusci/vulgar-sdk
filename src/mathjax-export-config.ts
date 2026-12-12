@@ -1,10 +1,12 @@
 import {installUnicodeFonts} from './mathjax-unicode-fonts';
 import {installMathDelimiters} from './install-math-delimiters';
+import {installUnnumberedTags,mathJaxTags} from './mathjax-unnumbered-tags';
 import {mathFontBase,mathFontOrDefault} from './document-typography';
 import {mathJaxExtensionLoads,mathJaxTexPackages,mathJaxDisabledTexPackages,mathJaxRequireOptions} from './mathjax-extension-policy';
 
 // Exported formulas use the same TeX and alphabets as the editor, while the
 // official menu supplies Show Math As and Copy to Clipboard to readers.
+const equationNumberingEnabled=document.documentElement.dataset.equationNumbering!=='0';
 const font=mathFontOrDefault(document.querySelector('[data-math-font]')?.getAttribute('data-math-font'));
 const fontBase=mathFontBase(font,document);
 const configuration={
@@ -20,10 +22,15 @@ const configuration={
     renderActions:{explorable:[],attachSpeech:[]},
   },
   tex:{packages:{'[+]':mathJaxTexPackages,'[-]':mathJaxDisabledTexPackages},require:mathJaxRequireOptions,
-    textmacros:{packages:{'[+]':['textcomp']}},tags:'cases' as const,mathStyle:'TeX',mathStyleGreekLC:true,mathStyleMathAlphabets:true},
+    textmacros:{packages:{'[+]':['textcomp']}},tags:mathJaxTags('cases',equationNumberingEnabled),mathStyle:'TeX',mathStyleGreekLC:true,mathStyleMathAlphabets:true},
   startup:{
     typeset:false,
-    ready:()=>{installUnicodeFonts(MathJax._);installMathDelimiters(MathJax._);MathJax.startup.defaultReady();},
+    ready:()=>{
+      installUnicodeFonts(MathJax._);
+      installMathDelimiters(MathJax._);
+      if(!equationNumberingEnabled)installUnnumberedTags(MathJax._);
+      MathJax.startup.defaultReady();
+    },
     pageReady:async()=>{
       await MathJax.startup.defaultPageReady();
       const elements=Array.from(document.querySelectorAll<HTMLElement>('[data-export-math-source]'));

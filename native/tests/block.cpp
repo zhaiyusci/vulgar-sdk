@@ -64,6 +64,14 @@ int main(int argc,char **argv){
         check(vn_set_text(ed,"Replacement") && vn_load(ed,snapshot.constData()),"Block round trip failed.");
         int count=-1;
         check(vn_measure_equation_count(ed,&count) && count==2,"Independent count failed.");
+        check(!vn_create_with_options(VN_BLOCK,argv[1],0,R"({"features":{"equationNumbering":"false"}})"),
+              "Invalid host feature type accepted.");
+        const std::unique_ptr<vn_editor,decltype(&vn_destroy)> restricted(
+            vn_create_with_options(VN_BLOCK,argv[1],0,R"({"features":{"equationNumbering":false}})"),&vn_destroy);
+        check(restricted && vn_load(restricted.get(),snapshot.constData()),"Could not reopen in the unnumbered host.");
+        check(vn_measure_equation_count(restricted.get(),&count) && count==0,"Restricted block still counts equations.");
+        const auto vector=QJsonDocument::fromJson(take(vn_export_vector_block(restricted.get()))).object();
+        check(vector.value("equationNumberCount").toInt(-1)==0,"Restricted vector export still counts equations.");
         const auto narrow=scene(ed,150), wide=scene(ed,300);
         check(narrow.value("heightPt").toDouble()>wide.value("heightPt").toDouble(),
               "Wider content did not reflow to a shorter block.");

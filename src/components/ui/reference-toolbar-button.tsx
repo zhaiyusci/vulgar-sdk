@@ -1,3 +1,4 @@
+import {equationNumberingEnabled} from '@/host-features';
 import {useCallback,useContext,useEffect,useRef,useState} from 'react';
 import {Link2Icon} from 'lucide-react';
 import {NodeApi} from 'platejs';
@@ -26,7 +27,7 @@ function ReferenceDialog({kind}:{kind:ReferenceKind}){
   const citation=kind==='citation';
   const title=t(citation?'Citation':'Cross-reference');
   const [open,setOpen]=useState(false),[crossCommand,setCrossCommand]=useState<CrossReferenceCommand>('ref');
-  const action:ReferenceCommand=citation?'cite':crossCommand;
+  const action:ReferenceCommand=citation?'cite':equationNumberingEnabled?crossCommand:'ref';
   const [key,setKey]=useState(''),[error,setError]=useState('');
   const [query,setQuery]=useState('');
   const selection=useRef<Range|null>(null),editing=useRef<string|undefined>(undefined);
@@ -37,7 +38,7 @@ function ReferenceDialog({kind}:{kind:ReferenceKind}){
     host?.prepareTextInsertion();
     selection.current=editor.selection?structuredClone(editor.selection):null;
     editing.current=node?.id as string|undefined;
-    setCrossCommand(node?.command==='eqref'?'eqref':'ref');setKey(node?.keys.join(', ')||'');setError('');setQuery('');
+    setCrossCommand(equationNumberingEnabled&&node?.command==='eqref'?'eqref':'ref');setKey(node?.keys.join(', ')||'');setError('');setQuery('');
     setOpen(true);
   },[editor,host,citation]);
   useEffect(()=>{
@@ -77,11 +78,11 @@ function ReferenceDialog({kind}:{kind:ReferenceKind}){
     <Dialog open={open} onOpenChange={setOpen}><DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto" onCloseAutoFocus={e=>e.preventDefault()}>
       <DialogTitle>{title}</DialogTitle>
       <DialogDescription>{t(citation?'Cite entries from your bibliography libraries. Citation keys stay stable when numbering changes.':'Reference a label in the document. Labels stay stable when numbering changes.')}</DialogDescription>
-      {!citation&&<label>{t('Reference type')}<select aria-label={t('Reference type')} className="block w-full rounded border p-2" value={crossCommand} onChange={e=>{setCrossCommand(e.target.value as CrossReferenceCommand);setError('');}}>
+      {!citation&&equationNumberingEnabled&&<label>{t('Reference type')}<select aria-label={t('Reference type')} className="block w-full rounded border p-2" value={crossCommand} onChange={e=>{setCrossCommand(e.target.value as CrossReferenceCommand);setError('');}}>
         <option value="ref">\ref — {t('Cross-reference')}</option>
         <option value="eqref">\eqref — {t('Equation reference')}</option>
       </select></label>}
-      <label>{citation?t('Citation key'):t('Label')}<input aria-label={citation?t('Citation key'):t('Label')} className="block w-full rounded border p-2" value={key} onChange={e=>setKey(e.target.value)} placeholder={citation?'einstein1905':'eq:energy'} /></label>
+      <label>{citation?t('Citation key'):t('Label')}<input aria-label={citation?t('Citation key'):t('Label')} className="block w-full rounded border p-2" value={key} onChange={e=>setKey(e.target.value)} placeholder={citation?'einstein1905':equationNumberingEnabled?'eq:energy':'sec:intro'} /></label>
         <input type="search" className="w-full rounded border px-3 py-2 text-sm" value={query} onChange={event=>setQuery(event.target.value)} aria-label={t(citation?'Search bibliography':'Search labels')} placeholder={t(citation?'Search by author, title or citation key':'Search labels')} />
         <div className="max-h-48 overflow-auto rounded border">
           {candidates.slice(0,100).map(x=><button type="button" className="block w-full px-2 py-2 text-left text-sm hover:bg-muted" key={x.libraryId?x.libraryId+':'+x.key:x.path.join('.')} onClick={()=>chooseKey(x.key)}><span className="font-mono text-xs">{x.key}</span>{x.number?' — '+x.number:''}<span className="block truncate text-muted-foreground">{x.description}</span></button>)}

@@ -12,6 +12,7 @@ import {mathClipboard} from './math-clipboard';
 import {standaloneMathEnvironmentBounds} from './tex-display-environment';
 import {equationNumbering} from './math-equation-numbering';
 import {formulaLayouts} from './formula-layouts';
+import {equationNumberingEnabled} from './host-features';
 import {createMathColorControl} from './math-color-control';
 const palette=[...catalog,...symbols];
 let instanceNumber=0;
@@ -564,25 +565,27 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     }
   });
   listen(variantMenu,'pointerdown',event=>event.preventDefault());
-  function appendNumberingMenu(owner:HTMLElement,x:number,y:number){
+  function appendLayoutMenu(owner:HTMLElement,x:number,y:number){
     if(!flow?.isDisplay(owner))return;
     const entry=flow.entries().find(entry=>entry.element===owner),layout=entry?.model.formulaLayout()?.formula;
     if(entry&&!layout&&intrinsicMathLayout(entry.model))return;
+    if(!equationNumberingEnabled&&layout?.kind!=='align')return;
     if(variantMenu.hidden){MathJax.typesetClear([variantMenu]);variantMenu.replaceChildren();variantMenu.setAttribute('aria-label',t('Display'));}
     else {const divider=document.createElement('div');divider.setAttribute('role','separator');variantMenu.append(divider);}
     if(layout){
+      const numbering=equationNumberingEnabled?layout.numbering:'none';
       const group=(label:string,field:'numbering'|'alignment',choices:readonly (readonly [string,string])[])=>{
         const heading=document.createElement('div');heading.className='menu-heading';heading.textContent=t(label);variantMenu.append(heading);
         for(const [value,label] of choices){
           const target=formulaLayouts.find(item=>item.kind===layout.kind&&item[field]===value&&
-            (field==='numbering'?item.alignment===layout.alignment:item.numbering===layout.numbering));
+            (field==='numbering'?item.alignment===layout.alignment:item.numbering===numbering));
           if(!target)continue;
           const option=document.createElement('button');option.type='button';option.dataset.formulaVariant=target.type;
           option.dataset.formulaId=owner.dataset.mathId;option.textContent=t(label);option.setAttribute('role','menuitemradio');
           option.setAttribute('aria-checked',String(layout[field]===value));variantMenu.append(option);
         }
       };
-      group('Numbering','numbering',[['single','One number'],['rows','Number each row'],['subrows','Number subrows'],['none','Unnumbered']]);
+      if(equationNumberingEnabled)group('Numbering','numbering',[['single','One number'],['rows','Number each row'],['subrows','Number subrows'],['none','Unnumbered']]);
       if(layout.kind==='align')group('Alignment','alignment',[['standard','Standard spacing'],['compact','Compact spacing'],['spread','Full width']]);
     }else for(const [value,label] of [['true','编号'],['false','不编号']]){
       const option=document.createElement('button');option.type='button';option.dataset.numbered=value;
@@ -599,7 +602,7 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     if(source){const owner=flow?.entries().find(e=>e.element.dataset.mathId===source.dataset.editFormulaSource)?.element??formula;openSource(owner);return;}
     const numbering=eventElement(event).closest<HTMLButtonElement>('[data-numbered]');
     if(numbering){const owner=flow?.entries().find(e=>e.element.dataset.mathId===numbering.dataset.formulaId)?.element;
-      if(owner)flow?.setNumbered(owner,numbering.dataset.numbered==='true');closeVariantMenu();return;}
+      if(equationNumberingEnabled&&owner)flow?.setNumbered(owner,numbering.dataset.numbered==='true');closeVariantMenu();return;}
     const formulaVariant=eventElement(event).closest<HTMLButtonElement>('[data-formula-variant]');
     if(formulaVariant){
       const entry=flow?.entries().find(entry=>entry.element.dataset.mathId===formulaVariant.dataset.formulaId);
@@ -727,7 +730,8 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
         const countActualTags=equationNumberOffset!==null;
         for(const entry of flow?.entries()||[{element:formula,model}]){
           const intrinsic=intrinsicMathLayout(entry.model),display=flow?.isDisplay(entry.element)||!!intrinsic;
-          const numbered=intrinsic?intrinsic.numbered:display&&flow?.isNumbered(entry.element),environment=numbered?'equation':'equation*';
+          const numbered=equationNumberingEnabled&&(intrinsic?intrinsic.numbered:display&&flow?.isNumbered(entry.element));
+          const environment=numbered?'equation':'equation*';
           const firstNumber=equationNumber;
           const estimatedCount=numbered?intrinsic?.count??1:0;
           const label=entry.element.dataset.texLabel;
@@ -759,7 +763,7 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
           const failed=stage.querySelector('mjx-merror');
           if(failed)throw new Error(failed.textContent || t('MathJax 无法排版'));
           let count=estimatedCount;
-          if(display){
+          if(display&&equationNumberingEnabled){
             // MathJax 4's input counter advances only for auto-numbered tags.
             const counter=MathJax.startup?.input?.[0]?.parseOptions?.tags?.allCounter;
             if(typeof counter==='number'&&Number.isSafeInteger(counter))count=Math.max(0,counter-firstNumber);
@@ -793,7 +797,7 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
   function setEquationNumberOffset(offset:number|null){
     if(disposed)throw Error('The formula editor is no longer mounted.');
     if(offset!==null&&(!Number.isSafeInteger(offset)||offset<0))throw Error('Invalid equation number offset.');
-    if(offset===equationNumberOffset)return;
+    if(!equationNumberingEnabled||offset===equationNumberOffset)return;
     equationNumberOffset=offset;update();
   }
 
@@ -870,7 +874,7 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
       if(def?.letter&&model.parents.get(rid)?.node.type!=='text-normal'){
         event.preventDefault();event.stopPropagation();
         openVariantMenu(iElement,event.clientX,event.clientY,typeof item==='string'?{id:'',type:def.type,atom:true,regions:[]}:item!);
-        variantLetter={region:rid,index};appendNumberingMenu(owner,event.clientX,event.clientY);appendSourceMenu(owner,event.clientX,event.clientY);return;
+        variantLetter={region:rid,index};appendLayoutMenu(owner,event.clientX,event.clientY);appendSourceMenu(owner,event.clientX,event.clientY);return;
       }
     }
     let element:HTMLElement|null=eventElement(event).closest<HTMLElement>('.structure-node');
@@ -880,11 +884,11 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
       const definition=catalog.find(entry=>entry.type===node?.type);
       if(node && !definition?.font && (definition?.operator || definition?.variantOf || definition?.matrixEnvironment || definition?.rowEnvironment)){
         const regionElement=eventElement(event).closest<HTMLElement>('.math-region');
-        event.preventDefault();event.stopPropagation();openVariantMenu(element,event.clientX,event.clientY,node,regionElement?regionId(regionElement):undefined);appendNumberingMenu(owner,event.clientX,event.clientY);appendSourceMenu(owner,event.clientX,event.clientY);return;
+        event.preventDefault();event.stopPropagation();openVariantMenu(element,event.clientX,event.clientY,node,regionElement?regionId(regionElement):undefined);appendLayoutMenu(owner,event.clientX,event.clientY);appendSourceMenu(owner,event.clientX,event.clientY);return;
       }
       element=element.parentElement?.closest<HTMLElement>('.structure-node') || null;
     }
-    event.preventDefault();event.stopPropagation();appendNumberingMenu(owner,event.clientX,event.clientY);appendSourceMenu(owner,event.clientX,event.clientY);
+    event.preventDefault();event.stopPropagation();appendLayoutMenu(owner,event.clientX,event.clientY);appendSourceMenu(owner,event.clientX,event.clientY);
   },true);
   listen(preview,'keydown', event => {
     const target=eventElement(event).closest<HTMLElement>('.inline-formula');if(!target)return;

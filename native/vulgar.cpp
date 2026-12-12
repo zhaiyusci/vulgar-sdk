@@ -17,6 +17,7 @@
 #include <QTemporaryDir>
 #include <QThread>
 #include <QUrl>
+#include <QUrlQuery>
 #include <QUuid>
 #include <QWebEnginePage>
 #include <QWebEngineProfile>
@@ -210,7 +211,20 @@ QByteArray render(vn_editor *ed, vn_format format, double width, double height) 
 }
 
 vn_editor *vn_create(vn_mode mode,const char *assets,uintptr_t parent) {
+    return vn_create_with_options(mode, assets, parent, nullptr);
+}
+vn_editor *vn_create_with_options(vn_mode mode,const char *assets,uintptr_t parent,const char *options_json) {
     try {
+        bool allowEquationNumbers = true;
+        if (options_json) {
+            const auto options = QJsonDocument::fromJson(QByteArray(options_json));
+            require(options.isObject(), "Expected a JSON object for editor options.");
+            const auto features = options.object().value("features");
+            require(features.isUndefined() || features.isObject(), "Expected a features object.");
+            const auto numbering = features.toObject().value("equationNumbering");
+            require(numbering.isUndefined() || numbering.isBool(), "features.equationNumbering must be a boolean.");
+            allowEquationNumbers = numbering.toBool(true);
+        }
         initialize();
         require(mode==VN_FORMULA || mode==VN_DOCUMENT || mode==VN_BLOCK,"Unknown editor mode.");
         const QString path=QDir(input(assets)).absoluteFilePath(mode==VN_BLOCK?"block.html":mode==VN_FORMULA?"formula.html":"document.html");
@@ -218,6 +232,11 @@ vn_editor *vn_create(vn_mode mode,const char *assets,uintptr_t parent) {
         auto ed=std::make_unique<vn_editor>();
         ed->mode=mode;ed->view=new QWebEngineView;
         auto url=ed->assets.open(QFileInfo(path).absolutePath(),QFileInfo(path).fileName());
+        if (!allowEquationNumbers) {
+            QUrlQuery query(url);
+            query.addQueryItem("equationNumbering", "0");
+            url.setQuery(query);
+        }
         auto *page=new EditorPage(&ed->profile,url,ed->view);
         ed->view->setPage(page);
         ed->view->resize(950,650);

@@ -21,6 +21,9 @@ typedef enum { VN_PDF=1, VN_SVG=2 } vn_format;
    assets is the SDK assets directory. The new widget begins hidden.
    parent_hwnd may be 0 (also for embedding via vn_qwidget). */
 VN_API vn_editor *vn_create(vn_mode mode, const char *assets, uintptr_t parent_hwnd);
+/* Same lifetime as vn_create. Optional UTF-8 JSON uses the web SDK's features,
+   e.g. {"features":{"equationNumbering":false}}. NULL selects defaults. */
+VN_API vn_editor *vn_create_with_options(vn_mode mode, const char *assets, uintptr_t parent_hwnd, const char *options_json);
 VN_API int vn_show(vn_editor *editor, int width_px, int height_px);
 VN_API void *vn_qwidget(vn_editor *editor);
 /* Editing width in points. In VN_BLOCK this includes padding and is saved. */

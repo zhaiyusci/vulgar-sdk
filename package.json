@@ -1,6 +1,6 @@
 {
   "name": "vulgar-sdk",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Embeddable rich document and formula editors, print layout capture and MathJax SVG rendering.",
   "license": "GPL-3.0-or-later",
   "repository": {

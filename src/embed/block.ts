@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {equationNumberingEnabled} from '../host-features';
 import {initLocale,locale} from '../i18n';
 import {createDocumentEditor,type LiveDocumentLayout} from '../document-editor-session';
 import {blockDimensions} from '../block/block-geometry';
@@ -143,7 +144,7 @@ function loadBlock(input:BlockSource){
   session.load(next.document);
   if(next.latex)session.insertFormula(next.latex,true);
   context=next.context;
-  numberingWait=next.pending?pendingText():'';
+  numberingWait=equationNumberingEnabled&&next.pending?pendingText():'';
   apply(next.style);
   session.markSaved(session.save());baseline=styleKey(style);
 }
@@ -166,16 +167,19 @@ async function captureLayout<T>(fn:(view:LiveDocumentLayout)=>T|Promise<T>){
   });
 }
 async function measureEquationNumberCount(){
+  if(!equationNumberingEnabled)return 0;
   const before=revision;
   await settle();
   if(signal.aborted||revision!==before)throw Error('The block changed during numbering.');
   return math.renderedLayout().equationNumberCount;
 }
 function setEquationNumberPending(pending:boolean,message?:string){
+  if(!equationNumberingEnabled)return;
   numberingWait=pending?message||pendingText():'';
   revision++;controls.status(invalid?.message||numberingWait);
 }
 function setEquationNumberOffset(equationNumberOffset:number|null){
+  if(!equationNumberingEnabled)return;
   const next=parseStyle({equationNumberOffset},style);
   // A late host response must not overwrite a draft or invalid numeric field.
   session.setEquationNumberOffset(equationNumberOffset);

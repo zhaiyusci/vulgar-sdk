@@ -2,6 +2,8 @@
 
 The C ABI embeds an auto-height content block, mixed document or single formula editor in a Qt Widgets or Windows application. All three modes can export PDF or SVG with the widget hidden. The installation includes the public header in `include/vulgar.h` and a complete C host in `examples/example.c`.
 
+Use `vn_create_with_options(mode, assets, parent, "{\"features\":{\"equationNumbering\":false}}")` to open an editor with equation numbering disabled. The same option applies to its PDF, SVG and content block exports. `vn_create` uses the default enabled setting.
+
 ## Build on Windows
 
 Use a C and C++17 toolchain, CMake 3.21 or newer, and a matching Qt 6.8+ kit with Widgets, WebEngineWidgets, Network and PDF, including their dependencies. Run the following commands from the SDK repository root in a Qt developer shell. Set `QtPrefix` to your kit's installation directory.

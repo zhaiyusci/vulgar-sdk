@@ -18,6 +18,9 @@ internal sealed class VulgarDemo : Form
     private readonly WebView2 web = new WebView2 { Dock = DockStyle.Fill };
     private readonly Timer deadline = new Timer { Interval = 60000 };
     private readonly bool testing;
+    private readonly bool startWithFormula;
+    private readonly bool disableEquationNumbers;
+    private bool verifiedFormulaSave;
     private bool finished;
     private int exitCode;
 
@@ -30,7 +33,8 @@ internal sealed class VulgarDemo : Form
             Directory.CreateDirectory(Data);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            using (var demo = new VulgarDemo(test))
+            using (var demo = new VulgarDemo(test, !test && Array.IndexOf(args, "--formula") >= 0,
+                Array.IndexOf(args, "--no-equation-numbers") >= 0))
             {
                 Application.Run(demo);
                 return demo.exitCode;
@@ -55,10 +59,12 @@ internal sealed class VulgarDemo : Form
         catch (UnauthorizedAccessException) { }
     }
 
-    private VulgarDemo(bool test)
+    private VulgarDemo(bool test, bool startWithFormula, bool disableEquationNumbers)
     {
         testing = test;
-        Text = "Vulgar SDK";
+        this.startWithFormula = startWithFormula;
+        this.disableEquationNumbers = disableEquationNumbers;
+        Text = disableEquationNumbers ? "Vulgar SDK · 无公式编号" : "Vulgar SDK";
         AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(1280, 820);
@@ -140,6 +146,12 @@ internal sealed class VulgarDemo : Form
                 if (!args.IsSuccess && args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
                     Finish(1, "Could not load the local example. " + args.WebErrorStatus);
             };
+            if (disableEquationNumbers)
+                await core.AddScriptToExecuteOnDocumentCreatedAsync(
+                    "if (window === top && location.origin === 'https://vulgar-demo.invalid') window.vulgarDemoFeatures = {equationNumbering:false};");
+            if (startWithFormula)
+                await core.AddScriptToExecuteOnDocumentCreatedAsync(
+                    "if (window === top && location.href === 'https://vulgar-demo.invalid/index.html') window.vulgarDemoInitialMode = 'formula';");
             // The editor can have focus inside an iframe. Register in each local document.
             await core.AddScriptToExecuteOnDocumentCreatedAsync(@"
                 if (location.origin === 'https://vulgar-demo.invalid') {
@@ -182,6 +194,9 @@ internal sealed class VulgarDemo : Form
                           const status = document.getElementById('status');
                           try {
                             const editor = document.querySelector('#editor iframe').contentWindow.vulgarEditor;
+                            const count = await editor.measureEquationNumberCount();
+                            if (count !== (window.vulgarDemoFeatures?.equationNumbering === false ? 0 : 2))
+                                throw Error('Unexpected equation count in the live example: ' + count);
                             editor.setWidth(430);
                             if (!editor.isDirty()) throw Error('No edit recorded');
                             await document.getElementById('save').onclick();
@@ -189,12 +204,44 @@ internal sealed class VulgarDemo : Form
                             await document.getElementById('svg').onclick();
                             if (status.hasAttribute('data-error')) throw Error(status.textContent);
                             if (document.getElementById('svg').hidden) throw Error('No SVG action');
+                            localStorage.removeItem('vulgar-notes.formula-editor.views');
+                            async function switchEditor(button, selector, method) {
+                                document.getElementById(button).click();
+                                for (let attempt = 0; attempt < 200; attempt++) {
+                                    if (status.hasAttribute('data-error')) throw Error(status.textContent);
+                                    const frame = document.querySelector(selector);
+                                    const api = frame?.contentWindow?.vulgarEditor;
+                                    if (frame?.getBoundingClientRect().width && typeof api?.[method] === 'function' &&
+                                        window.vulgarDemo.state() !== 'busy') {
+                                        await api.settle();
+                                        return frame;
+                                    }
+                                    await new Promise(resolve => setTimeout(resolve, 50));
+                                }
+                                throw Error('Editor failed to open: ' + button);
+                            }
+                            const frame = await switchEditor('formulaMode', '#formulaEditor iframe', 'latex');
+                            const doc = frame.contentDocument, api = frame.contentWindow.vulgarEditor;
+                            const layout = doc.querySelector('#mathPanel #formulaLayout');
+                            if (!layout || !doc.querySelector('#mathPanel #showLatex') || !doc.getElementById('formulaInspector').hidden)
+                                throw Error('Single formula controls or inspector did not match the expected layout');
+                            if (api.content().source.replace(/[{}]/g, '') !== 'E=mc^2')
+                                throw Error('Unexpected initial formula: ' + api.content().source);
+                            layout.value = layout.value === 'inline' ? 'display' : 'inline';
+                            layout.dispatchEvent(new frame.contentWindow.Event('change', {bubbles:true}));
+                            if (!api.isDirty()) throw Error('Single formula layout edit was lost');
+                            await document.getElementById('save').onclick();
+                            if (api.isDirty() || status.hasAttribute('data-error')) throw Error('Single formula save failed: ' + status.textContent);
+                            await switchEditor('blockMode', '#editor iframe', 'exportBlock');
                             status.dataset.verified = '1';
                           } catch (error) { status.dataset.error = ''; status.textContent = error.message; }
                         })()");
                     }
                     else if (await core.ExecuteScriptAsync("document.getElementById('status').dataset.verified === '1'") == "true")
-                        Finish(0, "PASS  Offline editor, save acknowledgment and outlined SVG export.");
+                    {
+                        if (!verifiedFormulaSave) Finish(1, "The native host did not receive a single formula save.");
+                        else Finish(0, "PASS  Offline block and formula editors, switching, native save acknowledgments and outlined SVG export.");
+                    }
                 }
                 else if (result != "null") Finish(1, result);
             }
@@ -243,7 +290,7 @@ internal sealed class VulgarDemo : Form
         }
         if (request.type == "closeReady") { BeginInvoke(new Action(Close)); return; }
         if (request.type != "write" || writing || request.data == null ||
-            (request.kind != "svg" && request.kind != "vblock")) return;
+            (request.kind != "svg" && request.kind != "vblock" && request.kind != "vulgar-math")) return;
         writing = true;
         // Do not open modal dialogs inside a WebView2 event callback.
         BeginInvoke(new Action(delegate {
@@ -255,13 +302,22 @@ internal sealed class VulgarDemo : Form
                 if (testing)
                 {
                     if (request.kind == "svg" && !data.Contains("<path")) throw new InvalidDataException("Empty SVG.");
+                    if (request.kind == "vulgar-math")
+                    {
+                        var formula = Serializer().Deserialize<System.Collections.Generic.Dictionary<string, object>>(data);
+                        if (!Object.Equals(formula["format"], "vulgar-notes-formula"))
+                            throw new InvalidDataException("Unexpected single formula file format.");
+                        verifiedFormulaSave = true;
+                    }
                     ok = true;
                 }
                 else using (var picker = new SaveFileDialog())
                 {
-                    picker.FileName = "content." + request.kind;
+                    bool isFormula = request.kind == "vulgar-math";
+                    picker.FileName = (isFormula ? "formula." : "content.") + request.kind;
                     picker.DefaultExt = request.kind;
-                    picker.Filter = request.kind == "svg" ? "SVG (*.svg)|*.svg" : "Vulgar (*.vblock)|*.vblock";
+                    picker.Filter = request.kind == "svg" ? "SVG (*.svg)|*.svg" :
+                        isFormula ? "Vulgar (*.vulgar-math)|*.vulgar-math" : "Vulgar (*.vblock)|*.vblock";
                     picker.RestoreDirectory = true;
                     if (picker.ShowDialog(this) == DialogResult.OK)
                     {
@@ -301,7 +357,7 @@ internal sealed class VulgarDemo : Form
             if (state == "\"busy\"") return;
             if (state != "\"clean\"")
             {
-                var answer = MessageBox.Show(this, "内容块有未保存的修改。是否保存后关闭？",
+                var answer = MessageBox.Show(this, "有未保存的修改。是否保存后关闭？",
                     "Vulgar SDK", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
                 if (answer == DialogResult.Cancel) return;
                 if (answer == DialogResult.Yes)

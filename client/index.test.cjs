@@ -68,6 +68,12 @@ test('formula, print and SVG APIs use separate frames and resolve relative asset
   assert.equal(print.frame.src, 'https://host.example/app/assets/render.html');
   assert.equal(svg.frame.src, 'https://host.example/v1/render-svg.html');
   assert.equal(print.frame['aria-hidden'], 'true');
+  const restricted = await mountFormulaEditor(host.doc.body, {
+    locale: 'en', features: {equationNumbering: false}
+  });
+  assert.equal(new URL(restricted.frame.src).searchParams.get('equationNumbering'), '0');
+  restricted.dispose();
+  await assert.rejects(mountFormulaEditor(host.doc.body, {features: {equationNumbering: 'false'}}), /boolean/);
   formula.latex('x^2');
   assert.equal(formula.content(), 'x^2');
   assert.deepEqual(await print.document('snapshot', {widthPt: 120}), ['snapshot', 120]);

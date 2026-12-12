@@ -121,6 +121,65 @@ async function checkFontCycle(page) {
   assert.equal(fonts,12);
 }
 
+async function checkFormulaWorkspace(page) {
+  await page.setViewportSize({width:1120,height:690});
+  const panel = page.locator('#mathPanel');
+  const preview = page.locator('#preview');
+  const inspector = page.locator('#formulaInspector');
+  await page.evaluate(async () => {
+    window.vulgarEditor.latex('x', {display:true});
+    await window.vulgarEditor.settle();
+  });
+  assert.equal(await inspector.isVisible(),false,'The inspector should start collapsed.');
+  const canvas = await preview.boundingBox(), board = await panel.boundingBox();
+  assert.ok(canvas && board && board.x >= canvas.x + canvas.width - 1,'Expected the input board beside the canvas.');
+  await panel.locator('#formulaLayout').selectOption('inline');
+  await panel.locator('#showLatex').click();
+  await page.locator('#latexPane').waitFor({state:'visible'});
+  assert.equal(await page.locator('#latexSource').innerText(),'x');
+  await page.locator('#closeInspector').click();
+  await page.locator('#showSyntaxTree').click();
+  await page.locator('#syntaxTreePane').waitFor({state:'visible'});
+  await page.locator('#closeInspector').click();
+  await panel.locator('#importLatex').click();
+  await page.locator('#latexImportDialog').waitFor({state:'visible'});
+  await page.keyboard.press('Escape');
+  await page.locator('#latexImportDialog').waitFor({state:'hidden'});
+  await page.locator('#toggleMathPanel').click();
+  await panel.waitFor({state:'hidden'});
+  await page.locator('#toggleMathPanel').click();
+  await panel.waitFor({state:'visible'});
+
+  await page.setViewportSize({width:390,height:700});
+  const compact = await preview.boundingBox(), lower = await panel.boundingBox();
+  const formula = await page.locator('#formula').boundingBox();
+  assert.ok(compact && lower && formula && lower.y >= compact.y + compact.height - 1 &&
+    lower.y < 700 && formula.y >= compact.y && formula.y + formula.height <= compact.y + compact.height + 1 &&
+    formula.x >= 0 && formula.x + formula.width <= 391,'Expected the formula above the input board on a phone.');
+  await page.locator('#formula').click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText('+2');
+  const {source,display} = await page.evaluate(() => {
+    const editor = window.vulgarEditor;
+    editor.load(editor.save());
+    return editor.content();
+  });
+  assert.equal(source,'x+2');
+  assert.equal(display,false);
+
+  // Oversized inline math scrolls on the sheet, with the final glyph still reachable.
+  const fits = await page.evaluate(async () => {
+    const editor = window.vulgarEditor;
+    editor.latex(Array(32).fill('a+b').join('+'), {display:false});
+    await editor.settle();
+    const flow = document.querySelector('#textFlow'), preview = document.querySelector('#preview');
+    flow.scrollLeft = flow.scrollWidth;
+    return flow.scrollLeft > 0 && preview.scrollWidth === preview.clientWidth &&
+      flow.querySelector('mjx-math').getBoundingClientRect().right <= flow.getBoundingClientRect().right + 1;
+  });
+  assert.ok(fits,'The end of a long inline formula should remain visible on the sheet.');
+}
+
 async function checkSingle(page) {
   const result = await page.evaluate(async () => {
     const sdk = await import('/client/index.js');
@@ -167,6 +226,41 @@ async function checkSingle(page) {
   assert.deepEqual(result.printed,[true,true,true]);
   assert.equal(new Set(result.widths).size,3);
   assert.equal(result.widths[0],result.widths[3]);
+}
+
+async function checkRestrictedTags(page) {
+  const results = await page.evaluate(async () => {
+    const sdk = await import('/client/index.js');
+    const options = {baseUrl:'/assets/', features:{equationNumbering:false}};
+    const print = await sdk.createPrintRenderer(options), svg = await sdk.createSvgRenderer(options);
+    const body = 'x+\\text{(1)}';
+    const sources = [body, body+'\\tag{TAG}', body+'\\tag*{TAG}', '\\def\\mytag#1{\\tag{#1}}'+body+'\\mytag{TAG}'];
+    const result = [];
+    try {
+      for (const latex of sources) {
+        const html = await print.formula({latex, display:true}, {widthPt:300}, {equationNumberOffset:41});
+        const doc = new DOMParser().parseFromString(html,'text/html');
+        const vector = await svg.formula({latex, display:true, fontSizePt:18});
+        const image = new DOMParser().parseFromString(vector.svg,'image/svg+xml');
+        result.push({
+          text:doc.querySelector('mjx-mtext')?.textContent,
+          firstNumber:doc.querySelector('[data-print-first-number]')?.dataset.printFirstNumber,
+          printTags:doc.querySelectorAll('mjx-mlabeledtr, mjx-labels mjx-c').length,
+          svgTags:image.querySelectorAll('[data-mml-node="mlabeledtr"]').length,
+          viewBox:image.documentElement.getAttribute('viewBox'),
+          paths:Array.from(image.querySelectorAll('path'), path => path.getAttribute('d')),
+        });
+      }
+      return result;
+    } finally { print.dispose(); svg.dispose(); }
+  });
+  const [plain, ...tagged] = results;
+  assert.equal(plain.text, '(1)');
+  assert.equal(plain.firstNumber, '0');
+  assert.equal(plain.printTags, 0);
+  assert.equal(plain.svgTags, 0);
+  assert.ok(plain.viewBox && plain.paths.length);
+  for (const rendered of tagged) assert.deepEqual(rendered, plain);
 }
 
 async function main() {
@@ -218,10 +312,12 @@ async function main() {
           await window.vulgarEditor.settle();
         });
         assert.equal(await page.locator('#preview .math-code,#preview mjx-merror').count(),0);
+        await checkFormulaWorkspace(page);
       }
     }
     await page.goto(origin+'/host');
     await checkSingle(page);
+    await checkRestrictedTags(page);
     assert.deepEqual(errors,[]);
     console.log('Passed lazy previews, monospace source, chemistry, CJK, all 12 math fonts, saved formulas, print and SVG.');
   } finally {

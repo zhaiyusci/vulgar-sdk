@@ -1,4 +1,5 @@
 export interface JSONContent { type?:string; text?:string; attrs?:Record<string,any>; marks?:{type:string;attrs?:Record<string,any>}[]; content?:JSONContent[] }
+import {equationNumberingEnabled} from './host-features';
 import {EditorModel} from './editor-model';
 import {referenceTex,validReferenceKey,type ReferenceNode} from './references';
 import {validCitationKey} from './bibtex';
@@ -12,7 +13,7 @@ export function mathSource(snapshot:string):string {
 export function mathMarkdown(node:JSONContent):string {
   const latex=mathSource(node.attrs!.snapshot);
   if(node.type==='inlineMath')return '$'+latex+'$';
-  return node.attrs!.numbered===false?'$$\n'+latex+'\n$$':'\\begin{equation}\n'+latex+'\n\\end{equation}';
+  return !equationNumberingEnabled||node.attrs!.numbered===false?'$$\n'+latex+'\n$$':'\\begin{equation}\n'+latex+'\n\\end{equation}';
 }
 
 /** One-way migration of the previous prototype's saved semantic tree. */
@@ -78,14 +79,16 @@ export function documentLatex(node:JSONContent,formatMath:(source:string)=>strin
     return body+(entries.length?'\n\\begin{thebibliography}{'+String(entries.length)+'}\n'+bibliography+'\n\\end{thebibliography}\n':'');
   }
   if(isMath(node.type)){
-    const source=normalizeEquationTrailingRowSeparator(formatMath(node.attrs!.snapshot?mathSource(node.attrs!.snapshot):node.attrs!.texExpression||'')),env=node.attrs!.numbered===false?'equation*':'equation';
+    const source=normalizeEquationTrailingRowSeparator(formatMath(node.attrs!.snapshot?mathSource(node.attrs!.snapshot):node.attrs!.texExpression||''));
+    const numbered=equationNumberingEnabled&&node.attrs!.numbered!==false;
+    const env=numbered?'equation':'equation*';
     const standalone=standaloneMathEnvironmentBounds(source);
     if(standalone){
-      const label=standalone.numbered!==false?labelTex:'';
+      const label=equationNumberingEnabled&&standalone.numbered!==false?labelTex:'';
       const insertion=equationLabelInsertionOffset(source)??standalone.bodyEnd;
       return '\n'+source.slice(0,insertion)+label+source.slice(insertion)+'\n';
     }
-    return node.type==='displayMath'?`\n\\begin{${env}}\n${node.attrs!.numbered!==false?labelTex:''}${source}\n\\end{${env}}\n`:'\\('+source+'\\)';
+    return node.type==='displayMath'?`\n\\begin{${env}}\n${numbered?labelTex:''}${source}\n\\end{${env}}\n`:'\\('+source+'\\)';
   }
   if(node.type==='text')return (node.marks||[]).reduce((text,mark)=>{
     const command:Record<string,string>={bold:'textbf',italic:'emph',underline:'underline',code:'texttt',subscript:'textsubscript',superscript:'textsuperscript'};

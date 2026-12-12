@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <link rel="icon" href="data:,">
-  <title>Vulgar SDK · 内容块编辑器</title>
+  <title>Vulgar SDK · 编辑器示例</title>
   <style>
     *{box-sizing:border-box}
     body{margin:0;height:100dvh;display:flex;flex-direction:column;background:#e9edf2;color:#1f3043;font:14px/1.5 system-ui,"Microsoft YaHei",sans-serif}
@@ -17,25 +17,32 @@
     header{padding:12px 18px;background:white;flex-wrap:wrap;gap:12px;border-bottom:1px solid #d6dee6}
     .brand{margin-right:12px;white-space:nowrap}
     .brand strong{font-size:18px;letter-spacing:-.4px}
-    .brand span{color:#677889;font-size:13px;font-weight:500;margin-left:2px}
+    .modes{display:inline-flex;margin:0;gap:0}
+    .modes button{border-radius:0;border-color:#c4d3d0}
+    .modes button:first-child{border-radius:6px 0 0 6px}
+    .modes button:last-child{border-radius:0 6px 6px 0;margin-left:-1px}
+    .modes button[aria-pressed=true]{background:#e4f1ed;color:#125c4e;border-color:#6b998e;font-weight:600;z-index:1}
     .actions{margin-left:auto;flex-wrap:wrap}
     #save{background:#17695a;color:white;border-color:#17695a}
     #save:hover{background:#105447}
-    #editor{flex:1;min-height:0;min-width:0}
-    #editor{background:white}
+    #editor,#formulaEditor{flex:1;min-height:0;min-width:0;background:white}
     footer{min-height:36px;padding:7px 18px;border-top:1px solid #d3dce4;color:#596c7c;background:#f9fbfd;font-size:12px;flex-wrap:wrap}
     #status{color:#1c675a;font-weight:600;margin-right:8px}
     #status[data-error]{color:#a83227}
     footer a{margin-left:auto;text-decoration:none;color:#285e89}
     [hidden]{display:none!important}
-    @media(max-width:920px){header{gap:8px;padding:8px 12px}.brand span{display:none}.actions{margin-left:0}button,select{padding-inline:8px;font-size:13px}footer{padding-inline:12px}#hint{display:none}}
+    @media(max-width:920px){header{gap:8px;padding:8px 12px}.actions{margin-left:0}button,select{padding-inline:8px;font-size:13px}footer{padding-inline:12px}#hint{display:none}}
   </style>
 </head>
 <body>
   <header>
     <div class="brand">
       <svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#17695a"/><path d="M5 16h5l4 9L21 8h6" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="23" cy="18" r="2" fill="#a7ded0"/></svg>
-      <strong>Vulgar SDK</strong><span>内容块示例</span>
+      <strong>Vulgar SDK</strong>
+    </div>
+    <div class="modes" role="group" aria-label="编辑器模式">
+      <button type="button" id="blockMode" aria-pressed="true">内容块</button>
+      <button type="button" id="formulaMode" aria-pressed="false">单公式</button>
     </div>
     <select id="sample" aria-label="示例内容">
       <option value="physics">简谐运动</option>
@@ -48,17 +55,18 @@
       <button id="html">导出 HTML</button><button id="svg" hidden>导出 SVG</button><button id="scene">导出矢量数据</button>
     </div>
   </header>
-  <main id="editor"></main>
+  <main id="editor" aria-label="内容块"></main>
+  <main id="formulaEditor" aria-label="单公式" hidden></main>
   <footer>
     <span id="status" role="status">正在加载编辑器…</span>
     <span id="hint">点击公式即可编辑，左右拖动右侧边缘调整宽度，高度自动适应内容。按 Ctrl 并滚动鼠标可缩放视图。</span>
     <a href="/document.html" id="long">长文档示例 ↗</a>
   </footer>
   <script type="module">
-    import {mountBlockEditor,createBlockRenderer} from '/client/index.js';
+    import {mountBlockEditor,mountFormulaEditor,createBlockRenderer} from '/client/index.js';
     const get=id=>document.getElementById(id);
     const status=get('status');
-    const options={baseUrl:'/assets/',locale:'zh-CN'};
+    const options={baseUrl:'/assets/',locale:'zh-CN',features:window.vulgarDemoFeatures};
     const text=(text,marks={})=>({text,...marks});
     const inline=texExpression=>({type:'inline_equation',texExpression,children:[text('')]});
     const display=texExpression=>({type:'equation',texExpression,numbered:true,children:[text('')]});
@@ -82,7 +90,14 @@
         display('\\ln 2=\\sum_{n=1}^{\\infty}\\frac{1}{n\\,2^n}'))},
       blank:{...common,document:doc(p(text('')))}
     };
-    let editor,renderer,selected='physics',busy=false;
+    const sessions={block:null,formula:null};
+    const files={
+      block:{name:'content.vblock',extension:'.vblock',description:'Vulgar 内容块',accept:'.json,.vulgar,.vblock'},
+      formula:{name:'formula.vulgar-math',extension:'.vulgar-math',description:'Vulgar 公式',accept:'.vulgar-math,.json'},
+    };
+    let mode='block',renderer,selected='physics',busy=false;
+    let lastStyle,installedFonts;
+    const blockHint=get('hint').textContent;
     function message(value,error=false){status.textContent=value;status.toggleAttribute('data-error',error)}
     function download(name,value,type){
       const url=URL.createObjectURL(new Blob([value],{type}));
@@ -123,81 +138,143 @@
     }
     if(native){
       native.addEventListener('message',({data})=>{
-        if(data.type==='fonts'){editor?.setFontCatalog(data.fonts);return}
+        if(data.type==='fonts'){
+          installedFonts=data.fonts;
+          sessions.block?.setFontCatalog(installedFonts);
+          return;
+        }
         if(!activeWrite||data.type!=='written'||data.id!==activeWrite.id)return;
         const request=activeWrite;activeWrite=null;
         if(data.error)request.reject(Error(data.error));else request.resolve(data.ok);
       });
     }
     async function saveFile(){
+      const editor=sessions[mode],file=files[mode];
       const json=editor.save();
       if(native){
-        if(!await writeNative('vblock',json)){message('已取消保存');return false}
+        if(!await writeNative(file.extension.slice(1),json)){message('已取消保存');return false}
       }else if(window.showSaveFilePicker){
         try{
-          const handle=await window.showSaveFilePicker({suggestedName:'content.vblock',
-            types:[{description:'Vulgar 内容块',accept:{'application/json':['.vblock']}}]});
+          const handle=await window.showSaveFilePicker({suggestedName:file.name,
+            types:[{description:file.description,accept:{'application/json':[file.extension]}}]});
           const stream=await handle.createWritable();
           try{await stream.write(json);await stream.close()}
           catch(error){await stream.abort().catch(()=>{});throw error}
         }catch(error){if(error.name==='AbortError'){message('已取消保存');return false}throw error}
       }else{
-        download('content.vblock',json,'application/json');
+        download(file.name,json,'application/json');
         message('已请求下载，浏览器无法确认文件是否已保存。');
         return false;
       }
       editor.markSaved(json);
-      message(editor.isDirty()?'文件已保存，仍有后续修改':'已保存内容块');
+      message(editor.isDirty()?'文件已保存，仍有后续修改':(mode==='block'?'已保存内容块':'已保存公式'));
       return !editor.isDirty();
     }
-    const replaceOK=()=>!editor.isDirty()||confirm('当前内容尚未保存，确定替换吗？');
+    const dirty=()=>Object.values(sessions).some(editor=>editor?.isDirty());
+    const replaceOK=()=>!sessions[mode].isDirty()||confirm('当前内容尚未保存，确定替换吗？');
     let leaving=false;
     if(!native)addEventListener('beforeunload',event=>{
-      if(!leaving&&editor?.isDirty()){event.preventDefault();event.returnValue=true}
+      if(!leaving&&dirty()){event.preventDefault();event.returnValue=true}
     });
     async function load(source){
+      const editor=sessions[mode];
       if(typeof source==='string')editor.load(source);else editor.loadBlock(source);
       await editor.settle();
+      if(mode==='block')lastStyle=editor.getStyle();
       message('编辑就绪');
     }
+    function showMode(next){
+      const block=next==='block';
+      mode=next;
+      get('editor').hidden=!block;
+      get('formulaEditor').hidden=block;
+      get('blockMode').setAttribute('aria-pressed',String(block));
+      get('formulaMode').setAttribute('aria-pressed',String(!block));
+      for(const id of ['sample','html','scene'])get(id).hidden=!block;
+      get('svg').hidden=!block||!native;
+      get('save').textContent=block?'保存内容块':'保存公式';
+      get('file').accept=files[next].accept;
+      get('hint').textContent=block?blockHint:'使用数学输入板编辑公式，或导入 LaTeX。';
+    }
+    async function activate(next){
+      const previous=mode;
+      showMode(next);
+      let created;
+      try{
+        if(!sessions[next]){
+          if(next==='block'){
+            created=await mountBlockEditor(get('editor'),options);
+            created.loadBlock(samples.physics);
+            lastStyle=created.getStyle();
+            created.onStyleChange(style=>{
+              if(['fontSize','bodyFont','mathFont'].some(key=>style[key]!==lastStyle[key]))remember(style);
+              lastStyle=style;
+            });
+            if(installedFonts)created.setFontCatalog(installedFonts);
+          }else{
+            created=await mountFormulaEditor(get('formulaEditor'),options);
+            created.latex('E=mc^2',{display:false});
+          }
+          await created.settle();
+          sessions[next]=created;
+        }
+        if(next==='formula')sessions.formula.focus();
+        message('编辑就绪');
+      }catch(error){
+        created?.dispose();
+        if(sessions[previous])showMode(previous);
+        throw error;
+      }
+    }
     await action(async()=>{
-      editor=await mountBlockEditor(get('editor'),options);
-      await load(samples.physics);
-      let last=editor.getStyle();
-      editor.onStyleChange(style=>{
-        if(['fontSize','bodyFont','mathFont'].some(k=>style[k]!==last[k]))remember(style);
-        last=style;
-      });
-      if(native){get('svg').hidden=false;native.postMessage({type:'ready'})}
+      get('blockMode').onclick=action(()=>activate('block'));
+      get('formulaMode').onclick=action(()=>activate('formula'));
+      await activate(window.vulgarDemoInitialMode==='formula'?'formula':'block');
+      if(native)native.postMessage({type:'ready'});
       get('sample').onchange=action(async()=>{
         if(get('sample').value==='file'||!replaceOK()){get('sample').value=selected;return}
-        selected=get('sample').value;get('sample').querySelector('[value="file"]')?.remove();await load(selected==='blank'?{...samples.blank,...readDefaults()}:samples[selected]);last=editor.getStyle();
+        selected=get('sample').value;get('sample').querySelector('[value="file"]')?.remove();await load(selected==='blank'?{...samples.blank,...readDefaults()}:samples[selected]);
       });
       get('open').onclick=()=>get('file').click();
       get('file').onchange=action(async()=>{
         const file=get('file').files[0];get('file').value='';
         if(!file||!replaceOK())return;
-        await load(await file.text());last=editor.getStyle();if(!get('sample').querySelector('[value="file"]'))get('sample').add(new Option('从文件打开','file'));selected='file';get('sample').value='file';
+        await load(await file.text());
+        if(mode==='block'){
+          if(!get('sample').querySelector('[value="file"]'))get('sample').add(new Option('从文件打开','file'));
+          selected='file';get('sample').value='file';
+        }
         message('已打开 '+file.name);
       });
       get('save').onclick=action(saveFile);
       window.vulgarDemo={
-        state:()=>busy?'busy':editor.isDirty()?'dirty':'clean',
-        saveOnClose:action(async()=>{if(await saveFile()&&native)setTimeout(()=>native.postMessage({type:'closeReady'}),0)}),
+        state:()=>busy?'busy':dirty()?'dirty':'clean',
+        saveOnClose:action(async()=>{
+          const order=mode==='block'?['block','formula']:['formula','block'];
+          for(const target of order){
+            if(!sessions[target]?.isDirty())continue;
+            showMode(target);
+            if(!await saveFile())return;
+          }
+          if(!dirty()&&native)setTimeout(()=>native.postMessage({type:'closeReady'}),0);
+        }),
       };
       get('svg').onclick=action(async()=>{
-        const data=await editor.exportVectorBlock();
+        const data=await sessions.block.exportVectorBlock();
         const ok=await writeNative('svg',JSON.stringify(data));
         message(ok?'已导出 SVG':'已取消导出');
       });
       for(const id of ['html','scene'])get(id).onclick=action(async()=>{
         renderer??=await createBlockRenderer(options);
-        const data=editor.saveBlock();
+        const data=sessions.block.saveBlock();
         if(id==='html')download('content.html',(await renderer.render(data)).html,'text/html');
         else download('vector-scene.json',JSON.stringify(await renderer.renderVector(data),null,2),'application/json');
         message(id==='html'?'已生成 HTML':'已生成矢量场景');
       });
-      get('long').onclick=event=>{if(!replaceOK())event.preventDefault();else leaving=true};
+      get('long').onclick=event=>{
+        if(busy||(dirty()&&!confirm('编辑器有未保存的修改，确定离开吗？')))event.preventDefault();
+        else leaving=true;
+      };
       status.dataset.ready='true';
     })();
   </script>

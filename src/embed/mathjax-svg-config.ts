@@ -1,5 +1,7 @@
 import {installUnicodeFonts} from '../mathjax-unicode-fonts';
 import {installMathDelimiters} from '../install-math-delimiters';
+import {installUnnumberedTags,mathJaxTags} from '../mathjax-unnumbered-tags';
+import {equationNumberingEnabled} from '../host-features';
 import {mathJaxExtensionLoads,mathJaxTexPackages,mathJaxDisabledTexPackages,mathJaxRequireOptions} from '../mathjax-extension-policy';
 
 const local=(name:string)=>new URL('vendor/'+name,document.baseURI).href;
@@ -15,10 +17,15 @@ const configuration={
   },load:mathJaxExtensionLoads},
   options:{enableMenu:false,enableSpeech:false,enableBraille:false,enableExplorer:false,enableExplorerHelp:false,renderActions:{explorable:[],attachSpeech:[]}},
   tex:{packages:{'[+]':mathJaxTexPackages,'[-]':mathJaxDisabledTexPackages},require:mathJaxRequireOptions,
-    textmacros:{packages:{'[+]':['textcomp']}},tags:block?'cases' as const:'none' as const,...(block?{formatError:(_jax:unknown,error:Error)=>{throw Error(error.message);}}:{}),mathStyle:'TeX',mathStyleGreekLC:true,mathStyleMathAlphabets:true},
+    textmacros:{packages:{'[+]':['textcomp']}},tags:mathJaxTags(block?'cases':'none',equationNumberingEnabled),...(block?{formatError:(_jax:unknown,error:Error)=>{throw Error(error.message);}}:{}),mathStyle:'TeX',mathStyleGreekLC:true,mathStyleMathAlphabets:true},
   startup:{
     typeset:false,
-    ready(){installUnicodeFonts(MathJax._,'svg_ts');installMathDelimiters(MathJax._);MathJax.startup.defaultReady();},
+    ready(){
+      installUnicodeFonts(MathJax._,'svg_ts');
+      installMathDelimiters(MathJax._);
+      if(!equationNumberingEnabled)installUnnumberedTags(MathJax._);
+      MathJax.startup.defaultReady();
+    },
     pageReady:()=>MathJax.startup.defaultPageReady(),
   },
 };

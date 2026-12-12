@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {equationNumberingEnabled} from '../host-features';
 import type {BlockSource} from './style';
 
 interface Surface {
@@ -49,7 +50,7 @@ export function installOfficeBridge(surface:Surface){
   }
   async function load(input:BlockSource&Record<string,unknown>){
     const current=++generation;
-    loading=true;pending=!!input.equationNumberPending;lock(false);
+    loading=true;pending=equationNumberingEnabled&&!!input.equationNumberPending;lock(false);
     const {html,svg,vectorScene,equationNumberPending,renderOnly,formula,...rest}=input;
     envelope=rest;
     surface.loadBlock(input);
@@ -95,6 +96,10 @@ export function installOfficeBridge(surface:Surface){
     if(!session||session!==msg.session||loading)return;
     if(msg.type==='equationNumberOffset'||msg.type==='equationNumberOffsetFailed'){
       const offset=msg.data?.equationNumberOffset;
+      if(!equationNumberingEnabled){
+        if(msg.type==='equationNumberOffset')post({type:'equationNumberOffsetApplied',data:{equationNumberOffset:offset}});
+        return;
+      }
       try{
         if(msg.type==='equationNumberOffsetFailed')throw Error(msg.message||'无法计算全篇公式编号。');
         if(offset==null)throw Error('公式编号偏移无效。');

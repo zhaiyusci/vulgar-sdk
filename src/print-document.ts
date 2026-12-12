@@ -6,6 +6,8 @@ import {mathFontBase,mathFontOrDefault} from './document-typography';
 import documentPrintCss from './document-print.css' with {type:'text'};
 import {installUnicodeFonts} from './mathjax-unicode-fonts';
 import {installMathDelimiters} from './install-math-delimiters';
+import {installUnnumberedTags,mathJaxTags} from './mathjax-unnumbered-tags';
+import {equationNumberingEnabled} from './host-features';
 import {mathJaxExtensionLoads,mathJaxTexPackages,mathJaxDisabledTexPackages,mathJaxRequireOptions} from './mathjax-extension-policy';
 
 export interface PrintOptions {paper:'a4'|'letter';landscape:boolean;marginMm:number;pageNumbers:boolean}
@@ -131,8 +133,16 @@ async function typesetPrintMath(frame:HTMLIFrameElement,owner:Document,signal:Ab
       loader:{paths:{[font]:fontBase,'mathjax-bboldx-extension':assets.bboldx,'mathjax-mhchem-extension':assets.mhchem},load:mathJaxExtensionLoads,failed:()=>reject(Error('MathJax could not be loaded for PDF export.'))},
       chtml:{font:'['+font+']',fontURL:fontBase+'/chtml/woff2',dynamicPrefix:'['+font+']/chtml/dynamic'},
       options:{enableMenu:false,enableSpeech:false,enableBraille:false,enableExplorer:false,enableExplorerHelp:false,renderActions:{explorable:[],attachSpeech:[]}},
-      tex:{packages:{'[+]':mathJaxTexPackages,'[-]':mathJaxDisabledTexPackages},require:mathJaxRequireOptions,textmacros:{packages:{'[+]':['textcomp']}},tags:'cases' as const,mathStyle:'TeX',mathStyleGreekLC:true,mathStyleMathAlphabets:true},
-      startup:{typeset:false,ready:()=>{try{installUnicodeFonts(runtime()._);installMathDelimiters(runtime()._);runtime().startup.defaultReady();}catch(error){reject(error);}},
+      tex:{packages:{'[+]':mathJaxTexPackages,'[-]':mathJaxDisabledTexPackages},require:mathJaxRequireOptions,textmacros:{packages:{'[+]':['textcomp']}},tags:mathJaxTags('cases',equationNumberingEnabled),mathStyle:'TeX',mathStyleGreekLC:true,mathStyleMathAlphabets:true},
+      startup:{typeset:false,ready:()=>{
+        try{
+          const math=runtime();
+          installUnicodeFonts(math._);
+          installMathDelimiters(math._);
+          if(!equationNumberingEnabled)installUnnumberedTags(math._);
+          math.startup.defaultReady();
+        }catch(error){reject(error);}
+      },
         pageReady:async()=>{await runtime().startup.defaultPageReady();resolve();}},
     };
     // MathJax tests Object constructors while merging configuration. Objects
@@ -146,11 +156,12 @@ async function typesetPrintMath(frame:HTMLIFrameElement,owner:Document,signal:Ab
     script.addEventListener('error',()=>reject(Error('MathJax could not be loaded for PDF export.')),{once:true});
     signal.addEventListener('abort',()=>reject(signal.reason),{once:true});doc.head.append(script);
   });
-  let nextNumber=options.equationNumberOffset;
+  let nextNumber=equationNumberingEnabled?options.equationNumberOffset:undefined;
   for(const formula of formulas){
     signal.throwIfAborted();
     formula.textContent=formula.dataset.exportMathSource??'';
-    const seed=nextNumber??Number(formula.dataset.printFirstNumber??0);
+    const seed=equationNumberingEnabled?(nextNumber??Number(formula.dataset.printFirstNumber??0)):0;
+    if(!equationNumberingEnabled)formula.dataset.printFirstNumber='0';
     runtime().texReset(Number.isSafeInteger(seed)&&seed>=0?seed:0);
     await runtime().typesetPromise([formula]);
     if(formula.querySelector('mjx-merror')||!formula.querySelector('mjx-container')){

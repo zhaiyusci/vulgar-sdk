@@ -4,11 +4,11 @@ Embed a rich document editor or a single-formula editor in a web app. Reflow sav
 
 [中文快速开始](README.zh-CN.md) · [Runnable example](examples/index.html) · [TypeScript API](client/index.d.ts) · [Releases](https://github.com/zhaiyusci/vulgar-sdk/releases)
 
-## Vulgar SDK v0.2.1
+## Vulgar SDK v0.3.0
 
-[Download the Windows x64 example](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.2.1/VulgarDemo-0.2.1-win-x64.zip) · [Download the browser SDK](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.2.1/vulgar-sdk-0.2.1.tgz)
+[Download the Windows x64 example](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.3.0/VulgarDemo-0.3.0-win-x64.zip) · [Download the browser SDK](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.3.0/vulgar-sdk-0.3.0.tgz)
 
-Extract the entire Windows ZIP and run `VulgarDemo.exe`. The demo uses WebView2 and works offline. It includes an auto-height editor for mixed text and equations, editable `.vblock` files, HTML export, outlined SVG and vector scene export. See the [Windows example](examples/windows/README.md) for requirements.
+Extract the entire Windows ZIP and run `VulgarDemo.exe`. Switch between the mixed-content and single-formula editors in the same window. Run `VulgarDemo.exe --no-equation-numbers` to try a host with numbering disabled. The demo uses WebView2 and works offline. It includes an auto-height editor for mixed text and equations, editable `.vblock` files, HTML export, outlined SVG and vector scene export. See the [Windows example](examples/windows/README.md) for requirements.
 
 ## Try the example
 
@@ -27,7 +27,7 @@ Open <http://127.0.0.1:4173/>. Set `PORT` to choose another port. The example se
 Install the versioned tarball from GitHub Releases. It includes the ESM client, TypeScript declarations and compiled browser assets. React, Plate and MathJax run inside the SDK frames. Your app does not need to install them separately.
 
 ```sh
-npm install https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.2.1/vulgar-sdk-0.2.1.tgz
+npm install https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.3.0/vulgar-sdk-0.3.0.tgz
 npx vulgar-sdk-assets public/vulgar
 ```
 
@@ -66,6 +66,8 @@ try {
 Persist the string returned by `save()` as a native `.vulgar` document or a `.vulgar-math` formula. After the write succeeds, call `editor.markSaved(snapshot)` with that exact string. Later edits remain dirty. Restore the string with `editor.load(snapshot)`. The host controls file access and unsaved-change prompts.
 
 ## Edit and render a content block
+
+To disable equation numbering for a host, pass `features: { equationNumbering: false }` in the options for each editor and renderer. The setting applies to that instance, including imported formulas and typeset output. Editable snapshots can retain their original numbering settings. Numbering is enabled by default.
 
 Use the same editor and preview elements as above, with a separate editor mount.
 

@@ -1,3 +1,4 @@
+import {equationNumberingEnabled} from '@/host-features';
 import {
   BaseFootnoteDefinitionPlugin,
   BaseFootnoteReferencePlugin,
@@ -22,8 +23,11 @@ export const MarkdownKit = [
         tex_reference:{serialize:node=>({type:'text',value:referenceTex(node as ReferenceNode)})},
         bibliography_entry:{serialize:node=>({type:'paragraph',children:[{type:'text',value:'\\bibitem{'+node.citeKey+'} '+NodeApi.string(node)}]})},
         equation: {
-          deserialize: (node) => ({type:'equation',texExpression:node.value,numbered:node.meta==='numbered',children:[{text:''}]}),
-          serialize: (node) => ({type:'math',value:node.texExpression+(node.texLabel&&node.numbered!==false?'\\label{'+node.texLabel+'}':''),meta:node.numbered!==false?'numbered':undefined}),
+          deserialize: (node) => ({type:'equation',texExpression:node.value,numbered:equationNumberingEnabled&&node.meta==='numbered',children:[{text:''}]}),
+          serialize: (node) => {
+            const numbered=equationNumberingEnabled&&node.numbered!==false;
+            return {type:'math',value:node.texExpression+(numbered&&node.texLabel?'\\label{'+node.texLabel+'}':''),meta:numbered?'numbered':undefined};
+          },
         },
       },
       plainMarks: [KEYS.suggestion, KEYS.comment],

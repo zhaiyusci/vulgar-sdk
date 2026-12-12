@@ -1,4 +1,5 @@
 import {EditorModel} from './editor-model';
+import {equationNumberingEnabled} from './host-features';
 import {formulaContent,formulaFromLatex,type FormulaContent} from './formula-editor-content';
 import {createMathEditor,type MathDocumentAdapter,type MathEditorOptions} from './math-editor';
 import {decodeFormulaFile,encodeFormulaFile,type DecodedFormulaFile,type FormulaFileOptions} from './math-editor-file';
@@ -68,9 +69,13 @@ export function createFormulaEditorSession({elements,clipboard,sourceEditor,init
       math.hooks.change();
     },
     isDisplay:()=>state.display,
-    isNumbered:()=>state.numbered,
+    isNumbered:()=>equationNumberingEnabled&&state.numbered,
     setDisplay(_element,value){state.display=value;math.hooks.change();},
-    setNumbered(_element,value){state.numbered=value;math.hooks.change();},
+    setNumbered(_element,value){
+      if(!equationNumberingEnabled)return;
+      state.numbered=value;
+      math.hooks.change();
+    },
     insertFormula(){activate('end');return {element:formula,model:state.model};},
     enter(_element,edge){activate(edge);},
     exit(_element,direction){activate(direction<0?'start':'end');},
