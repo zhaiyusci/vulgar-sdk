@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {equationNumberingEnabled} from '../../host-features';
+import {equationNumberingEnabled,hostFeatures} from '../../host-features';
 import type {LiveDocumentLayout} from '../../document-editor-session';
 import type {RenderedFormula} from '../../math-editor';
 import type {BlockVectorBox,BlockVectorSvg} from './index';
@@ -22,6 +22,7 @@ function renderer(doc:Document):Promise<RenderBlockFormulas>{
   const frame=doc.createElement('iframe');
   const url=new URL('block-svg.html',doc.baseURI);
   if(!equationNumberingEnabled)url.searchParams.set('equationNumbering','0');
+  if(hostFeatures.mathFonts==='default')url.searchParams.set('mathFonts','default');
   frame.src=url.href;
   frame.setAttribute('aria-hidden','true');
   frame.tabIndex=-1;

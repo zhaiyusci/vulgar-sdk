@@ -73,6 +73,14 @@ test('formula, print and SVG APIs use separate frames and resolve relative asset
   });
   assert.equal(new URL(restricted.frame.src).searchParams.get('equationNumbering'), '0');
   restricted.dispose();
+  const configured = await createPrintRenderer({features: {citations: true, mermaid: false, excalidraw: true, mathFonts: 'default'}});
+  const flags = new URL(configured.frame.src).searchParams;
+  assert.deepEqual(Object.fromEntries(flags), {excalidraw: '1', mermaid: '0', citations: '1', mathFonts: 'default'});
+  configured.dispose();
+  await assert.rejects(createPrintRenderer({features: {mathFonts: true}}), /mathFonts/);
+  for (const key of ['excalidraw', 'mermaid', 'citations']) {
+    await assert.rejects(mountFormulaEditor(host.doc.body, {features: {[key]: 1}}), /must be a boolean/);
+  }
   await assert.rejects(mountFormulaEditor(host.doc.body, {features: {equationNumbering: 'false'}}), /boolean/);
   formula.latex('x^2');
   assert.equal(formula.content(), 'x^2');

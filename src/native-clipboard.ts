@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import type {Value} from 'platejs';
+import type {Descendant,Value} from 'platejs';
+import {hostFeatures} from './host-features';
 import {EditorModel} from './editor-model';
 import {parseDocumentEnvelope} from './plate-document';
 import {citedBibLibraries,parseBibLibraries,validateBibLibraries,type BibLibrary} from './bibtex';
-import {citedReferenceKeys} from './references';
+import {citedReferenceKeys,referenceTex,type ReferenceNode} from './references';
 import {parseVerbatim,type VerbatimEntry} from '@retorquere/bibtex-parser';
 
 import {nativeClipboardMime,maxClipboardLength,safeClipboardJson as safeJson,readNativeClipboardPayload,nativeClipboardPayloadHtml,type ClipboardReader,type ClipboardWriter} from './clipboard-fragment-wire';
@@ -43,7 +44,7 @@ export function validateNativeFragment(value:unknown):NativeFragment|null {
     }
     if(value.kind!=='document'||!validateDocumentFragment(value.value))return null;
     if(value.sourceDocumentId!==undefined&&typeof value.sourceDocumentId!=='string')return null;
-    const libraries=validateBibLibraries(value.bibliographyLibraries);
+    const libraries=validateBibLibraries(value.bibliographyLibraries,hostFeatures.citations);
     if(value.endnoteDefinitions!==undefined&&(!Array.isArray(value.endnoteDefinitions)||value.endnoteDefinitions.length>0&&!validateDocumentFragment(value.endnoteDefinitions)||
       !(value.endnoteDefinitions as any[]).every(node=>node.type==='footnoteDefinition')))return null;
     // Return detached JSON data; no editor, DOM objects or caller-owned aliases.
@@ -91,9 +92,21 @@ export function captureDocumentFragment(value:Value,libraries:readonly BibLibrar
   };visit(value,include);
   const referenced=citedReferenceKeys([...value,...extras] as Value);
   const fragment=validateNativeFragment({version:1,kind:'document',value,
-    bibliographyLibraries:citedBibLibraries(libraries,referenced),
+    bibliographyLibraries:hostFeatures.citations?citedBibLibraries(libraries,referenced):[],
     ...(extras.length?{endnoteDefinitions:extras}:{}),...(sourceDocumentId?{sourceDocumentId}:{})});
   if(!fragment||fragment.kind!=='document')throw Error('Invalid native clipboard fragment.');return fragment;
+}
+
+// A paste is new content. Keep the readable text when the receiving host
+// has disabled citations, without introducing active reference nodes.
+export function plainCitationFragment(value:Value):Value {
+  const rewrite=(node:Descendant):Descendant=>{
+    if(node.type==='tex_reference'&&node.command==='cite')return {text:referenceTex(node as ReferenceNode)};
+    if(!Array.isArray(node.children))return node;
+    const children=(node.children as Descendant[]).map(rewrite);
+    return node.type==='bibliography_entry'?{type:'p',children}:{...node,children};
+  };
+  return value.map(rewrite) as Value;
 }
 
 export interface CloneDocumentFragmentOptions {sameDocument?:boolean;existingLibraries?:readonly BibLibrary[]}
@@ -132,7 +145,7 @@ export function cloneDocumentFragment(fragment:NativeDocumentFragment,existingVa
     for(const field of ['affiliationIds','noteIds','authorIds'])if(Array.isArray(node[field]))node[field]=node[field].map((id:string)=>metadata.get(id)??id);
     if(['footnoteDefinition','footnoteReference'].includes(node.type)&&notes.has(node.identifier))node.identifier=notes.get(node.identifier);
   });
-  checked.bibliographyLibraries=mergeClipboardLibraries(checked,existingValue,options.existingLibraries??[]);
+  checked.bibliographyLibraries=hostFeatures.citations?mergeClipboardLibraries(checked,existingValue,options.existingLibraries??[]):[];
   return checked;
 }
 

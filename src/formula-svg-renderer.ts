@@ -6,6 +6,7 @@ export interface FormulaSvgRequest {
   display?:boolean;
   color?:string;
   font?:string;
+  outlineOnly?:boolean;
 }
 
 export interface FormulaSvgResult {
@@ -31,6 +32,25 @@ export interface FormulaSvgRendererOptions {
 }
 
 const renderQueues=new WeakMap<FormulaSvgRuntime,Promise<void>>();
+const outlineElements=new Set([
+  'svg','g','path','defs','use','rect','line','polygon','polyline','circle','ellipse','title','desc','clipPath','symbol',
+]);
+
+function prepareOutlines(svg:SVGSVGElement,color:string){
+  for(const link of svg.querySelectorAll('a'))link.replaceWith(...link.childNodes);
+  for(const element of [svg,...svg.querySelectorAll('*')]){
+    if(element.namespaceURI!==svgNamespace||!outlineElements.has(element.localName))
+      throw Error('The formula contains content that cannot be exported as SVG outlines.');
+    for(const attribute of element.attributes){
+      const name=attribute.localName.toLowerCase(),value=attribute.value.trim();
+      if(name.startsWith('on')||name==='base'||(name==='href'&&!/^#[\w:.-]+$/.test(value))||
+        /url\(/i.test(value.replace(/url\(\s*(['"]?)#[\w:.-]+\1\s*\)/gi,'')))
+        throw Error('The formula SVG contains an external reference or active content.');
+    }
+  }
+  svg.setAttribute('fill',color);
+  for(const name of ['style','role','focusable'])svg.removeAttribute(name);
+}
 
 /**
  * Use an SVG runtime with inline breaking disabled and a standalone font cache
@@ -40,7 +60,7 @@ export function createFormulaSvgRenderer({
   runtime,selectFont,serializeSvg=svg=>new XMLSerializer().serializeToString(svg),
 }:FormulaSvgRendererOptions){
   return async function renderFormulaSvg({
-    latex,fontSizePt,display=false,color='black',font,
+    latex,fontSizePt,display=false,font,outlineOnly=false,color=outlineOnly?'#000000':'black',
   }:FormulaSvgRequest):Promise<FormulaSvgResult>{
     if(typeof latex!=='string'||!latex.trim())throw Error('Enter a LaTeX formula to render.');
     const em=fontSizePt*(96/72);
@@ -48,6 +68,7 @@ export function createFormulaSvgRenderer({
       throw Error('The formula font size must be a positive number of points.');
     }
     if(font!==undefined&&!selectFont)throw Error('This formula renderer cannot select a font.');
+    if(outlineOnly&&!/^#[0-9a-f]{6}$/i.test(color))throw Error('Outline SVG color must be a six-digit hex value.');
 
     // Selecting a font and resetting TeX alter the same runtime used in conversion.
     const job=(renderQueues.get(runtime)??Promise.resolve()).then(async()=>{
@@ -76,8 +97,11 @@ export function createFormulaSvgRenderer({
       svg.setAttribute('width',`${widthPt}pt`);
       svg.setAttribute('height',`${heightPt}pt`);
       svg.setAttribute('color',color);
-      svg.style.removeProperty('vertical-align');
-      if(!svg.style.length)svg.removeAttribute('style');
+      if(outlineOnly)prepareOutlines(svg,color);
+      else{
+        svg.style.removeProperty('vertical-align');
+        if(!svg.style.length)svg.removeAttribute('style');
+      }
       return {widthPt,heightPt,depthPt,svg:serializeSvg(svg)};
     });
     renderQueues.set(runtime,job.then(()=>{},()=>{}));

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {equationNumberingEnabled} from '../host-features';
+import {equationNumberingEnabled,hostFeatures} from '../host-features';
 import {initLocale,locale} from '../i18n';
 import {createDocumentEditor,type LiveDocumentLayout} from '../document-editor-session';
 import {blockDimensions} from '../block/block-geometry';
@@ -27,6 +27,8 @@ const controls=installControls();
 const latexImport=installLatexImport(application);
 const content=document.getElementById('plateMount')!;
 const sheet=document.getElementById('preview')!;
+const previewClip=document.createElement('div');
+previewClip.id='blockPreviewClip';content.before(previewClip);previewClip.append(content);
 const viewport=document.createElement('div');
 viewport.id='blockViewport';
 sheet.before(viewport);viewport.append(sheet);
@@ -39,15 +41,38 @@ const listeners=new Set<(style:BlockStyle)=>void>();
 const announce=()=>{for(const listener of listeners)listener({...style});};
 const pendingText=()=>locale==='zh-CN'?'正在计算全篇公式编号…':'Waiting for equation numbering…';
 let style=defaults,baseline='',revision=0,frameRequest=0,invalid:Error|undefined;
+type BlockPreviewFrame={heightPt:number;verticalAlign?:'top'|'middle'|'bottom'};
+let previewFrame:BlockPreviewFrame|null=null;
 const dimensions=()=>blockDimensions(content,style.layoutWidthPt,style.paddingPt);
 function refresh(){
   if(!content.querySelector('[data-slate-editor]'))return;
   layoutOfficeLists(content);
   const box=dimensions();
-  stage.style.setProperty('--office-paper-height',box.heightPt+'pt');
+  const previewHeight=previewFrame?.heightPt??box.heightPt;
+  sheet.toggleAttribute('data-fixed-preview-frame',previewFrame!==null);
+  if(previewFrame){
+    const free=previewHeight-box.heightPt;
+    const align=previewFrame.verticalAlign;
+    const offset=align==='bottom'?free:align==='middle'?free/2:0;
+    previewClip.style.setProperty('--block-preview-offset',offset+'pt');
+    previewClip.style.height=Math.max(0,previewHeight-2*style.paddingPt)+'pt';
+  }
+  stage.style.setProperty('--office-paper-height',previewHeight+'pt');
   sheet.dataset.contentHeightPt=String(box.contentHeightPt);
-  sheet.style.setProperty('--block-border-size',Math.min(style.borderWidthPt,box.widthPt,box.heightPt)+'pt');
-  controls.dimensions(style,box.heightPt);
+  sheet.style.setProperty('--block-border-size',Math.min(style.borderWidthPt,box.widthPt,previewHeight)+'pt');
+  controls.dimensions(style,previewHeight,previewFrame===null);
+}
+function setPreviewFrame(frame:BlockPreviewFrame|null){
+  if(frame===null)previewFrame=null;
+  else{
+    if(!frame||!Number.isFinite(frame.heightPt)||frame.heightPt<1||frame.heightPt>14400)
+      throw Error('Preview frame height must be between 1 and 14400 pt.');
+    const verticalAlign=frame.verticalAlign??'top';
+    if(verticalAlign!=='top'&&verticalAlign!=='middle'&&verticalAlign!=='bottom')
+      throw Error('Invalid preview frame vertical alignment.');
+    previewFrame={heightPt:frame.heightPt,verticalAlign};
+  }
+  refresh();
 }
 function schedule(){
   if(!frameRequest&&!signal.aborted)frameRequest=requestAnimationFrame(()=>{frameRequest=0;refresh();});
@@ -124,7 +149,9 @@ controls.get('followTextSize').addEventListener('click',()=>{
 },{signal});
 for(const id of ['blockInline','blockDisplay','blockMultiline']){
   const button=controls.get(id);
-  button.addEventListener('pointerdown',event=>event.preventDefault(),{signal});
+  // The inline and display buttons let native focus move before the click.
+  // Slate then synchronizes the latest prose selection, including Ctrl+Home.
+  if(id==='blockMultiline')button.addEventListener('pointerdown',event=>event.preventDefault(),{signal});
   button.addEventListener('click',()=>{
     host.prepareTextInsertion();
     if(id==='blockMultiline')host.insertFormulaEntry(controls.get('blockMultilineKind').value);
@@ -229,6 +256,7 @@ if(renderer){
 }else{
   const setStyle=(patch:Partial<BlockStyle>)=>{
     const next=parseStyle(patch,style);
+    if(hostFeatures.mathFonts==='default')next.mathFont=style.mathFont;
     if(patch.equationNumberOffset!==undefined)numberingWait='';
     apply(next);
   };
@@ -242,7 +270,7 @@ if(renderer){
     },
     isDirty:()=>!!invalid||styleKey(style)!==baseline||session.isDirty(),
     text:(text:string)=>loadBlock({...context,...style,equationNumberPending:!!numberingWait,document:JSON.stringify({version:1,value:[{type:'p',children:[{text}]}]})}),
-    getStyle:()=>({...style}),setStyle,setWidth:(layoutWidthPt:number)=>setStyle({layoutWidthPt}),
+    getStyle:()=>({...style}),setStyle,setPreviewFrame,setWidth:(layoutWidthPt:number)=>setStyle({layoutWidthPt}),
     setEquationNumberOffset,setEquationNumberPending,measureEquationNumberCount,
     setFontCatalog:controls.setFontCatalog,
     onStyleChange(listener:(style:BlockStyle)=>void){

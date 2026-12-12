@@ -1,4 +1,4 @@
-import {equationNumberingEnabled} from './host-features';
+import {equationNumberingEnabled,hostFeatures} from './host-features';
 import type {KEYS,TElement,Value} from 'platejs';
 import {parseBibLibraries,validCitationKey,type BibLibrary} from './bibtex';
 import {formatBibliography} from './bibliography-format';
@@ -38,6 +38,7 @@ function referenceIndex(value:Value,libraries:readonly BibLibrary[],style:Biblio
   const walk=(nodes:any[],parent:number[])=>nodes.forEach((node,index)=>{
     const path=[...parent,index];
     if(node.type==='bibliography_entry'){
+      if(!hostFeatures.citations)return;
       const target:BibliographyItem={node,path,kind:'bibliography',key:node.citeKey||'',number:'',description:textOf(node)};
       result.push(target);editable.push(target);add(citations,target.key,target);return;
     }
@@ -70,7 +71,7 @@ function referenceIndex(value:Value,libraries:readonly BibLibrary[],style:Biblio
     if(Array.isArray(node.children))walk(node.children,path);
   });
   walk(value,[]);
-  for(const entry of parseBibLibraries(libraries)){
+  for(const entry of hostFeatures.citations?parseBibLibraries(libraries):[]){
     const target:BibliographyItem={node:{type:'bibliography_entry',citeKey:entry.key,children:[{text:entry.description}]},path:[],kind:'bibliography',key:entry.key,number:'',description:entry.description,libraryId:entry.libraryId};
     result.push(target);add(citations,entry.key,target);
   }
@@ -108,7 +109,7 @@ function referenceIndex(value:Value,libraries:readonly BibLibrary[],style:Biblio
   // Older documents may have editable rows with no remaining reference.
   // Retain every row (including duplicates), preserving their relative order.
   for(const target of editable){append(target);expand(target);}
-  if(style!=='simple'){
+  if(hostFeatures.citations&&style!=='simple'){
     const metadata=new Map(parseBibLibraries(libraries).map(entry=>[entry.key,entry]));
     const formatted=formatBibliography(ordered.filter(item=>item.libraryId&&item.number).flatMap(item=>{
       const entry=metadata.get(item.key);return entry?.csl?[{key:item.key,csl:entry.csl}]:[];
@@ -151,6 +152,7 @@ export function resolveReference(value:Value,reference:ReferenceNode,libraries:r
 /** Reuse one index when exporting many links from the same immutable document. */
 export function resolveReferenceTargets(targets:readonly ReferenceTarget[],reference:ReferenceNode){
   const citation=reference.command==='cite';
+  if(citation&&!hostFeatures.citations)return {text:referenceTex(reference),invalid:false,targets:[]};
   const matches=reference.keys.map(key=>targets.filter(target=>target.key===key&&(citation?target.kind==='bibliography':reference.command==='eqref'?target.kind==='equation':target.kind!=='bibliography'&&target.kind!=='endnote')));
   const invalid=matches.some(items=>items.length!==1||!items[0].number)||!matches.length;
   const numbers=matches.map(items=>items.length===1&&items[0].number?items[0].number:'??');

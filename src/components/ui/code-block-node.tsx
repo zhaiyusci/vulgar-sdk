@@ -1,5 +1,7 @@
 'use client';
 
+import {hostFeatures} from '@/host-features';
+
 import * as React from 'react';
 
 import { formatCodeBlock, isLangSupported } from '@platejs/code-block';
@@ -87,7 +89,7 @@ const codeBlockLanguages: { label: string; value: string }[] = [
   { label: 'Markup', value: 'markup' },
   { label: 'MATLAB', value: 'matlab' },
   { label: 'Mathematica', value: 'mathematica' },
-  { label: 'Mermaid', value: 'mermaid' },
+  ...(hostFeatures.mermaid ? [{ label: 'Mermaid', value: 'mermaid' }] : []),
   { label: 'Nix', value: 'nix' },
   { label: 'Notion Formula', value: 'notion' },
   { label: 'Objective-C', value: 'objectivec' },

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {mathFonts} from '../document-typography';
+import {availableMathFonts,mathFontOrDefault} from '../document-typography';
+import {hostFeatures} from '../host-features';
 import {locale} from '../i18n';
 import {parseStyle,type BlockStyle} from './style';
 
@@ -41,9 +42,10 @@ export function installControls() {
   document.body.prepend(panel);
   const get=(id:string)=>document.getElementById(id) as HTMLInputElement;
   const zoom=document.getElementById('documentZoomDock')!;
-  get('blockDimensions').title=tr('Width × automatic height','排版宽度 × 自动高度');
   zoom.prepend(get('blockDimensions'));
-  for(const [value,name] of Object.entries(mathFonts))get('mathFont').append(new Option(name,value));
+  const fontPicker=get('mathFont');
+  for(const [value,name] of Object.entries(availableMathFonts))fontPicker.append(new Option(name,value));
+  fontPicker.disabled=hostFeatures.mathFonts==='default';
   function setFontCatalog(fonts:readonly string[]){
     const names=new Set(fonts.filter(name=>typeof name==='string'&&name.trim()&&name.length<=200&&!/[\x00-\x1f"\\]/.test(name)));
     if(names.size)get('bodyFonts').replaceChildren(...Array.from(names,name=>new Option(name,name)));
@@ -57,7 +59,7 @@ export function installControls() {
     blockColor:'color',blockSize:'fontSize',bodyFont:'bodyFont',mathFont:'mathFont',
     blockBorder:'borderColor',blockBorderWidth:'borderWidthPt'} as const;
   function update(s:BlockStyle){
-    for(const [id,key] of Object.entries(fields))get(id).value=String(s[key]);
+    for(const [id,key] of Object.entries(fields))get(id).value=key==='mathFont'?mathFontOrDefault(s.mathFont):String(s[key]);
     get('blockFillEnabled').checked=!!s.fillColor;
     get('blockFill').value=s.fillColor||'#ffffff';
     const follow=get('followTextSize');
@@ -71,6 +73,7 @@ export function installControls() {
       throw Error(tr('Width must be between 30 and 2000 pt.','排版宽度应在 30 到 2000 pt 之间。'));
     const input:Record<string,unknown>={};
     for(const [id,key] of Object.entries(fields)){
+      if(key==='mathFont'&&hostFeatures.mathFonts==='default')continue;
       const control=get(id);
       input[key]=control.type==='number'?control.valueAsNumber:control.value;
     }
@@ -78,9 +81,11 @@ export function installControls() {
     return parseStyle(input,base);
   }
   const status=(message:string)=>{get('blockStatus').textContent=message;};
-  function dimensions(s:BlockStyle,height:number){
+  function dimensions(s:BlockStyle,height:number,automaticHeight:boolean){
     const out=get('blockDimensions');
     out.textContent=`${s.layoutWidthPt} × ${height} pt`;
+    out.title=automaticHeight?tr('Width × automatic height','排版宽度 × 自动高度'):
+      tr('Width × preview height','排版宽度 × 预览高度');
   }
   return {panel,update,read,dimensions,status,get,setFontCatalog};
 }

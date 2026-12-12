@@ -165,3 +165,8 @@ body[data-document-view="editor"] #documentHome { display:none; }
 .proofreading-suggestion-menu { position:fixed; z-index:90; width:300px; max-height:calc(100dvh - 16px); }
 .proofreading-suggestion-menu .proofreading-issue { margin-top:5px; padding-bottom:0; }
 @media print { .proofreading-panel { display:none!important; } }
+
+/* Excalidraw 0.18 uses the same test id for Web Embed and its later Mermaid command. */
+html[data-excalidraw-mermaid="false"] [data-testid="toolbar-embeddable"] ~ [data-testid="toolbar-embeddable"] {
+  display: none;
+}

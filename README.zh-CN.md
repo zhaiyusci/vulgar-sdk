@@ -1,13 +1,13 @@
 # Vulgar SDK 中文快速开始
 
-v0.3.0 支持宿主按实例关闭公式编号。混排与单公式编辑器采用一致的布局，Windows 示例可在两者之间切换。混排内容块的高度随内容自动调整。
+v0.4.0 支持宿主分别开启 Excalidraw、Mermaid 和引文，并可仅部署默认数学字体。Windows 示例可在混排与单公式编辑器之间切换。
 
 ## 直接试用
 
-- [下载 Windows x64 示例程序](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.3.0/VulgarDemo-0.3.0-win-x64.zip)，完整解压后双击 `VulgarDemo.exe`。系统要求见 [Windows 示例说明](examples/windows/README.md)。
+- [下载 Windows x64 示例程序](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.4.0/VulgarDemo-0.4.0-win-x64.zip)，完整解压后双击 `VulgarDemo.exe`。系统要求见 [Windows 示例说明](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.4.0/examples/windows/README.md)。
 - 选择“简谐运动”或“积分与级数”，在白色内容块里修改正文与公式。左右拖动右侧边缘可调整宽度。高度始终随内容与上下留白变化。缩放只作用于视图。
 - 尺寸和缩放位于编辑区右下角，公式字号默认跟随正文。“保存内容块”下载可重新打开的 `.vblock` 文件。“导出 HTML”生成静态页面。“导出矢量数据”保存文字、矩形与公式 SVG 的排版数据，供宿主继续绘制。矢量场景不支持嵌入图片、媒体和复选框。
-- [网页示例](examples/index.html)和 Windows 示例使用同一套编辑与渲染接口。[长文档示例](examples/document.html)适合带图片的文档。原生 C 接口说明见 [native](native/README.md)。
+- [网页示例](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.4.0/examples/index.html)和 Windows 示例使用同一套编辑与渲染接口。[长文档示例](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.4.0/examples/document.html)适合带图片的文档。原生 C 接口说明见 [native](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.4.0/native/README.md)。
 
 
 ## 在现有项目中安装
@@ -15,7 +15,7 @@ v0.3.0 支持宿主按实例关闭公式编号。混排与单公式编辑器采�
 在应用目录执行以下命令，直接安装 GitHub Release 中的 SDK。
 
 ```sh
-npm install https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.3.0/vulgar-sdk-0.3.0.tgz
+npm install https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.4.0/vulgar-sdk-0.4.0.tgz
 npx vulgar-sdk-assets public/vulgar
 ```
 
@@ -32,6 +32,28 @@ const renderer = await createBlockRenderer(options)
 ```
 
 此设置也适用于 `mountFormulaEditor`、`mountDocumentEditor`、`createPrintRenderer` 和 `createSvgRenderer`。关闭后，公式菜单隐藏编号操作，排版、打印、矢量输出以及编号计数都遵守该设置。可编辑文件和作者输入的 LaTeX 源码可保留原有编号信息，以便在允许编号的宿主中再次编辑。
+
+### 按需开启绘图或引文
+
+从 v0.4.0 起，`features.excalidraw`、`features.mermaid` 和 `features.citations` 默认关闭，三者可分别启用。编辑器和渲染器应使用同一份宿主设置。例如，只需要引文与参考文献的应用可以这样接入。
+
+```js
+const options = { baseUrl: '/vulgar/', features: { citations: true } }
+const editor = await mountDocumentEditor(container, options)
+const renderer = await createPrintRenderer(options)
+```
+
+宿主关闭绘图或引文后，已有文档仍保留相应的原始数据。旧视频节点只保留数据，播放和 Yjs 协同已移除。
+
+### 限制数学字体
+
+`features.mathFonts` 有两种取值。完整部署中，省略该项或使用 `'all'` 可选全部 12 款数学字体。`'default'` 仅使用 New Computer Modern，适用于混排、单公式、打印及 SVG。打开使用其他数学字体的旧文件时，原始字体记录会保留。
+
+```js
+const options = { baseUrl: '/vulgar/', features: { citations: true, mathFonts: 'default' } }
+```
+
+如果整个应用只需默认字体，可运行 `npx vulgar-sdk-assets public/vulgar --math-fonts default`。这样部署的资源只包含默认数学字体及必要扩展；恢复完整资源时用 `--math-fonts all`。正文的字体配置独立于此选项。
 
 ## 在网页里使用内容块
 
@@ -69,6 +91,8 @@ try {
 
 `editor.save()` 返回整个内容块的 JSON 字符串，使用 `editor.load(json)` 恢复。`editor.saveBlock()` 返回对象，包含原生文档和整块样式。内容块高度由排版结果和上下留白共同决定，打开旧快照时忽略固定高度与垂直对齐。宿主通过 `setEquationNumberOffset` 提供跨块编号起点，改变编号起点不会标记文档为已修改。用完后调用 `editor.dispose()`。
 
+宿主可以调用 `editor.setPreviewFrame({heightPt: 96, verticalAlign: 'middle'})`，按当前缩放预览 96 pt 高的固定外框，并在留白内裁切。传入 `null` 可恢复自动高度。快照与矢量场景仍记录完整内容。最终 SVG 如需相同裁切，可调用 [`BlockSvg.Export`](windows/README.md) 的固定外框重载。
+
 ## 宿主集成与保存
 
 `loadBlock()` 和导出结果保留 `blockId`、`objectKind`、`host` 和 `metadata`。把应用自己的 JSON 放入 `metadata`。保存时先取得 `const json = editor.save()`，文件成功写入后再调用 `editor.markSaved(json)`。写入期间发生的新修改仍会使 `editor.isDirty()` 返回真。用户取消或磁盘写入失败时保留原来的修改状态。无效公式可保存为草稿，导出 HTML 和矢量场景前需先修正。
@@ -89,8 +113,9 @@ const result = await editor.exportVectorBlock()
 `editor.measureEquationNumberCount()` 可单独读取当前块的计数。等待偏移时仍能编辑，保存和导出暂时不可用。计算失败后可通过 `editor.setEquationNumberPending(true, message)` 显示原因，重试成功后传入新偏移。异步计算需对应当前会话，切块后丢弃旧回复。
 
 - Windows 示例如需放到幻灯片中，使用“导出 SVG”。[Windows 库](windows/README.md)的 `VulgarSdk.BlockSvg.Export(vectorBlockJson)` 把文字、公式、背景、边框和留白合成单个 SVG，文字转为轮廓。保留 `.vblock` 供下次编辑。
-- [Qt 与 C API](native/README.md) 通过 `VN_BLOCK` 挂载编辑器，使用 `vn_measure_equation_count`、`vn_export_vector_block` 和 `vn_export_block_html` 取结果。
+- [Qt 与 C API](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.4.0/native/README.md) 通过 `VN_BLOCK` 挂载编辑器，使用 `vn_measure_equation_count`、`vn_export_vector_block` 和 `vn_export_block_html` 取结果。
 - 单公式编辑器可调用 `setMathFont('mathjax-lete')` 后等待 `settle()`。单公式 SVG 请求也接受 `mathFont`，例如 `svg.formula({ latex: 'x_g', fontSizePt: 18, mathFont: 'mathjax-fira' })`。
+- 单公式色板支持设置和清除选区背景色。需要可移植 SVG 轮廓时，调用 `svg.formula()` 并传入 `outlineOnly: true`。此模式校验 SVG、去掉链接并拒绝依赖系统字体的文本或图像。颜色使用六位十六进制值，默认为黑色。
 - 本地 Tormulaext 的 PowerPoint 项目可传入 MSBuild 属性 `/p:VulgarSdkRoot=SDK根目录`，指向含有 `dist/powerpoint` 和 `dist/assets` 的目录。前者提供专用会话入口，后者提供共享运行文件。插件继续负责全篇顺序、幻灯片形状和写回。普通网页使用上面的同源挂载接口。
 
 ## 使用长文档模式
@@ -138,7 +163,7 @@ try {
 | 独立编辑公式 | `mountFormulaEditor` | 公式源码、结构化快照和打印接口 |
 | 生成单公式矢量图 | `createSvgRenderer` → `formula` | SVG 字符串、宽高和基线下方的深度 |
 
-嵌入 Office 或批注时，可以在回调中读取文字行、图片和公式的位置。DOM 矩形以 CSS 像素计，页面宽高以 pt 计。回调结束前完成测量，返回普通数据。`heightPt` 省略时按内容高度适配单页。完整示例见[英文文档](README.md)、[可运行示例](examples/index.html)和[类型定义](client/index.d.ts)。
+嵌入 Office 或批注时，可以在回调中读取文字行、图片和公式的位置。DOM 矩形以 CSS 像素计，页面宽高以 pt 计。回调结束前完成测量，返回普通数据。`heightPt` 省略时按内容高度适配单页。完整示例见[英文文档](README.md)、[可运行示例](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.4.0/examples/index.html)和[类型定义](client/index.d.ts)。
 
 ## PowerPoint 接入自检
 
@@ -156,7 +181,7 @@ npm run demo
 
 打开 <http://127.0.0.1:4173/>，可直接编辑内容块，或点击右下方“长文档示例”查看独立的文档排版。`npm test` 会重新构建并执行单元测试。安装 Playwright 的 Chromium 后可用 `npm run test:browser` 验证浏览器入口和示例。
 
-原生 SDK 使用 Qt，支持整份文档的 PDF 和 SVG 导出，其中 SVG 转换需要 Poppler。独立仓库保留引文和参考文献排版，未包含单独的文献库管理应用。
+原生 SDK 使用 Qt，支持整份文档的 PDF 和 SVG 导出，其中 SVG 转换需要 Poppler。宿主可通过 citations 开关使用引文和参考文献排版。
 
 原始代码按 [GPL-3.0-or-later](LICENSE) 提供，所含 citeproc-js 使用 AGPL-3.0-or-later。集成和分发前请阅读[第三方许可说明](THIRD_PARTY_NOTICES.md)，其中包括通过网络向用户提供相应源码的要求。
 

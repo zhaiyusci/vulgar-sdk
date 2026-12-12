@@ -15,7 +15,6 @@ import {
   insertAudioPlaceholder,
   insertFilePlaceholder,
   insertMedia,
-  insertVideoPlaceholder,
 } from '@platejs/media';
 import { SuggestionPlugin } from '@platejs/suggestion/react';
 import { TablePlugin } from '@platejs/table/react';
@@ -28,6 +27,9 @@ import {
   PathApi,
 } from 'platejs';
 
+import {hostFeatures} from '@/host-features';
+
+const defaultDrawingType = hostFeatures.mermaid ? 'Mermaid' : 'Graphviz';
 const ACTION_THREE_COLUMNS = 'action_three_columns';
 const ACTION_FOOTNOTE = 'action_footnote';
 
@@ -67,7 +69,7 @@ const insertBlockMap: Record<
   [KEYS.callout]: (editor) => insertCallout(editor, { select: true }),
   [KEYS.codeBlock]: (editor) => insertCodeBlock(editor, { select: true }),
   [KEYS.codeDrawing]: (editor) =>
-    insertCodeDrawing(editor, {}, { select: true }),
+    insertCodeDrawing(editor, { data: { drawingType: defaultDrawingType, drawingMode: 'Both', code: '' } }, { select: true }),
   [KEYS.equation]: (editor) => insertEquation(editor, { select: true }),
   [KEYS.excalidraw]: (editor) => insertExcalidraw(editor, {}, { select: true }),
   [KEYS.file]: (editor) => insertFilePlaceholder(editor, { select: true }),
@@ -84,7 +86,6 @@ const insertBlockMap: Record<
   [KEYS.table]: (editor) =>
     editor.getTransforms(TablePlugin).insert.table({}, { select: true }),
   [KEYS.toc]: (editor) => insertToc(editor, { select: true }),
-  [KEYS.video]: (editor) => insertVideoPlaceholder(editor, { select: true }),
 };
 
 const insertInlineMap: Record<
@@ -107,6 +108,7 @@ export const insertBlock = (
   type: string,
   options: InsertBlockOptions = {}
 ) => {
+  if (type === KEYS.video || (type === KEYS.excalidraw && !hostFeatures.excalidraw)) return;
   const { upsert = false } = options;
 
   editor.tf.withoutNormalizing(() => {
@@ -197,6 +199,7 @@ export const setBlockType = (
   type: string,
   { at }: { at?: Path } = {}
 ) => {
+  if (type === KEYS.video || (type === KEYS.excalidraw && !hostFeatures.excalidraw)) return;
   editor.tf.withoutNormalizing(() => {
     if (type === KEYS.blockquote) {
       const target = at ?? editor.selection;
@@ -223,7 +226,8 @@ export const setBlockType = (
         return setBlockMap[type](editor, type, entry);
       }
       if (node.type !== type) {
-        editor.tf.setNodes({ type }, { at: path });
+        const props = type === KEYS.codeDrawing ? { type, data: { drawingType: defaultDrawingType, drawingMode: 'Both', code: '' } } : { type };
+        editor.tf.setNodes(props, { at: path });
       }
     };
 

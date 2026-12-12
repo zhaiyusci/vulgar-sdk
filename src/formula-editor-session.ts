@@ -1,10 +1,10 @@
 import {EditorModel} from './editor-model';
-import {equationNumberingEnabled} from './host-features';
+import {equationNumberingEnabled,hostFeatures} from './host-features';
 import {formulaContent,formulaFromLatex,type FormulaContent} from './formula-editor-content';
 import {createMathEditor,type MathDocumentAdapter,type MathEditorOptions} from './math-editor';
 import {decodeFormulaFile,encodeFormulaFile,type DecodedFormulaFile,type FormulaFileOptions} from './math-editor-file';
 import {convertMath} from './tex-convert';
-import {parseMathFont,type MathFont} from './mathjax-font-assets';
+import {parseMathFont,mathFontOrDefault,type MathFont} from './mathjax-font-assets';
 
 export interface FormulaEditorSession {
   readonly dirty:boolean;
@@ -39,11 +39,11 @@ export function createFormulaEditorSession({elements,clipboard,sourceEditor,init
   formula.dataset.mathId??='standalone-formula';
 
   function applyFont(){
-    if(state.mathFont)elements.content.dataset.mathFont=state.mathFont;
+    if(state.mathFont)elements.content.dataset.mathFont=mathFontOrDefault(state.mathFont);
     else delete elements.content.dataset.mathFont;
   }
   applyFont();
-  const math=createMathEditor({elements,clipboard,sourceEditor,initialModel:state.model});
+  const math=createMathEditor({elements,clipboard,sourceEditor,initialModel:state.model,literalSource:true});
   function sync(){
     formula.classList.toggle('display-formula',state.display||!!state.model.formulaLayout());
     if(connected)onChange?.();
@@ -112,7 +112,7 @@ export function createFormulaEditorSession({elements,clipboard,sourceEditor,init
     setMathFont(font:MathFont){
       if(!connected)throw Error('The formula editor is no longer mounted.');
       const selected=parseMathFont(font);
-      if(selected===state.mathFont)return;
+      if(hostFeatures.mathFonts==='default'||selected===state.mathFont)return;
       state.mathFont=selected;
       applyFont();
       math.hooks.change();

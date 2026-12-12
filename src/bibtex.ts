@@ -195,11 +195,12 @@ export function parseBibLibraries(libraries:readonly BibLibrary[]):BibEntry[] {
 }
 
 /** Validate persisted data before changing the open document. */
-export function validateBibLibraries(value:unknown):BibLibrary[] {
+export function validateBibLibraries(value:unknown,parseEntries=true):BibLibrary[] {
   if(value===undefined)return [];
   if(!Array.isArray(value))throw Error('Invalid BibTeX libraries');
   const libraries=value.map(libraryShape);
-  parseBibLibraries(libraries);
+  if(parseEntries)parseBibLibraries(libraries);
+  else if(new Set(libraries.map(library=>library.id)).size!==libraries.length)throw Error('Duplicate bibliography library ID.');
   return libraries;
 }
 

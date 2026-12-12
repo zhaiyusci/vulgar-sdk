@@ -29,8 +29,17 @@ using System.IO;
 using System.Text;
 using VulgarSdk;
 
-string svg = BlockSvg.Export(File.ReadAllText("block.json"));
+string vectorBlockJson = File.ReadAllText("block.json");
+string svg = BlockSvg.Export(vectorBlockJson);
 File.WriteAllText("block.svg", svg, new UTF8Encoding(false));
+```
+
+Pass optional viewport dimensions to fit the existing scene into a fixed output area. The dimensions use points. Unspecified dimensions follow the authored width or measured height respectively. Choose `Top`, `Middle` or `Bottom` for vertical placement. The output clips at the inner padding edges and preserves the captured line layout and glyph sizes.
+
+```csharp
+string cropped = BlockSvg.Export(vectorBlockJson,
+    viewportWidthPt: 220, viewportHeightPt: 72,
+    alignment: BlockVerticalAlignment.Middle);
 ```
 
 To validate a real exported scene and inspect the generated `build\block-interop\block.svg`, run the following after the native block example.
@@ -42,7 +51,7 @@ To validate a real exported scene and inspect the generated `build\block-interop
 ## Rendering and validation
 
 - Use the same installed fonts as the web editor for best fidelity. WPF resolves only local font families and converts text to paths. It fits each run to its measured advance, preserving the browser's baseline and direction. Unavailable fonts can result in different glyph shapes.
-- All dimensions are typographic points. The exporter verifies that the scene width equals the authored width minus both paddings, and the outer height equals the measured scene height plus both paddings. It adds an optional background and inset border.
+- All dimensions are typographic points. The exporter verifies that the VectorBlock width and height match its scene and padding. It places the outlined content in the requested viewport and adds the block's background and inset border.
 - Each formula's path and clipping references are scoped to that formula. DTDs, external glyph references, unsupported SVG elements and invalid coordinates are rejected. Text inside a formula also becomes outlines. No fonts or runtime scripts are required to display the result.
 - The limits are 12 Mi characters of input JSON, 10 Mi characters of output SVG, 80,000 scene items and 16,000 characters per text run. Handle conversion errors before updating a saved file or host object.
 - Keep the editable block separately for reopening. The returned SVG is the presentation asset.

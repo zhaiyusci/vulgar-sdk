@@ -1,6 +1,8 @@
 import {t} from '../../i18n';
 'use client';
 
+import {hostFeatures} from '@/host-features';
+
 import * as React from 'react';
 
 import type { DropdownMenuProps } from '@radix-ui/react-dropdown-menu';
@@ -114,7 +116,7 @@ export const turnIntoItems = [
       'plantuml',
       'graphviz',
       'flowchart',
-      'mermaid',
+      ...(hostFeatures.mermaid ? ['mermaid'] : []),
     ],
     label: 'Code Drawing',
     value: KEYS.codeDrawing,

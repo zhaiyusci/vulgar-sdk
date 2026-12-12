@@ -19,7 +19,7 @@ internal sealed class VulgarDemo : Form
     private readonly Timer deadline = new Timer { Interval = 60000 };
     private readonly bool testing;
     private readonly bool startWithFormula;
-    private readonly bool disableEquationNumbers;
+    private readonly string hostFeaturesJson;
     private bool verifiedFormulaSave;
     private bool finished;
     private int exitCode;
@@ -33,8 +33,7 @@ internal sealed class VulgarDemo : Form
             Directory.CreateDirectory(Data);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            using (var demo = new VulgarDemo(test, !test && Array.IndexOf(args, "--formula") >= 0,
-                Array.IndexOf(args, "--no-equation-numbers") >= 0))
+            using (var demo = new VulgarDemo(test, args))
             {
                 Application.Run(demo);
                 return demo.exitCode;
@@ -59,11 +58,18 @@ internal sealed class VulgarDemo : Form
         catch (UnauthorizedAccessException) { }
     }
 
-    private VulgarDemo(bool test, bool startWithFormula, bool disableEquationNumbers)
+    private VulgarDemo(bool test, string[] args)
     {
         testing = test;
-        this.startWithFormula = startWithFormula;
-        this.disableEquationNumbers = disableEquationNumbers;
+        startWithFormula = !test && Array.IndexOf(args, "--formula") >= 0;
+        bool disableEquationNumbers = Array.IndexOf(args, "--no-equation-numbers") >= 0;
+        hostFeaturesJson = Serializer().Serialize(new {
+            equationNumbering = !disableEquationNumbers,
+            excalidraw = Array.IndexOf(args, "--excalidraw") >= 0,
+            mermaid = Array.IndexOf(args, "--mermaid") >= 0,
+            citations = Array.IndexOf(args, "--citations") >= 0,
+            mathFonts = Array.IndexOf(args, "--default-math-font") >= 0 ? "default" : "all"
+        });
         Text = disableEquationNumbers ? "Vulgar SDK · 无公式编号" : "Vulgar SDK";
         AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.CenterScreen;
@@ -146,9 +152,8 @@ internal sealed class VulgarDemo : Form
                 if (!args.IsSuccess && args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
                     Finish(1, "Could not load the local example. " + args.WebErrorStatus);
             };
-            if (disableEquationNumbers)
-                await core.AddScriptToExecuteOnDocumentCreatedAsync(
-                    "if (window === top && location.origin === 'https://vulgar-demo.invalid') window.vulgarDemoFeatures = {equationNumbering:false};");
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(
+                "if (window === top && location.origin === 'https://vulgar-demo.invalid') window.vulgarDemoFeatures = " + hostFeaturesJson + ";");
             if (startWithFormula)
                 await core.AddScriptToExecuteOnDocumentCreatedAsync(
                     "if (window === top && location.href === 'https://vulgar-demo.invalid/index.html') window.vulgarDemoInitialMode = 'formula';");
@@ -190,10 +195,15 @@ internal sealed class VulgarDemo : Form
                     if (!exercised)
                     {
                         exercised = true;
-                        await core.ExecuteScriptAsync(@"(async () => {
+                        string started = await core.ExecuteScriptAsync(@"(async () => {
                           const status = document.getElementById('status');
                           try {
-                            const editor = document.querySelector('#editor iframe').contentWindow.vulgarEditor;
+                            const blockFrame = document.querySelector('#editor iframe');
+                            const fontPicker = blockFrame.contentDocument.getElementById('mathFont');
+                            const defaultOnly = window.vulgarDemoFeatures.mathFonts === 'default';
+                            if (fontPicker.disabled !== defaultOnly || fontPicker.options.length !== (defaultOnly ? 1 : 12))
+                                throw Error('Unexpected math font choices in the live example.');
+                            const editor = blockFrame.contentWindow.vulgarEditor;
                             const count = await editor.measureEquationNumberCount();
                             if (count !== (window.vulgarDemoFeatures?.equationNumbering === false ? 0 : 2))
                                 throw Error('Unexpected equation count in the live example: ' + count);
@@ -235,7 +245,8 @@ internal sealed class VulgarDemo : Form
                             await switchEditor('blockMode', '#editor iframe', 'exportBlock');
                             status.dataset.verified = '1';
                           } catch (error) { status.dataset.error = ''; status.textContent = error.message; }
-                        })()");
+                        })(); 'started'");
+                        if (started != "\"started\"") throw new InvalidOperationException("The desktop self-test script did not start.");
                     }
                     else if (await core.ExecuteScriptAsync("document.getElementById('status').dataset.verified === '1'") == "true")
                     {

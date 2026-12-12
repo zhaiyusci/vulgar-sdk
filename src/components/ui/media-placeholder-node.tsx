@@ -10,11 +10,13 @@ import {
   PlaceholderProvider,
   updateUploadHistory,
 } from '@platejs/media/react';
-import { AudioLines, FileUp, Film, ImageIcon, Loader2Icon } from 'lucide-react';
+import { AudioLines, FileUp, ImageIcon, Loader2Icon } from 'lucide-react';
 import { KEYS } from 'platejs';
 import { PlateElement, useEditorPlugin, withHOC } from 'platejs/react';
 import { useFilePicker } from 'use-file-picker';
 
+import {UnavailableContent} from './unavailable-content';
+import {isVideoFile} from '@/video-media';
 import { cn } from '@/lib/utils';
 import { useUploadFile } from '@/hooks/use-upload-file';
 
@@ -41,14 +43,14 @@ const CONTENT: Record<
     content: 'Add an image',
     icon: <ImageIcon />,
   },
-  [KEYS.video]: {
-    accept: ['video/*'],
-    content: 'Add a video',
-    icon: <Film />,
-  },
 };
 
-export const PlaceholderElement = withHOC(
+export function PlaceholderElement(props:PlateElementProps<TPlaceholderElement>) {
+  if (props.element.mediaType === KEYS.video) return <UnavailableContent {...props} feature="video" />;
+  return <UploadPlaceholder {...props} />;
+}
+
+const UploadPlaceholder = withHOC(
   PlaceholderProvider,
   function PlaceholderElement(props: PlateElementProps<TPlaceholderElement>) {
     const { editor, element } = props;
@@ -70,8 +72,8 @@ export const PlaceholderElement = withHOC(
       accept: currentContent.accept,
       multiple: true,
       onFilesSelected: ({ plainFiles: updatedFiles }) => {
-        const firstFile = updatedFiles[0];
-        const restFiles = updatedFiles.slice(1);
+        const [firstFile, ...restFiles] = updatedFiles.filter((file:File) => !isVideoFile(file));
+        if (!firstFile) return;
 
         replaceCurrentPlaceholder(firstFile);
 

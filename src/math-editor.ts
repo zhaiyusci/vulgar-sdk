@@ -15,8 +15,6 @@ export interface MathDocumentAdapter {
   readonly readOnly:boolean;
   entries():MathFormulaEntry[];
   syncMath():void;
-  isCollaborating?():boolean;
-  isCollaborationGuest?():boolean;
   getFormulaSource?(element:HTMLElement):string|undefined;
   replaceFormulaSource?(element:HTMLElement,source:string):void;
   isDisplay(element:HTMLElement):boolean;
@@ -68,6 +66,8 @@ export interface MathSourceEditorHost {
 export interface MathEditorOptions {
   elements:MathEditorElements;
   initialModel?:EditorModel;
+  /** Give pending commands and preserved LaTeX source fixed-width columns. */
+  literalSource?:boolean;
   draft?:{read():string|null|undefined;write(snapshot:string):void};
   clipboard?:MathClipboardAdapter;
   /** When provided, no default source dialog or LaTeX button is created. */

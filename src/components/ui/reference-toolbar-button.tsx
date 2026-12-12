@@ -1,3 +1,4 @@
+import {hostFeatures} from '@/host-features';
 import {equationNumberingEnabled} from '@/host-features';
 import {useCallback,useContext,useEffect,useRef,useState} from 'react';
 import {Link2Icon} from 'lucide-react';
@@ -18,7 +19,7 @@ type CrossReferenceCommand=Exclude<ReferenceCommand,'cite'>;
 const emptyReferenceTargets:readonly ReferenceTarget[]=Object.freeze([]);
 
 export function CrossReferenceToolbarButton(){return <ReferenceDialog kind="cross-reference" />;}
-export function CitationReferenceEditor(){return <ReferenceDialog kind="citation" />;}
+export function CitationReferenceEditor(){return hostFeatures.citations?<ReferenceDialog kind="citation" />:null;}
 
 /** Cross-references and existing citations have independent editors and cannot change kinds. */
 function ReferenceDialog({kind}:{kind:ReferenceKind}){

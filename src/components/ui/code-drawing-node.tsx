@@ -1,5 +1,8 @@
 'use client';
 
+import {hostFeatures} from '@/host-features';
+import {UnavailableContent} from './unavailable-content';
+
 import * as React from 'react';
 
 import type {
@@ -129,7 +132,14 @@ function useCodeDrawingElement({ element }: { element: TCodeDrawingElement }) {
   };
 }
 
-export function CodeDrawingElement(
+export function CodeDrawingElement(props:PlateElementProps<TCodeDrawingElement>) {
+  if (!hostFeatures.mermaid && (props.element.data?.drawingType ?? 'Mermaid') === 'Mermaid') {
+    return <UnavailableContent {...props} feature="mermaid" />;
+  }
+  return <EnabledCodeDrawing {...props} />;
+}
+
+function EnabledCodeDrawing(
   props: PlateElementProps<TCodeDrawingElement>
 ) {
   const { children } = props;
@@ -406,7 +416,7 @@ function CodeDrawingToolbar({
             <SelectValue />
           </SelectTrigger>
           <SelectContent className="z-[100]">
-            {CODE_DRAWING_TYPE_ARRAY.map((item) => (
+            {CODE_DRAWING_TYPE_ARRAY.filter(item => item.value !== 'Mermaid' || hostFeatures.mermaid).map((item) => (
               <SelectItem key={item.value} value={item.value}>
                 {item.label}
               </SelectItem>

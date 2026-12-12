@@ -1,4 +1,4 @@
-import {equationNumberingEnabled} from './host-features';
+import {equationNumberingEnabled,hostFeatures} from './host-features';
 import {documentSessionId,draftStorage} from './platform';
 import type {TElement, Value, Descendant} from 'platejs';
 import {type JSONContent, migrateLegacy, documentLatex} from './document-format';
@@ -50,7 +50,7 @@ export function parseDocumentEnvelope(source:string):DocumentEnvelope {
     if(saved?.version!==1||!Array.isArray(saved.value)||!saved.value.length)throw Error('Invalid document format');
     validate(saved.value);
     if(saved.value.some((node:any)=>typeof node.type!=='string'||!Array.isArray(node.children)))throw Error('Invalid document root');
-    const bibliographyLibraries=validateBibLibraries(saved.bibliographyLibraries);
+    const bibliographyLibraries=validateBibLibraries(saved.bibliographyLibraries,hostFeatures.citations);
     if(saved.bibliographyStyle!==undefined&&!isBibliographyStyle(saved.bibliographyStyle))throw Error('Invalid bibliography style');
     if(saved.bibliographyMode!==undefined&&saved.bibliographyMode!=='full')throw Error('Invalid bibliography mode');
     const bibliographyCapturedLibraryIds=saved.bibliographyCapturedLibraryIds;

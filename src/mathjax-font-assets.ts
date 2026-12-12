@@ -1,3 +1,6 @@
+import {hostFeatures} from './host-features';
+
+export const defaultMathFont = 'mathjax-newcm';
 export const mathFonts={
   'mathjax-newcm':'New Computer Modern',
   'mathjax-asana':'Asana Math',
@@ -13,6 +16,8 @@ export const mathFonts={
   'mathjax-tex':'MathJax TeX',
 } as const;
 export type MathFont=keyof typeof mathFonts;
+export const availableMathFonts = hostFeatures.mathFonts === 'default'
+  ? { [defaultMathFont]: mathFonts[defaultMathFont] } : mathFonts;
 
 export function parseMathFont(value:unknown):MathFont {
   if(typeof value!=='string'||!Object.hasOwn(mathFonts,value))throw Error('Unsupported math font');
@@ -20,7 +25,7 @@ export function parseMathFont(value:unknown):MathFont {
 }
 
 export function mathFontOrDefault(value:unknown):MathFont {
-  return typeof value==='string'&&Object.hasOwn(mathFonts,value)?value as MathFont:'mathjax-newcm';
+  return typeof value==='string'&&Object.hasOwn(availableMathFonts,value)?value as MathFont:defaultMathFont;
 }
 
 export function mathFontBase(font:MathFont,document:Document):string {

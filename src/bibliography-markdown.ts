@@ -1,3 +1,4 @@
+import {hostFeatures} from './host-features';
 import type {Descendant,Value} from 'platejs';
 import type {BibLibrary} from './bibtex';
 import {bibliographyItems,referenceTargets,resolveReferenceTargets,type ReferenceNode,type ReferenceTarget} from './references';
@@ -9,6 +10,7 @@ export function bibliographyMarkdown(value:Value,libraries:readonly BibLibrary[]
   let targets:ReferenceTarget[]|undefined;
   const noteNumbers=new Map(entries.filter(entry=>entry.kind==='endnote').map(entry=>[entry.identifier,entry.number||'??']));
   const withoutEntries=(nodes:Descendant[]):Descendant[]=>nodes.flatMap(node=>{
+    if(node.type==='bibliography_entry'&&!hostFeatures.citations)return [{type:'p',children:withoutEntries(node.children as Descendant[])}];
     if(node.type==='bibliography_entry'||node.type==='footnoteDefinition')return [];
     if(node.type==='footnoteReference')return [{text:'['+(noteNumbers.get(String(node.identifier??''))||'??')+']'}];
     if(node.type==='tex_reference'&&(node.command==='ref'||node.command==='eqref')){

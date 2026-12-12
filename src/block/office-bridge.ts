@@ -23,6 +23,9 @@ interface WebView {
   removeEventListener(name:'message',listener:(event:MessageEvent<Packet>)=>void):void;
 }
 
+const optionalOfficeFields=['latex','bodyFont','mathFont','fontSize','layoutWidthPt',
+  'paddingPt','lineSpacing','color','fillColor','borderColor','borderWidthPt'] as const;
+
 // Only the packaged PowerPoint entry page opts in to this protocol. The SDK
 // embedded in another WebView never claims the host's message channel.
 export function installOfficeBridge(surface:Surface){
@@ -34,7 +37,8 @@ export function installOfficeBridge(surface:Surface){
   cancel.id='officeCancel';cancel.textContent='关闭';cancel.style.marginLeft='auto';
   write.id='officeSave';write.textContent='写入 Office';write.disabled=true;
   if(!renderer)actions.append(cancel,write);
-  let session=0,generation=0,loading=true,saving=false,pending=false;
+  let session=0,generation=0,loading=true,pending=false;
+  let saveAttempt:object|undefined;
   let envelope:Record<string,unknown>={};
   function post(message:object){
     if(!web||signal.aborted)return;
@@ -43,20 +47,24 @@ export function installOfficeBridge(surface:Surface){
       throw Error('内容块超出写入上限。请拆分后重试。');
     web.postMessage(packet);
   }
-  function lock(value:boolean){
-    saving=value;
-    document.body.inert=value;
-    write.disabled=value||loading||pending;
+  function lock(attempt?:object){
+    saveAttempt=attempt;
+    document.body.inert=!!attempt;
+    write.disabled=!!attempt||loading||pending;
   }
   async function load(input:BlockSource&Record<string,unknown>){
     const current=++generation;
-    loading=true;pending=equationNumberingEnabled&&!!input.equationNumberPending;lock(false);
-    const {html,svg,vectorScene,equationNumberPending,renderOnly,formula,...rest}=input;
+    loading=true;pending=equationNumberingEnabled&&!!input.equationNumberPending;lock();
+    const {html,svg,vectorScene,renderOnly,formula,...normalized}=input;
+    // Older Office metadata can encode omitted style fields as null.
+    // Keep null mathFontSize (follow prose) and equationNumberOffset (local).
+    for(const key of optionalOfficeFields)if(normalized[key]===null)delete normalized[key];
+    const {equationNumberPending,...rest}=normalized;
     envelope=rest;
-    surface.loadBlock(input);
+    surface.loadBlock(normalized);
     await surface.settle();
     if(current!==generation)return;
-    loading=false;lock(false);
+    loading=false;lock();
   }
   async function exportData(vector:boolean){
     const current=generation;
@@ -68,29 +76,32 @@ export function installOfficeBridge(surface:Surface){
     return {...envelope,...value,svg:null,formula:null,equationNumberPending:false};
   }
   async function save(){
-    if(saving||loading)return;
+    if(saveAttempt||loading)return;
     if(pending){post({type:'saveFailed'});return;}
-    const current=generation;
-    lock(true);
+    const attempt={};
+    lock(attempt);
     try{
       post({type:'saveStarted'});status.textContent='正在生成内容块…';
       const data=await exportData(true);
-      if(current!==generation||signal.aborted)return;
+      // A host error can unlock the same session and start another save
+      // before this export finishes. Only the active attempt may reply.
+      if(saveAttempt!==attempt)return;
       if(web){status.textContent='正在写入 Office…';post({type:'save',data});}
-      else{Object.assign(window,{lastBlock:data});status.textContent='导出完成';lock(false);}
+      else{Object.assign(window,{lastBlock:data});status.textContent='导出完成';lock();}
     }catch(error){
-      if(current!==generation)return;
-      lock(false);status.textContent=(error as Error).message;post({type:'saveFailed'});
+      if(saveAttempt!==attempt)return;
+      lock();status.textContent=(error as Error).message;post({type:'saveFailed'});
     }
   }
   const receive=async({data:msg}:MessageEvent<Packet>)=>{
     if(msg.type==='fontCatalog'){if(Array.isArray(msg.fonts))surface.setFontCatalog(msg.fonts);return;}
     if(msg.type==='initialize'&&msg.session&&msg.data){
-      const token=session=msg.session;
+      session=msg.session;
+      const current=generation+1;
       try{
         await load({...msg.data});
-        if(token===session)post({type:'initialized'});
-      }catch(error){if(token===session)post({type:'initializeFailed',message:(error as Error).message});}
+        if(current===generation)post({type:'initialized'});
+      }catch(error){if(current===generation)post({type:'initializeFailed',message:(error as Error).message});}
       return;
     }
     if(!session||session!==msg.session||loading)return;
@@ -109,9 +120,9 @@ export function installOfficeBridge(surface:Surface){
         const message=(error as Error).message;pending=true;surface.setEquationNumberPending(true,message);
         if(msg.type==='equationNumberOffset')post({type:'equationNumberOffsetApplyFailed',message});
       }
-      write.disabled=pending||saving;
+      write.disabled=pending||!!saveAttempt;
     }else if(msg.type==='error'||msg.type==='typographyError'){
-      if(msg.type==='error')lock(false);
+      if(msg.type==='error')lock();
       status.textContent=msg.message||'写入失败，请重试。';
     }
   };
@@ -119,7 +130,7 @@ export function installOfficeBridge(surface:Surface){
   write.addEventListener('click',()=>void save(),{signal});
   const mathFont=panel.querySelector<HTMLSelectElement>('#mathFont')!;
   mathFont.addEventListener('change',()=>post({type:'typography',data:{mathFont:mathFont.value}}),{signal});
-  signal.addEventListener('abort',()=>{++generation;web?.removeEventListener('message',receive);lock(false);},{once:true});
+  signal.addEventListener('abort',()=>{++generation;web?.removeEventListener('message',receive);lock();},{once:true});
   Object.assign(window,{Tormulaext:{load,isDirty:surface.isDirty,save:()=>void save(),
     exportVectorBlock:()=>exportData(true),exportBlock:()=>exportData(false),
     measureEquationNumberCount:surface.measureEquationNumberCount,insertFormula:surface.insertFormula}});

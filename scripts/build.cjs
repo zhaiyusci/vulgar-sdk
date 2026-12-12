@@ -67,7 +67,7 @@ function writePages(out) {
   for (const [name, template, entry, style] of pages) {
     const html = fs.readFileSync(path.join(root, template), 'utf8')
       .replace('src="' + entry + '"', 'src="' + name + '.js"')
-      .replace('href="editor-ui.css"', 'href="' + name + '.css"')
+      .replace('<link rel="stylesheet" href="editor-ui.css">', fs.existsSync(path.join(out,name+'.css')) ? '<link rel="stylesheet" href="'+name+'.css">' : '')
       .replace(/https:\/\/cdn\.jsdelivr\.net\/npm\/mathjax@[^/]+\/tex-chtml\.js/g, 'vendor/mathjax/tex-chtml.js')
       .replace('</head>', '<link rel="icon" href="data:,"><style>' + style + '</style></head>');
     if (!html.includes('src="' + name + '.js"') || !html.includes('src="vendor/mathjax/tex-chtml.js"')) {
@@ -78,7 +78,7 @@ function writePages(out) {
   }
   fs.writeFileSync(path.join(out, 'render.html'),
     '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Print renderer</title>' +
-    '<link rel="stylesheet" href="render.css"><link rel="stylesheet" href="plate.css">' +
+    (fs.existsSync(path.join(out,'render.css')) ? '<link rel="stylesheet" href="render.css">' : '') + '<link rel="stylesheet" href="plate.css">' +
     '<script type="module" src="render.js"></script></head><body></body></html>');
   fs.writeFileSync(path.join(out, 'block-svg.html'),
     '<!doctype html><html><head><meta charset="utf-8"><title>Block formulas</title>' +
@@ -121,6 +121,8 @@ async function bundle(out) {
       loader: {'.woff2': 'dataurl', '.woff': 'dataurl', '.ttf': 'dataurl'},
       plugins: [reactDOMSelectionPlugin()],
     }),
+    build({...shared, entryPoints: {excalidraw: '@excalidraw/excalidraw/index.css'},
+      loader: {'.woff2':'dataurl', '.woff':'dataurl', '.ttf':'dataurl'}}),
     build({...shared, entryPoints: ['src/mathjax-config.ts'], format: 'iife', footer: {js: localFonts}}),
     build({
       ...shared, format: 'iife',

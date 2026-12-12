@@ -80,7 +80,13 @@ async function checkBridge(page,origin){
   const wait=type=>page.waitForFunction(type=>window.replies.some(x=>x.type===type),type);
   await page.goto(origin+'/document.html?document=test');
   await wait('ready');
-  await post({type:'initialize',session:1,data:{kind:'document',document:null,latex:'x'}});
+  await post({type:'initialize',session:1,data:{kind:'document',document:null,latex:'x',
+    bodyFont:null,mathFont:null,fillColor:null,mathFontSize:null,equationNumberOffset:null}});
+  assert.equal(await page.evaluate(()=>window.replies.some(x=>x.type==='initialized'&&x.session===1)),true);
+  assert.deepEqual(await page.evaluate(()=>{
+    const {bodyFont,mathFont,fillColor,mathFontSize,equationNumberOffset}=window.vulgarEditor.getStyle();
+    return [bodyFont,mathFont,fillColor,mathFontSize,equationNumberOffset];
+  }),['','mathjax-newcm','',null,null]);
   await post({type:'initialize',session:2,data:{...data,equationNumberPending:true}});
   assert.equal(await page.locator('#officeSave').isDisabled(),true);
   await post({type:'equationNumberOffset',session:1,data:{equationNumberOffset:97}});
@@ -110,6 +116,49 @@ async function checkBridge(page,origin){
     const api=window.Tormulaext;await api.load({...data,renderOnly:true});
     return [await api.measureEquationNumberCount(),(await api.exportVectorBlock()).blockId];
   },data),[1,'persist']);
+
+  const session=4;
+  await page.goto(origin+'/document.html?document=retry');await wait('ready');
+  await post({type:'initialize',session,data:{latex:null,document:doc([{type:'p',children:[{text:'Draft text'}]}])}});
+  await page.getByText('Draft text',{exact:true}).click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('Edited ');
+  await page.keyboard.press('Control+Home');
+  await page.locator('#blockDisplay').click();
+  await page.waitForFunction(()=>document.activeElement?.id==='mathInput');
+  await page.keyboard.insertText('y');
+  const placement=await page.evaluate(async()=> (await window.Tormulaext.exportBlock()).latex);
+  assert.match(placement,/Edited Draft text/,'Formula insertion split prose at a stale caret');
+  assert.ok(placement.indexOf('y')>=0&&placement.indexOf('y')<placement.indexOf('Edited Draft text'),
+    'Display formula did not use the latest Ctrl+Home caret');
+
+  let releaseRenderer;
+  const pause=new Promise(resolve=>{releaseRenderer=resolve});
+  const vectorFrame=url=>url.pathname==='/vulgar-sdk/block-svg.html';
+  await page.route(vectorFrame,async route=>{await pause;await route.fallback()});
+  try{
+    await page.evaluate(()=>{window.replies.length=0});
+    const requested=page.waitForRequest(request=>vectorFrame(new URL(request.url())));
+    await page.locator('#officeSave').click();await requested;
+    await post({type:'error',session:session-1,message:'Stale Office reply'});
+    assert.equal(await page.locator('#officeSave').isDisabled(),true);
+    await post({type:'error',session,message:'Retry'});
+    await page.getByText('Edited Draft text',{exact:true}).click();
+    await page.keyboard.press('End');await page.keyboard.insertText(' after retry');
+    await page.locator('#officeSave').click();
+    releaseRenderer();await wait('save');
+    const retry=await page.evaluate(()=>({
+      replies:window.replies.map(reply=>reply.type),
+      latex:window.replies.find(reply=>reply.type==='save').data.latex,
+      locked:document.body.inert,
+    }));
+    assert.deepEqual(retry.replies,['saveStarted','saveStarted','save']);
+    assert.match(retry.latex,/Edited Draft text after retry/);
+    assert.equal(retry.locked,true,'Superseded export unlocked the active retry');
+  }finally{
+    releaseRenderer();
+    await page.unroute(vectorFrame);
+  }
 }
 async function checkNumberingPolicy(page,origin){
   await page.route(origin+'/feature-test',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><main style="height:650px"></main>'}));

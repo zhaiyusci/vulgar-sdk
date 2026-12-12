@@ -73,7 +73,7 @@ export const EditorKit = [
   ...AlignKit,
   ...LineHeightKit,
 
-  // Collaboration
+  // Comments and tracked changes
   ...DiscussionKit,
   ...CommentKit,
   ...SuggestionKit,

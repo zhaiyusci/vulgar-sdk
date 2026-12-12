@@ -46,6 +46,13 @@ internal static class BlockSvgTests
         throw new InvalidOperationException("An invalid scene was accepted.");
     }
 
+    private static void RejectViewport(string json, double? width, double? height, BlockVerticalAlignment alignment)
+    {
+        try { BlockSvg.Export(json, width, height, alignment); }
+        catch (ArgumentException) { return; }
+        throw new InvalidOperationException("An invalid viewport was accepted.");
+    }
+
     private static XElement CheckSvg(string svg)
     {
         var root = XElement.Parse(svg);
@@ -59,6 +66,51 @@ internal static class BlockSvgTests
             Check(link != null && link.StartsWith("#") && ids.Contains(link.Substring(1)), "Unresolved glyph.");
         }
         return root;
+    }
+
+    private static void CheckViewport()
+    {
+        var json = Fixture(Formula, 50, "#f4f6ff");
+        var alignments = new[] { BlockVerticalAlignment.Top, BlockVerticalAlignment.Middle, BlockVerticalAlignment.Bottom };
+        var expectedY = new[] { "5", "-5", "-15" };
+        for (var i = 0; i < alignments.Length; i++)
+        {
+            var root = CheckSvg(BlockSvg.Export(json, 70, 30, alignments[i]));
+            Check((string)root.Attribute("viewBox") == "0 0 70 30", "Viewport size does not match.");
+            var clip = root.Element(Svg + "defs").Element(Svg + "clipPath");
+            var bounds = clip.Element(Svg + "rect");
+            Check((string)bounds.Attribute("x") == "5" && (string)bounds.Attribute("y") == "5" &&
+                  (string)bounds.Attribute("width") == "60" && (string)bounds.Attribute("height") == "20",
+                "Viewport clip does not respect padding.");
+            var group = root.Element(Svg + "g");
+            Check((string)group.Attribute("clip-path") == "url(#" + (string)clip.Attribute("id") + ")", "Missing viewport clip.");
+            var content = group.Element(Svg + "svg");
+            Check((string)content.Attribute("x") == "5" && (string)content.Attribute("y") == expectedY[i],
+                "Incorrect placement in the clipped viewport.");
+            Check((string)content.Attribute("viewBox") == "0 0 100 40" &&
+                  (string)content.Attribute("width") == "100" && (string)content.Attribute("height") == "40",
+                "The viewport must not scale the authored content.");
+            var rectangles = root.Elements(Svg + "rect").ToArray();
+            Check((string)rectangles[0].Attribute("fill") == "#f4f6ff" &&
+                  (string)rectangles[0].Attribute("width") == "70" && (string)rectangles[0].Attribute("height") == "30",
+                "Frame fill must cover the whole clipped viewport.");
+            Check((string)rectangles[1].Attribute("width") == "68" && (string)rectangles[1].Attribute("height") == "28" &&
+                  (string)rectangles[1].Attribute("stroke-width") == "2", "Border must fit inside the clipped viewport.");
+        }
+
+        var taller = CheckSvg(BlockSvg.Export(json, null, 75, BlockVerticalAlignment.Bottom));
+        Check((string)taller.Attribute("viewBox") == "0 0 110 75" &&
+              (string)taller.Element(Svg + "g").Element(Svg + "svg").Attribute("y") == "30",
+            "Automatic width and bottom placement in a taller viewport do not match.");
+        var narrow = CheckSvg(BlockSvg.Export(json, 1, null));
+        Check((string)narrow.Attribute("viewBox") == "0 0 1 50" &&
+              (string)narrow.Descendants(Svg + "clipPath").First().Element(Svg + "rect").Attribute("width") == "0" &&
+              (string)narrow.Elements().Last().Attribute("fill") == "#203040",
+            "A narrow viewport must clamp the clip and border to its edges.");
+        RejectViewport(json, 0, 30, BlockVerticalAlignment.Top);
+        RejectViewport(json, 70, 14401, BlockVerticalAlignment.Top);
+        RejectViewport(json, 70, Double.NaN, BlockVerticalAlignment.Top);
+        RejectViewport(json, 70, 30, (BlockVerticalAlignment)17);
     }
 
     [STAThread]
@@ -80,6 +132,7 @@ internal static class BlockSvgTests
         Reject(Fixture(Formula.Replace("</svg>", "<script/></svg>"), 50, ""));
         Reject(Fixture("<!DOCTYPE svg>" + Formula, 50, ""));
         Reject(Fixture(Formula.Replace("viewBox='0 0 20 10'", "viewBox='0 0 0 10'"), 50, ""));
+        CheckViewport();
         Console.WriteLine("BlockSvg geometry, outlines, local references and rejection checks passed.");
 
         if (args.Length == 2)

@@ -52,6 +52,9 @@ test('a MathJax SVG keeps the entire inline formula and scales its baseline in p
   assert.equal(svg.querySelectorAll('[data-c="3D"]').length,1);
   assert.equal(svg.querySelectorAll('[data-c="32"]').length,1);
   assert.doesNotMatch(small.svg,/vertical-align/);
+  const outlined=await render({...request,outlineOnly:true});
+  assert.equal(outlined.widthPt,small.widthPt);
+  assert.match(outlined.svg,/fill="#2359bf"/);
   await assert.rejects(render({...request,latex:String.raw`\frac{x}`}),/Missing argument/);
   assert.equal((await render(request)).svg,small.svg);
 });
@@ -91,4 +94,45 @@ test('renderers on one runtime serialize font changes and recover from a failed 
   const {widthPt,heightPt,depthPt}=await rendered;
   assert.deepEqual({widthPt,heightPt,depthPt},{widthPt:12,heightPt:10,depthPt:2.5});
   assert.deepEqual(calls,['select alternate','reset','render alternate','select default','reset','render default']);
+});
+
+test('outline export keeps geometry, removes hyperlinks and rejects non-portable SVG',async t=>{
+  const {Window}=await import('happy-dom');
+  const window=new Window();
+  t.after(()=>window.happyDOM.abort());
+  const render=createFormulaSvgRenderer({
+    runtime:{
+      startup:{promise:Promise.resolve()},
+      texReset(){},
+      async tex2svgPromise(content){
+        const container=window.document.createElement('mjx-container');
+        container.innerHTML=`<svg viewBox="0 -750 1200 1000" style="vertical-align:-.25ex" role="img" focusable="false">${content}</svg>`;
+        return container;
+      },
+    },
+    serializeSvg:svg=>new window.XMLSerializer().serializeToString(svg),
+  });
+  const request={
+    latex:'<defs><path id="glyph" d="M0 0h4"/></defs><a href="https://example.com"><svg><use href="#glyph"/></svg></a>',
+    fontSizePt:10,color:'#123456',
+  };
+  const parse=result=>new window.DOMParser().parseFromString(result.svg,'image/svg+xml').documentElement;
+  const generic=await render(request);
+  assert.ok(parse(generic).querySelector('a[href]'));
+  const outlined=await render({...request,outlineOnly:true});
+  const svg=parse(outlined);
+  assert.deepEqual([outlined.widthPt,outlined.heightPt,outlined.depthPt],[generic.widthPt,generic.heightPt,generic.depthPt]);
+  assert.equal(svg.getAttribute('fill'),'#123456');
+  assert.equal(svg.querySelector('svg use')?.getAttribute('href'),'#glyph');
+  assert.equal(svg.querySelector('a'),null);
+  for(const attribute of ['style','role','focusable'])assert.equal(svg.hasAttribute(attribute),false);
+  for(const latex of ['<text>漢</text>','<image href="example.svg"/>','<foreignObject/>']){
+    await assert.rejects(render({...request,latex,outlineOnly:true}),/cannot be exported as SVG outlines/);
+  }
+  for(const latex of ['<use href="https://example.com/glyph.svg#glyph"/>','<path fill="url(https://example.com/paint.svg#fill)"/>']){
+    await assert.rejects(render({...request,latex,outlineOnly:true}),/external reference/);
+  }
+  assert.ok(parse(await render({...request,latex:'<text>漢</text>'})).querySelector('text'));
+  await assert.rejects(render({...request,outlineOnly:true,color:'rebeccapurple'}),/six-digit hex/);
+  assert.equal(parse(await render({...request,outlineOnly:true,color:undefined})).getAttribute('fill'),'#000000');
 });

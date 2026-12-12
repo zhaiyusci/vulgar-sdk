@@ -6,7 +6,6 @@ export type MathHostHooks=MathEditorHooks;
 
 /** Document integration adds file operations; the math component sees only MathDocumentAdapter. */
 export interface DocumentHost extends MathDocumentAdapter {
-  isCollaborationGuest?():boolean;
   persist():void;
   exportLatex():string;
   exportMarkdown():string;

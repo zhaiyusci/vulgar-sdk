@@ -4,6 +4,8 @@ The C ABI embeds an auto-height content block, mixed document or single formula 
 
 Use `vn_create_with_options(mode, assets, parent, "{\"features\":{\"equationNumbering\":false}}")` to open an editor with equation numbering disabled. The same option applies to its PDF, SVG and content block exports. `vn_create` uses the default enabled setting.
 
+The same JSON object accepts three independent booleans: `excalidraw`, `mermaid` and `citations`. Each defaults to false. To enable just citation formatting, pass `{"features":{"citations":true}}`. Set `features.mathFonts` to `"default"` or `"all"` to select the math font policy. These options are available starting with v0.4.0.
+
 ## Build on Windows
 
 Use a C and C++17 toolchain, CMake 3.21 or newer, and a matching Qt 6.8+ kit with Widgets, WebEngineWidgets, Network and PDF, including their dependencies. Run the following commands from the SDK repository root in a Qt developer shell. Set `QtPrefix` to your kit's installation directory.

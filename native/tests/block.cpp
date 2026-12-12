@@ -66,8 +66,10 @@ int main(int argc,char **argv){
         check(vn_measure_equation_count(ed,&count) && count==2,"Independent count failed.");
         check(!vn_create_with_options(VN_BLOCK,argv[1],0,R"({"features":{"equationNumbering":"false"}})"),
               "Invalid host feature type accepted.");
+        check(!vn_create_with_options(VN_BLOCK,argv[1],0,R"({"features":{"citations":1}})"),
+              "Invalid citations option accepted.");
         const std::unique_ptr<vn_editor,decltype(&vn_destroy)> restricted(
-            vn_create_with_options(VN_BLOCK,argv[1],0,R"({"features":{"equationNumbering":false}})"),&vn_destroy);
+            vn_create_with_options(VN_BLOCK,argv[1],0,R"({"features":{"equationNumbering":false,"excalidraw":false,"mermaid":false,"citations":true,"mathFonts":"default"}})"),&vn_destroy);
         check(restricted && vn_load(restricted.get(),snapshot.constData()),"Could not reopen in the unnumbered host.");
         check(vn_measure_equation_count(restricted.get(),&count) && count==0,"Restricted block still counts equations.");
         const auto vector=QJsonDocument::fromJson(take(vn_export_vector_block(restricted.get()))).object();

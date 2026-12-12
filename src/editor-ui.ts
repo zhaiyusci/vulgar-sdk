@@ -20,7 +20,7 @@ let instanceNumber=0;
 export function createMathEditor(options:MathEditorOptions):MathEditor {
   const elements=options.elements,document=elements.preview.ownerDocument,window=document.defaultView!;
   const blockEditor=document.body.dataset.embeddedEditor==='block';
-  const literalSource=blockEditor||document.body.dataset.embeddedEditor==='formula';
+  const literalSource=blockEditor||options.literalSource===true;
   const {HTMLElement,HTMLTextAreaElement,HTMLSelectElement,Node,Element}=window;
   function eventElement(event:Event):Element {
     const target=event.target;
@@ -286,7 +286,7 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     inputEdit = null;
     editing = false;
     model.pendingFont=undefined;
-    if (cancel && sessionStart && !flow?.isCollaborating?.()) { model.record(); model.restore(sessionStart); }
+    if (cancel && sessionStart) { model.record(); model.restore(sessionStart); }
     sessionStart = null; input.hidden = true; update();
   }
   function insertStructure(type:string) {
@@ -980,7 +980,7 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     if(explicit)model.record();
     return model.commitSourceInput(converted.model.root.items,converted.declaration);
   }
-  /** Preserve an IME draft before permission/connection loss without publishing it. */
+  /** Capture an in-progress IME draft for the formula session. */
   function pendingMathSnapshot(){
     if(!editing||input.value===model.projection()||!formula.dataset.mathId)return undefined;
     const draft=new EditorModel();draft.restore(model.snapshot());

@@ -1,5 +1,5 @@
 export interface JSONContent { type?:string; text?:string; attrs?:Record<string,any>; marks?:{type:string;attrs?:Record<string,any>}[]; content?:JSONContent[] }
-import {equationNumberingEnabled} from './host-features';
+import {equationNumberingEnabled,hostFeatures} from './host-features';
 import {EditorModel} from './editor-model';
 import {referenceTex,validReferenceKey,type ReferenceNode} from './references';
 import {validCitationKey} from './bibtex';
@@ -62,14 +62,19 @@ export function documentLatex(node:JSONContent,formatMath:(source:string)=>strin
   // This fragment is produced only by the Plate-to-TeX adapter, never stored.
   if(node.type==='latexFragment')return node.text||'';
   if(node.type==='toc')return '\\tableofcontents\n\n';
-  if(node.type==='texReference')return referenceTex(node.attrs as ReferenceNode);
-  if(node.type==='bibliographyEntry')return '';
+  if(node.type==='texReference'){
+    const source=referenceTex(node.attrs as ReferenceNode);
+    return node.attrs?.command==='cite'&&!hostFeatures.citations?escapeText(source):source;
+  }
+  if(node.type==='bibliographyEntry'&&hostFeatures.citations)return '';
   const body=(node.content||[]).map(child=>documentLatex(child,formatMath)).join('');
   const label=node.attrs?.texLabel;
   if(label!==undefined&&!validReferenceKey(label))throw Error('Invalid label');
   const labelTex=label?'\\label{'+label+'}':'';
   if(node.type==='texLabel')return labelTex;
+  if(node.type==='bibliographyEntry')return body+'\n\n';
   if(node.type==='doc'){
+    if(!hostFeatures.citations)return body;
     const entries:JSONContent[]=[];
     const collect=(n:JSONContent)=>{if(n.type==='bibliographyEntry')entries.push(n);else n.content?.forEach(collect);};collect(node);
     const bibliography=entries.map(entry=>{

@@ -84,6 +84,25 @@ async function check() {
     checkStyle(JSON.parse(saved));
     const original=await editor.exportBlock();
     await checkPreview(original,before);
+    const fixedHeight=original.heightPt-12;
+    for(const [verticalAlign,offset] of [['top',0],['middle',-6],['bottom',-12]]){
+      editor.setPreviewFrame({heightPt:fixedHeight,verticalAlign});
+      const clipped=measure(doc);
+      assert(close(clipped.height,fixedHeight*4/3),'Incorrect fixed preview height.');
+      assert(close(clipped.main[1],(sample.paddingPt+offset)*4/3),'Incorrect '+verticalAlign+' alignment.');
+      const clip=doc.querySelector('#blockPreviewClip');
+      assert(doc.defaultView.getComputedStyle(clip).overflow==='clip'&&
+        close(clip.getBoundingClientRect().height,(fixedHeight-2*sample.paddingPt)*4/3),'Preview did not crop inside the padding.');
+    }
+    assert(!editor.isDirty()&&editor.save()===saved,'Preview frame changed the saved block.');
+    const croppedPreview=await editor.exportVectorBlock();
+    assert(croppedPreview.heightPt===original.heightPt&&croppedPreview.contentHeightPt===original.contentHeightPt,
+      'Preview frame altered the natural vector export.');
+    let invalidFrame=false;
+    try{editor.setPreviewFrame({heightPt:0});}catch{invalidFrame=true;}
+    assert(invalidFrame&&close(measure(doc).height,fixedHeight*4/3),'Invalid height altered the preview.');
+    editor.setPreviewFrame(null);
+    compareLayout(before,measure(doc));
     editor.setStyle({fontSize:24});
     await editor.settle();
     const enlarged=await editor.exportBlock();

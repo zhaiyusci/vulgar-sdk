@@ -1,5 +1,5 @@
 import {mathFonts,type MathFont} from './mathjax-font-assets';
-export {mathFonts,mathFontBase,mathFontOrDefault,type MathFont} from './mathjax-font-assets';
+export {availableMathFonts,mathFonts,mathFontBase,mathFontOrDefault,type MathFont} from './mathjax-font-assets';
 export interface DocumentTypography {bodyFont:string;bodyPt:number;mathFont:MathFont;mathPt:number|null}
 export const defaultTypography:DocumentTypography={bodyFont:'',bodyPt:12,mathFont:'mathjax-newcm',mathPt:null};
 

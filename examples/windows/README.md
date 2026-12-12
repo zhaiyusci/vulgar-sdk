@@ -16,6 +16,10 @@
 
 运行 `VulgarDemo.exe --no-equation-numbers` 可体验禁用公式编号的宿主。两个编辑模式和导出共用这项设置，窗口标题会显示「无公式编号」。
 
+v0.4.0 示例还接受 `--excalidraw`、`--mermaid` 和 `--citations`，可组合使用。例如，运行 `VulgarDemo.exe --citations` 后打开「长文档示例」，即可试用仅启用引文的宿主。
+
+运行 `VulgarDemo.exe --default-math-font` 可仅使用 New Computer Modern。省略此参数可使用全部数学字体。
+
 ## 从源码构建
 
 在 SDK 仓库根目录运行以下 PowerShell 命令。构建网页资源时需要 Node.js 和 npm。桌面壳使用 Windows 自带的 64 位 .NET Framework C# 编译器。

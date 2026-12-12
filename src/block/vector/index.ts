@@ -23,7 +23,7 @@ const editingUi=[
   '.slate-dropLine','.slate-selection-area','[data-slot="block-selection"]','[role="toolbar"]',
   '[data-slate-spacer]','[data-slate-placeholder]','[data-empty-text="true"]','[data-slate-zero-width]',
   '[data-resizing]','[class~="group/resize"]','.math-caret','.document-zoom-controls',
-  '.document-zoom-dock','.collaboration-selection-group','.collaboration-cursor',
+  '.document-zoom-dock',
 ].join(',');
 
 const paintedRect=(rect:DOMRect)=>rect.width>0&&rect.height>0;

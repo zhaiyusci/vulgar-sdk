@@ -1,3 +1,4 @@
+import {hostFeatures} from '@/host-features';
 import {useEditorSelector} from 'platejs/react';
 import type {TElement} from 'platejs';
 import {bibliographyItems} from '@/references';
@@ -7,6 +8,10 @@ import {BibliographyText} from './bibliography-text';
 
 /** Generated references are read-only views; their source stays outside prose. */
 export function BibtexBibliography({beforeNode,afterNode}:{beforeNode?:TElement;afterNode?:TElement}){
+  return hostFeatures.citations?<GeneratedBibliography beforeNode={beforeNode} afterNode={afterNode} />:null;
+}
+
+function GeneratedBibliography({beforeNode,afterNode}:{beforeNode?:TElement;afterNode?:TElement}){
   const libraries=useBibliographyLibraries(),style=useBibliographyStyle();
   const {entries,heading,standalone}=useEditorSelector(editor=>{
     const items=bibliographyItems(editor.children,libraries,style),editable=items.filter(item=>!item.libraryId);

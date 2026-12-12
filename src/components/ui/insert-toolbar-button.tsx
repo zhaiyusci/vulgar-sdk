@@ -1,4 +1,5 @@
 import {useContext} from 'react';
+import {hostFeatures} from '@/host-features';
 import {HostContext} from '../../plate-editor-context';
 'use client';
 
@@ -207,7 +208,7 @@ export function InsertToolbarButton(props: DropdownMenuProps) {
       >
         {groups.map(({ group, items: nestedItems }) => (
           <ToolbarMenuGroup key={group} label={group}>
-            {nestedItems.map(({ icon, label, value, onSelect }) => (
+            {nestedItems.filter(item => item.value !== KEYS.excalidraw || hostFeatures.excalidraw).map(({ icon, label, value, onSelect }) => (
               <DropdownMenuItem
                 key={value}
                 className="min-w-[180px]"

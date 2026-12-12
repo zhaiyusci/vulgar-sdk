@@ -22,6 +22,9 @@ body>h2,#documentHome,#documentZoomDock[hidden]{display:none!important}
 #documentZoomDock .document-zoom-controls>button:hover:not(:disabled){background:#e6eff2}
 #preview::after{content:'';position:absolute;inset:0;box-sizing:border-box;box-shadow:inset 0 0 0 var(--block-border-size,0pt) var(--block-border-color,#64748b);pointer-events:none}
 #preview #plateMount{position:absolute;top:var(--block-padding,0pt);left:var(--block-padding,0pt);width:calc(100% - 2 * var(--block-padding,0pt))!important;display:flow-root}
+#blockPreviewClip{display:contents}
+#preview[data-fixed-preview-frame] #blockPreviewClip{display:block;position:absolute;top:var(--block-padding,0pt);left:var(--block-padding,0pt);width:calc(100% - 2 * var(--block-padding,0pt));overflow:clip}
+#preview[data-fixed-preview-frame] #plateMount{top:var(--block-preview-offset,0pt);left:0;width:100%!important}
 #plateMount,#plateMount .document-zoom-surface{width:100%!important;max-width:none!important;min-height:0!important;height:auto!important;zoom:1!important}
 #plateMount > .ignore-click-outside\/toolbar,#plateMount [data-slate-editor]{height:auto!important;max-height:none!important;overflow:visible!important}
 #plateMount [data-slate-editor]{padding:0!important;min-height:0!important;line-height:var(--block-leading,1.2)!important;color:var(--block-color,#202124)!important}

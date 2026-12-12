@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 const assert = require('node:assert/strict');
 const {once} = require('node:events');
+const {readFileSync} = require('node:fs');
+const path = require('node:path');
 const {chromium} = require('playwright');
 const {createDemoServer} = require('./demo.cjs');
 
@@ -180,6 +182,66 @@ async function checkFormulaWorkspace(page) {
   assert.ok(fits,'The end of a long inline formula should remain visible on the sheet.');
 }
 
+async function checkStandaloneFormula(page, origin) {
+  // Host the full formula page, with its file toolbar and keyboard shortcuts.
+  const url = origin+'/assets/standalone-formula.html?locale=en';
+  const html = readFileSync(path.join(__dirname,'../math-editor.html'),'utf8')
+    .replace('src="standalone-math-editor.js"','src="formula.js"');
+  await page.route(url, route => route.fulfill({contentType:'text/html; charset=utf-8',body:html}));
+  await page.setViewportSize({width:1120,height:690});
+  await page.goto(url);
+  await page.waitForFunction(() => window.vulgarEditor?.version === 1);
+  const edit = latex => page.evaluate(async source => {
+    const editor = window.vulgarEditor;
+    editor.latex(source,{display:false,mathFont:'mathjax-lete'});
+    editor.focus();
+    await editor.settle();
+  },latex);
+  await edit('x');
+  await page.keyboard.press('End');
+  await page.keyboard.insertText('\\iWiW');
+  await checkColumns(page,'\\iWiW');
+
+  await edit('x+y');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Shift+ArrowLeft');
+  const colorButton = page.getByRole('button',{name:'Formula color',exact:true});
+  const palette = page.getByRole('dialog',{name:'Formula color',exact:true});
+  const source = () => page.evaluate(() => window.vulgarEditor.content().source);
+  await colorButton.click();
+  await palette.getByRole('combobox',{name:'Color target'}).selectOption('background');
+  await palette.locator('[data-math-color="#FFFF00"]').click();
+  assert.equal(await source(),'x+\\bbox[0px,#FFFF00]{y}');
+  assert.equal(await page.locator('#mathInput').evaluate(input => input === document.activeElement),true);
+  await page.keyboard.press('ControlOrMeta+z');
+  assert.equal(await source(),'x+y');
+  await page.keyboard.press('ControlOrMeta+y');
+  assert.equal(await source(),'x+\\bbox[0px,#FFFF00]{y}');
+  await colorButton.click();
+  await palette.getByRole('button',{name:'Remove background',exact:true}).click();
+  assert.equal(await source(),'x+y');
+
+  await colorButton.click();
+  await palette.getByRole('combobox',{name:'Color target'}).selectOption('text');
+  await palette.locator('[data-math-color="#0000FF"]').click();
+  assert.equal(await source(),'x+\\textcolor[RGB]{0,0,255}{y}');
+
+  await page.evaluate(() => {
+    window.testFormulaFiles = {opened:0,written:''};
+    window.showOpenFilePicker = async () => { window.testFormulaFiles.opened++; return []; };
+    window.showSaveFilePicker = async () => ({
+      name:'formula.vulgar-math',
+      async createWritable() {
+        return {async write(data) { window.testFormulaFiles.written = data; },async close() {}};
+      },
+    });
+  });
+  await page.keyboard.press('ControlOrMeta+s');
+  await page.waitForFunction(() => window.testFormulaFiles.written && !window.vulgarEditor.isDirty());
+  await page.keyboard.press('ControlOrMeta+o');
+  await page.waitForFunction(() => window.testFormulaFiles.opened === 1);
+}
+
 async function checkSingle(page) {
   const result = await page.evaluate(async () => {
     const sdk = await import('/client/index.js');
@@ -263,6 +325,94 @@ async function checkRestrictedTags(page) {
   for (const rendered of tagged) assert.deepEqual(rendered, plain);
 }
 
+async function checkMathFontPolicy(page) {
+  const restrictedRequests = new Set();
+  const recordFont = request => {
+    const font = new URL(request.url()).pathname.match(/\/vendor\/(mathjax-[a-z0-9]+)\//)?.[1];
+    if (!font || ['mathjax-bboldx','mathjax-mhchem'].includes(font)) return;
+    for (let frame=request.frame();frame;frame=frame.parentFrame()) {
+      if (new URL(frame.url() || 'about:blank').searchParams.get('mathFonts') === 'default') {
+        restrictedRequests.add(font);
+        break;
+      }
+    }
+  };
+  page.on('request',recordFont);
+  try {
+    const result = await page.evaluate(async () => {
+      const sdk = await import('/client/index.js');
+      const options = mathFonts => ({baseUrl:'/assets/',features:{mathFonts}});
+      const host = () => document.body.appendChild(document.createElement('div'));
+      const restricted = await sdk.mountFormulaEditor(host(),options('default'));
+      const block = await sdk.mountBlockEditor(host(),options('default'));
+      const all = await sdk.mountFormulaEditor(host(),options('all'));
+      const svg = await sdk.createSvgRenderer(options('default')), reference = await sdk.createSvgRenderer(options('all'));
+      const print = await sdk.createPrintRenderer(options('default'));
+      const latex = 'E=mc^2';
+      const runtime = editor => editor.frame.contentWindow.MathJax.startup.output.font.constructor.NAME;
+      async function outlines(renderer,font) {
+        const {svg:markup} = await renderer.formula({latex,mathFont:font,display:true,fontSizePt:18});
+        const root = new DOMParser().parseFromString(markup,'image/svg+xml');
+        return Array.from(root.querySelectorAll('path'),path => path.getAttribute('d'));
+      }
+      async function printFamilies(html) {
+        const frame = document.createElement('iframe');
+        try {
+          const loaded = new Promise(resolve => {frame.onload=resolve;});
+          frame.srcdoc=html;document.body.append(frame);
+          await loaded;await frame.contentDocument.fonts.ready;
+          return [...new Set(Array.from(frame.contentDocument.querySelectorAll('mjx-c'),el =>
+            frame.contentWindow.getComputedStyle(el,'::before').fontFamily))];
+        } finally {frame.remove();}
+      }
+      try {
+        all.latex(latex,{display:true,mathFont:'mathjax-fira'});
+        await all.settle();
+        const oldFile = all.save();
+        restricted.load(oldFile);
+        restricted.setMathFont('mathjax-lete');
+        restricted.setMathFont('mathjax-newcm');
+        await restricted.settle();
+        block.loadBlock({latex,mathFont:'mathjax-fira'});
+        block.setStyle({mathFont:'mathjax-newcm',paddingPt:6});
+        await block.settle();
+        const readOnlyFont = block.frame.contentDocument.querySelector('#mathFont');
+        const layout={widthPt:300};
+        const savedSettings = JSON.parse(restricted.save());
+        const nativePrint = await printFamilies(await print.formula({nativeJson:oldFile},layout));
+        const editorPrint = await printFamilies(await restricted.print(layout));
+        const before = runtime(all);
+        all.setMathFont('mathjax-stix2');
+        await all.settle();
+        return {
+          choices:Array.from(readOnlyFont.options,option=>option.value),disabled:readOnlyFont.disabled,
+          savedBlockFont:block.saveBlock().mathFont, savedFont:savedSettings.mathFont, live:runtime(restricted), before, after:runtime(all),
+          nativePrint,editorPrint,restrictedOutlines:await outlines(svg,'mathjax-fira'),
+          newcm:await outlines(reference,'mathjax-newcm'), fira:await outlines(reference,'mathjax-fira'),
+        };
+      } finally {
+        for (const handle of [restricted,block,all,svg,reference,print]) handle.dispose();
+      }
+    });
+    assert.equal(result.disabled,true);
+    assert.deepEqual(result.choices,['mathjax-newcm']);
+    assert.equal(result.savedFont,'mathjax-fira');
+    assert.equal(result.savedBlockFont,'mathjax-fira');
+    assert.equal(result.live,'MathJaxNewcm');
+    assert.equal(result.before,'MathJaxFira');
+    assert.equal(result.after,'MathJaxStix2');
+    assert.ok(result.newcm.length);
+    assert.deepEqual(result.restrictedOutlines,result.newcm);
+    assert.notDeepEqual(result.fira,result.newcm);
+    for (const families of [result.nativePrint,result.editorPrint]) {
+      assert.ok(families.length && families.every(family => /NCM/i.test(family)), JSON.stringify(families));
+    }
+    assert.deepEqual([...restrictedRequests],['mathjax-newcm']);
+  } finally {
+    page.off('request',recordFont);
+  }
+}
+
 async function main() {
   const server = createDemoServer();
   let browser;
@@ -315,11 +465,13 @@ async function main() {
         await checkFormulaWorkspace(page);
       }
     }
+    await checkStandaloneFormula(page,origin);
     await page.goto(origin+'/host');
     await checkSingle(page);
     await checkRestrictedTags(page);
+    await checkMathFontPolicy(page);
     assert.deepEqual(errors,[]);
-    console.log('Passed lazy previews, monospace source, chemistry, CJK, all 12 math fonts, saved formulas, print and SVG.');
+    console.log('Passed lazy previews, monospace source, formula colors, chemistry, CJK, all 12 math fonts, saved formulas, print and SVG.');
   } finally {
     if (browser) await browser.close();
     server.closeAllConnections();

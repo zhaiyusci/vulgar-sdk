@@ -77,7 +77,7 @@ async function exerciseClient(source) {
     return {captured, narrow, wide, formula};
   });
   const svg = await use(await sdk.createSvgRenderer(options), renderer =>
-    renderer.formula({latex: single.content.source, fontSizePt: 18, color: '#2359bf'}));
+    renderer.formula({latex: single.content.source, fontSizePt: 18, color: '#2359bf', outlineOnly: true}));
   return {layout: mixed.layout, livePrint: mixed.print, content: single.content, print, svg};
 }
 
@@ -113,6 +113,8 @@ async function main() {
     assert.equal(print.formula.formulas, 1);
     assert.ok(svg.widthPt > 0 && svg.heightPt > 0 && svg.depthPt > 0);
     assert.match(svg.svg, /<path/);
+  assert.match(svg.svg, /fill="#2359bf"/);
+  assert.doesNotMatch(svg.svg, /<(?:text|image|foreignObject)\b/);
     assert.equal(await page.locator('iframe').count(), 0);
     assert.deepEqual(errors, []);
     console.log('Passed browser checks for both editors, mixed print layout, SVG and disposal.');

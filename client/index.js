@@ -59,10 +59,18 @@ async function openFrame(container, page, { baseUrl = './assets/', locale, featu
     if (features === null || typeof features !== 'object' || Array.isArray(features)) {
       throw new TypeError('Expected a features object.');
     }
-    if (features.equationNumbering !== undefined && typeof features.equationNumbering !== 'boolean') {
-      throw new TypeError('features.equationNumbering must be a boolean.');
+    for (const key of ['equationNumbering', 'excalidraw', 'mermaid', 'citations']) {
+      const value = features[key];
+      if (value === undefined) continue;
+      if (typeof value !== 'boolean') throw new TypeError('features.' + key + ' must be a boolean.');
+      url.searchParams.set(key, value ? '1' : '0');
     }
-    if (features.equationNumbering === false) url.searchParams.set('equationNumbering', '0');
+    if (features.mathFonts !== undefined) {
+      if (features.mathFonts !== 'all' && features.mathFonts !== 'default') {
+        throw new TypeError("features.mathFonts must be 'default' or 'all'.");
+      }
+      url.searchParams.set('mathFonts', features.mathFonts);
+    }
   }
   frame.src = url.href;
   if (name === 'vulgarEditor') {

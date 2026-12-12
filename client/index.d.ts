@@ -3,6 +3,14 @@
 export interface EditorFeatures {
   /** Enable equation numbers in editing and typeset output. Defaults to true. */
   equationNumbering?: boolean;
+  /** Allow editing and rendering Excalidraw scenes. Defaults to false. */
+  excalidraw?: boolean;
+  /** Allow Mermaid diagrams in documents. Defaults to false. */
+  mermaid?: boolean;
+  /** Resolve citations and format the bibliography. Defaults to false. */
+  citations?: boolean;
+  /** 'default' restricts typesetting to New Computer Modern. Defaults to 'all'. */
+  mathFonts?: 'default' | 'all';
 }
 
 export interface FrameOptions {
@@ -118,6 +126,8 @@ export interface SvgRequest {
   fontSizePt: number;
   display?: boolean;
   color?: string;
+  /** Require self-contained outlines, with an optional six-digit hex color. */
+  outlineOnly?: boolean;
 }
 
 export interface SvgResult {
@@ -192,6 +202,11 @@ export interface BlockLayout extends BlockSnapshot {
 }
 export interface RenderedBlock extends BlockLayout { html: string }
 export interface VectorBlock extends BlockLayout { vectorScene: BlockVectorScene }
+export interface BlockPreviewFrame {
+  /** Visible outer height including padding, from 1 to 14400 points. */
+  heightPt: number;
+  verticalAlign?: 'top' | 'middle' | 'bottom';
+}
 export interface BlockEditor extends DocumentEditor {
   /** Accepts a saved block string or native .vulgar JSON. */
   load(json: string): void;
@@ -201,6 +216,8 @@ export interface BlockEditor extends DocumentEditor {
   saveBlock(): BlockSnapshot;
   setStyle(patch: Partial<BlockStyle>): void;
   getStyle(): BlockStyle;
+  /** Crop only the live preview. Pass null to restore the automatic height. */
+  setPreviewFrame(frame: BlockPreviewFrame | null): void;
   /** Subscribe to user edits only. Returns an unsubscribe function. */
   onStyleChange(listener: (style: BlockStyle) => void): () => void;
   setFontCatalog(fonts: readonly string[]): void;

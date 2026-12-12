@@ -215,15 +215,25 @@ vn_editor *vn_create(vn_mode mode,const char *assets,uintptr_t parent) {
 }
 vn_editor *vn_create_with_options(vn_mode mode,const char *assets,uintptr_t parent,const char *options_json) {
     try {
-        bool allowEquationNumbers = true;
+        QUrlQuery featureQuery;
         if (options_json) {
             const auto options = QJsonDocument::fromJson(QByteArray(options_json));
             require(options.isObject(), "Expected a JSON object for editor options.");
             const auto features = options.object().value("features");
             require(features.isUndefined() || features.isObject(), "Expected a features object.");
-            const auto numbering = features.toObject().value("equationNumbering");
-            require(numbering.isUndefined() || numbering.isBool(), "features.equationNumbering must be a boolean.");
-            allowEquationNumbers = numbering.toBool(true);
+            const auto settings = features.toObject();
+            for (const auto key : {"equationNumbering", "excalidraw", "mermaid", "citations"}) {
+                const auto value = settings.value(key);
+                if (value.isUndefined()) continue;
+                require(value.isBool(), QString("features.%1 must be a boolean.").arg(key));
+                featureQuery.addQueryItem(key, value.toBool() ? "1" : "0");
+            }
+            const auto fonts = settings.value("mathFonts");
+            if (!fonts.isUndefined()) {
+                const auto fontMode = fonts.toString();
+                require(fontMode == "default" || fontMode == "all", "features.mathFonts must be 'default' or 'all'.");
+                featureQuery.addQueryItem("mathFonts", fontMode);
+            }
         }
         initialize();
         require(mode==VN_FORMULA || mode==VN_DOCUMENT || mode==VN_BLOCK,"Unknown editor mode.");
@@ -232,11 +242,7 @@ vn_editor *vn_create_with_options(vn_mode mode,const char *assets,uintptr_t pare
         auto ed=std::make_unique<vn_editor>();
         ed->mode=mode;ed->view=new QWebEngineView;
         auto url=ed->assets.open(QFileInfo(path).absolutePath(),QFileInfo(path).fileName());
-        if (!allowEquationNumbers) {
-            QUrlQuery query(url);
-            query.addQueryItem("equationNumbering", "0");
-            url.setQuery(query);
-        }
+        if (!featureQuery.isEmpty()) url.setQuery(featureQuery);
         auto *page=new EditorPage(&ed->profile,url,ed->view);
         ed->view->setPage(page);
         ed->view->resize(950,650);

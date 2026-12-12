@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Dynamic output switching and CHTML stylesheet restoration adapted from
 // Tormulaext's web/mathjax-font.ts.
-import {mathFontBase,mathFonts,type MathFont} from './mathjax-font-assets';
+import {mathFontBase,mathFontOrDefault,mathFonts,type MathFont} from './mathjax-font-assets';
 import type {OutputFont} from './mathjax-font-types';
 import {installUnicodeFontVariants} from './mathjax-unicode-fonts';
 
@@ -38,7 +38,7 @@ export function selectMathFont(font:MathFont,doc:Document):Promise<void>{
     state={current:'mathjax-newcm',outputs:new Map(),switching:Promise.resolve()};
     states.set(runtime,state);
   }
-  const next=state.switching.then(()=>switchFont(runtime,state,font,doc));
+  const next=state.switching.then(()=>switchFont(runtime,state,mathFontOrDefault(font),doc));
   // A failed request must not prevent a later selection from recovering.
   state.switching=next.catch(()=>{});
   return next;

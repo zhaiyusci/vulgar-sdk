@@ -1,14 +1,21 @@
+import {hostFeatures} from '@/host-features';
 import {flushSync} from 'react-dom';
 import {NodeApi} from 'platejs';
 import {LabelMarker} from '@/components/ui/label-marker';
 import {createPlatePlugin,PlateElement,useEditorSelector,useSelected,useFocused,type PlateElementProps} from 'platejs/react';
-import {bibliographyItems,resolveReference,type ReferenceNode} from '@/references';
+import {bibliographyItems,referenceTex,resolveReference,type ReferenceNode} from '@/references';
 import {t} from '@/i18n';
 import {useBibliographyLibraries,useBibliographyStyle} from '@/use-bibliography';
 import {BibtexBibliography} from '@/components/ui/bibtex-bibliography';
 import {ReferencePreview} from '@/components/ui/reference-preview';
 
 function ReferenceElement(props:PlateElementProps){
+  const node=props.element as ReferenceNode;
+  if(node.command==='cite'&&!hostFeatures.citations)return <PlateElement {...props} as="span"><span contentEditable={false}>{referenceTex(node)}</span>{props.children}</PlateElement>;
+  return <LinkedReference {...props} />;
+}
+
+function LinkedReference(props:PlateElementProps){
   const node=props.element as ReferenceNode;
   const libraries=useBibliographyLibraries(),style=useBibliographyStyle();
   const selected=useSelected(),focused=useFocused();
@@ -46,6 +53,11 @@ function ReferenceElement(props:PlateElementProps){
   </PlateElement>;
 }
 function BibliographyElement(props:PlateElementProps){
+  if(!hostFeatures.citations)return <PlateElement {...props} as="p">{props.children}</PlateElement>;
+  return <NumberedBibliographyElement {...props} />;
+}
+
+function NumberedBibliographyElement(props:PlateElementProps){
   const libraries=useBibliographyLibraries();
   const index=useEditorSelector(editor=>bibliographyItems(editor.children,libraries).find(target=>target.node===props.element)?.number,[props.element,libraries]);
   return <PlateElement {...props} as="div" className="mb-3" attributes={{...props.attributes,title:'\\bibitem{'+props.element.citeKey+'}'}}>
