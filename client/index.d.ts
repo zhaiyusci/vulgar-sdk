@@ -3,12 +3,6 @@
 export interface EditorFeatures {
   /** Enable equation numbers in editing and typeset output. Defaults to true. */
   equationNumbering?: boolean;
-  /** Allow editing and rendering Excalidraw scenes. Defaults to false. */
-  excalidraw?: boolean;
-  /** Allow Mermaid diagrams in documents. Defaults to false. */
-  mermaid?: boolean;
-  /** Resolve citations and format the bibliography. Defaults to false. */
-  citations?: boolean;
   /** 'default' restricts typesetting to New Computer Modern. Defaults to 'all'. */
   mathFonts?: 'default' | 'all';
 }

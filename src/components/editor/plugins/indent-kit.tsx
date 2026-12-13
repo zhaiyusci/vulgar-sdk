@@ -22,7 +22,6 @@ export const IndentKit = [
         KEYS.p,
         KEYS.blockquote,
         KEYS.codeBlock,
-        KEYS.toggle,
         KEYS.img,
       ],
     },

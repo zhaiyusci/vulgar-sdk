@@ -193,7 +193,7 @@ function fitPrintBlocks(root:HTMLElement,contentHeight:number):void {
   }
   // A keep-together box larger than a sheet otherwise produces a blank page,
   // an overflow, or browser-dependent clipping. Permit normal fragmentation.
-  for(const block of root.querySelectorAll<HTMLElement>('.document-float,.document-metadata,.document-metadata-entry,tr,[data-bibliography-key]')){
+  for(const block of root.querySelectorAll<HTMLElement>('.document-float,.document-metadata,.document-metadata-entry,tr,[data-endnote-key]')){
     if(block.getBoundingClientRect().height>contentHeight-2)block.classList.add('print-oversize');
   }
   for(const formula of root.querySelectorAll<HTMLElement>('.math-block-node,.display-mount-wrapper')){
@@ -239,7 +239,7 @@ export async function preparePrintHtml(source:HTMLElement,content:HtmlExportOpti
     const title=content.title??source.ownerDocument.title.replace(/^\* /,'');
     return '<!doctype html><html lang="'+escapeHtml(doc.documentElement.lang)+'"><head><meta charset="utf-8">'+
       dimensions+'<meta name="viewport" content="width=device-width,initial-scale=1">'+
-      '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; font-src data:; media-src data:; base-uri \'none\'; form-action \'none\'">'+
+      '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; font-src data:; base-uri \'none\'; form-action \'none\'">'+
       '<title>'+escapeHtml(title)+'</title><style>'+css+'</style></head><body>'+page.outerHTML+'</body></html>';
   });
 }

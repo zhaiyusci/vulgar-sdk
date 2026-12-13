@@ -1,8 +1,7 @@
 export interface JSONContent { type?:string; text?:string; attrs?:Record<string,any>; marks?:{type:string;attrs?:Record<string,any>}[]; content?:JSONContent[] }
-import {equationNumberingEnabled,hostFeatures} from './host-features';
+import {equationNumberingEnabled} from './host-features';
 import {EditorModel} from './editor-model';
 import {referenceTex,validReferenceKey,type ReferenceNode} from './references';
-import {validCitationKey} from './bibtex';
 import {standaloneMathEnvironmentBounds} from './tex-display-environment';
 import {equationLabelInsertionOffset,normalizeEquationTrailingRowSeparator} from './math-equation-numbering';
 
@@ -64,25 +63,14 @@ export function documentLatex(node:JSONContent,formatMath:(source:string)=>strin
   if(node.type==='toc')return '\\tableofcontents\n\n';
   if(node.type==='texReference'){
     const source=referenceTex(node.attrs as ReferenceNode);
-    return node.attrs?.command==='cite'&&!hostFeatures.citations?escapeText(source):source;
+    return node.attrs?.command==='cite'?escapeText(source):source;
   }
-  if(node.type==='bibliographyEntry'&&hostFeatures.citations)return '';
   const body=(node.content||[]).map(child=>documentLatex(child,formatMath)).join('');
   const label=node.attrs?.texLabel;
   if(label!==undefined&&!validReferenceKey(label))throw Error('Invalid label');
   const labelTex=label?'\\label{'+label+'}':'';
   if(node.type==='texLabel')return labelTex;
-  if(node.type==='bibliographyEntry')return body+'\n\n';
-  if(node.type==='doc'){
-    if(!hostFeatures.citations)return body;
-    const entries:JSONContent[]=[];
-    const collect=(n:JSONContent)=>{if(n.type==='bibliographyEntry')entries.push(n);else n.content?.forEach(collect);};collect(node);
-    const bibliography=entries.map(entry=>{
-      if(!validCitationKey(entry.attrs?.citeKey))throw Error('Invalid citation key');
-      return '\\bibitem{'+entry.attrs.citeKey+'} '+(entry.content||[]).map(child=>documentLatex(child,formatMath)).join('').trim();
-    }).join('\n');
-    return body+(entries.length?'\n\\begin{thebibliography}{'+String(entries.length)+'}\n'+bibliography+'\n\\end{thebibliography}\n':'');
-  }
+  if(node.type==='doc')return body;
   if(isMath(node.type)){
     const source=normalizeEquationTrailingRowSeparator(formatMath(node.attrs!.snapshot?mathSource(node.attrs!.snapshot):node.attrs!.texExpression||''));
     const numbered=equationNumberingEnabled&&node.attrs!.numbered!==false;

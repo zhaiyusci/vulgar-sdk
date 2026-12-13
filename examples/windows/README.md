@@ -12,11 +12,9 @@
 | Ctrl+S | 调用当前页面的保存按钮，选择文件名和目录 |
 | Alt+Home | 从长文档返回内容块首页 |
 
-程序将本地 `app` 目录映射到 WebView2 的虚拟主机 `https://vulgar-demo.invalid`，不启动 HTTP 服务。编辑器和渲染器共用浏览器示例的页面与资源，外部导航和弹窗会被拦截。用户配置保存在 `%LOCALAPPDATA%\VulgarSDK\Demo`。
+程序将本地 `app` 目录映射到 WebView2 的虚拟主机 `https://vulgar-demo.invalid`，不启动 HTTP 服务。编辑器和渲染器共用浏览器示例的页面与资源，外部导航、弹窗和网络请求会被拦截。长文档中的 LanguageTool 校对需要单独的服务，请在网页示例中试用。用户配置保存在 `%LOCALAPPDATA%\VulgarSDK\Demo`。
 
 运行 `VulgarDemo.exe --no-equation-numbers` 可体验禁用公式编号的宿主。两个编辑模式和导出共用这项设置，窗口标题会显示「无公式编号」。
-
-v0.4.0 示例还接受 `--excalidraw`、`--mermaid` 和 `--citations`，可组合使用。例如，运行 `VulgarDemo.exe --citations` 后打开「长文档示例」，即可试用仅启用引文的宿主。
 
 运行 `VulgarDemo.exe --default-math-font` 可仅使用 New Computer Modern。省略此参数可使用全部数学字体。
 

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {projectLegacyProse} from './legacy-prose';
 import type {Value} from 'platejs';
 import {isFormula,type FormulaNode} from './plate-document';
 import {referenceTex,type ReferenceNode} from './references';
@@ -25,7 +26,7 @@ export function documentClipboardText(value:Value):string {
     const content=(node.children??[]).map(render).join(node.type==='tr'?'\t':'');
     return content+(['p','h1','h2','h3','h4','h5','h6','blockquote','tr','float_caption','metadata_entry','footnoteDefinition'].includes(node.type)?'\n':'');
   };
-  return value.map(render).join('').replace(/\n$/,'');
+  return projectLegacyProse(value).map(render).join('').replace(/\n$/,'');
 }
 
 export function documentClipboardHtml(value:Value):string {
@@ -46,14 +47,14 @@ export function documentClipboardHtml(value:Value):string {
     const align=['left','center','right','justify'].includes(node.align)?' style="text-align:'+node.align+'"':'';
     return tag?'<'+tag+align+'>'+content+'</'+tag+'>':content;
   };
-  return value.map(render).join('');
+  return projectLegacyProse(value).map(render).join('');
 }
 
 export interface ClipboardMathAnnotation {source:string;display:boolean}
 /** Retain rich HTML while replacing explicit TeX annotations before Plate reads it. */
 export function prepareClipboardHtml(source:string):{html:string;math:Map<string,ClipboardMathAnnotation>} {
   const parsed=new DOMParser().parseFromString(source,'text/html'),math=new Map<string,ClipboardMathAnnotation>();
-  parsed.querySelectorAll('script,style,iframe,object,embed,link,meta').forEach(element=>element.remove());
+  parsed.querySelectorAll('script,style,iframe,object,embed,link,meta,input[type=checkbox]').forEach(element=>element.remove());
   const candidates=parsed.querySelectorAll('[data-vulgar-tex],math,.katex,mjx-container');
   for(const element of candidates){
     if(!parsed.body.contains(element))continue;

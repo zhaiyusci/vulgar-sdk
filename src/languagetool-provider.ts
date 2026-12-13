@@ -1,10 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import type {ProofreadingConnection, ProofreadingIssue} from './proofreading-provider';
+import type {ProofreadingSettings} from './proofreading-settings';
 import {
   ProofreadingError, cancelledProofreading, invalidProofreadingResponse,
   isProofreadingObject, proofreadingServiceError, readProofreadingResponse,
   resolveProofreadingServiceURL,
 } from './proofreading-service';
+
+export type ProofreadingIssue = {
+  start: number;
+  end: number;
+  original: string;
+  replacements: string[];
+  message: string;
+  kind: 'spelling' | 'grammar';
+  context?: {start:number;end:number;original:string};
+};
 
 const MAX_TEXT = 12_000;
 const MAX_ISSUES = 80;
@@ -152,9 +162,8 @@ function parseMatches(text: string, body: string, language: string): Proofreadin
 /** Manually requested LanguageTool diagnostics; this function never edits text. */
 export async function checkLanguageTool(
   text: string,
-  connection: ProofreadingConnection,
+  connection: Pick<ProofreadingSettings, 'languageToolEndpoint' | 'languageToolLanguage'>,
   signal: AbortSignal,
-  _uiLanguage: 'en' | 'zh-CN' = 'en',
 ): Promise<ProofreadingIssue[]> {
   if (signal.aborted) throw cancelledProofreading();
   if (typeof text !== 'string' || text.length > MAX_TEXT) throw new ProofreadingError('The text is too long to proofread in one request.');
@@ -189,7 +198,7 @@ export async function checkLanguageTool(
         method: 'POST', signal: controller.signal, credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer',
         headers: {'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8'}, body: form.toString(),
       });
-      if (!response.ok) throw await proofreadingServiceError(response, controller.signal, '', text);
+      if (!response.ok) throw await proofreadingServiceError(response, controller.signal, text);
       return parseMatches(text, await readProofreadingResponse(response, controller.signal), language);
     };
     return await Promise.race([request(), aborted]);

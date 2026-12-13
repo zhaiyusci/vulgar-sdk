@@ -9,8 +9,5 @@ const defaultFontOnly = options?.get('mathFonts') === 'default'
 export const equationNumberingEnabled = options?.get('equationNumbering') !== '0';
 
 export const hostFeatures = Object.freeze({
-  excalidraw: options?.get('excalidraw') === '1',
-  mermaid: options?.get('mermaid') === '1',
-  citations: options?.get('citations') === '1',
   mathFonts: defaultFontOnly ? 'default' : 'all',
 });

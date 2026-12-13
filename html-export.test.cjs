@@ -75,7 +75,7 @@ test('HTML export retains rendered mathematics, metadata, figures, tables and re
       <p><span data-slate-zero-width="n">&#xfeff;<br></span></p><span data-slate-placeholder="true">Placeholder text</span>
       <figure class="document-float"><img src="data:image/png;base64,AA==" alt="Diagram"><figcaption class="document-float-caption"><span class="document-float-number">Figure 1.</span> Actual caption</figcaption></figure>
       <div data-slate-node="element" class="-ml-2"><table style="width:108px"><colgroup><col style="width:8px"><col style="width:100px"></colgroup><tbody><tr><td contenteditable="false"><button>Drag</button></td><td data-slate-node="element"><em>Cell</em><div class="group/resize">Resize</div></td></tr></tbody></table></div>
-    </article><section class="bibtex-bibliography"><ol><li id="bibtex-paper">[1] <i>Actual reference</i></li></ol></section>
+    </article><section><ol><li id="note-a">[1] <i>Actual note</i></li></ol></section>
   `,'mjx-c::before{content:"x"} .metadata-author-flow>[data-slate-node="element"]{flex:0 0 100%}');
   const range=h.document.createRange();range.selectNodeContents(h.root.querySelector('[data-slate-string]'));
   h.window.getSelection().addRange(range);
@@ -89,7 +89,7 @@ test('HTML export retains rendered mathematics, metadata, figures, tables and re
   assert.match(doc.querySelector('figcaption').textContent,/Figure 1\. Actual caption/);
   assert.equal(doc.querySelector('table').rows[0].cells.length,1);assert.equal(doc.querySelectorAll('table col').length,1);
   assert.equal(doc.querySelector('table').style.width,'100px');assert.equal(doc.querySelector('table').parentElement.classList.contains('-ml-2'),false);
-  assert.equal(doc.querySelector('td em').textContent,'Cell');assert.ok(doc.getElementById('bibtex-paper'));
+  assert.equal(doc.querySelector('td em').textContent,'Cell');assert.ok(doc.getElementById('note-a'));
   assert.equal(doc.querySelector('[contenteditable],button,[data-slate-spacer],[data-slate-placeholder],[data-slate-zero-width],.math-caret,.metadata-entry-controls,.document-metadata-marker,[class~="group/resize"]'),null);
   assert.equal(doc.querySelector('.math-active-region,.math-selected,.flow-selected,.font-warning,[data-formula-selected]'),null);
   assert.equal(doc.querySelector('[role="textbox"],[aria-multiline],[aria-readonly]'),null,'static prose must not be announced as an editable text box');
@@ -131,17 +131,17 @@ test('CSSOM-only MathJax rules and sheet-relative fonts become embedded data; re
   assert.equal(doc.querySelector('script,link'),null,'export requires no MathJax or application runtime');
 });
 
-test('TOC, cross-references, citations and endnotes use exact static targets while empty label anchors survive',async t=>{
+test('TOC, equation and figure references and endnotes use exact static targets while empty label anchors survive',async t=>{
   const {exportRenderedHtml}=await compiled;
   const h=await view(t,`<nav class="document-toc"><button class="document-toc-link" data-heading-path="2">1 Same title</button><button class="document-toc-link" data-heading-path="4">2 Same title</button></nav>
     <h2>Same title</h2><h2>Same title</h2><span class="tex-label-anchor"><button class="tex-label-marker">eq:a</button></span>
-    <span class="tex-reference-content">(1)</span><span class="tex-reference-content">[2]</span><button class="tex-reference-content">[3]</button>
-    <ol><li id="bibtex-paper">Paper</li><li data-bibliography-key="endnote:n">Note</li></ol>`);
-  const headings=h.root.querySelectorAll('h2'),refs=h.root.querySelectorAll('.tex-reference-content'),label=h.root.querySelector('.tex-label-anchor'),note=h.root.querySelector('[data-bibliography-key]');
+    <span class="tex-reference-content">(1)</span><span class="tex-reference-content">2</span><button class="tex-reference-content">[3]</button>
+    <figure id="fig-two"><figcaption>Figure 2.</figcaption></figure><ol><li data-endnote-key="endnote:n">Note</li></ol>`);
+  const headings=h.root.querySelectorAll('h2'),refs=h.root.querySelectorAll('.tex-reference-content'),label=h.root.querySelector('.tex-label-anchor'),note=h.root.querySelector('[data-endnote-key]');
   const html=await exportRenderedHtml(h.root,{targets:[{element:headings[0],id:'vn-heading-2'},{element:headings[1],id:'vn-heading-4'},{element:label,id:'equation-a'},{element:note,id:'note-n'}],
-    links:[{element:refs[0],href:'#equation-a'},{element:refs[1],href:'#bibtex-paper'},{element:refs[2],href:'#note-n'}]});
+    links:[{element:refs[0],href:'#equation-a'},{element:refs[1],href:'#fig-two'},{element:refs[2],href:'#note-n'}]});
   const doc=output(h.window,html);
-  assert.deepEqual(Array.from(doc.querySelectorAll('a')).map(a=>a.getAttribute('href')),['#vn-heading-2','#vn-heading-4','#equation-a','#bibtex-paper','#note-n']);
+  assert.deepEqual(Array.from(doc.querySelectorAll('a')).map(a=>a.getAttribute('href')),['#vn-heading-2','#vn-heading-4','#equation-a','#fig-two','#note-n']);
   assert.equal(doc.getElementById('equation-a').textContent,'');assert.equal(doc.querySelector('.tex-label-marker'),null);
   for(const anchor of doc.querySelectorAll('a'))assert.ok(doc.getElementById(anchor.getAttribute('href').slice(1)));
   assert.equal(h.root.querySelectorAll('a').length,0,'link conversion must not mutate live nodes');

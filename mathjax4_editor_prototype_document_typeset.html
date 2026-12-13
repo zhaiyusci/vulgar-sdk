@@ -131,7 +131,6 @@ body>h2,body>details{display:none}
 #documentTools [role=toolbar]>div{flex-wrap:wrap;gap:2px 0}
 #mathPanel{height:auto;overflow:visible;border:0;z-index:auto}
 #plateMount [data-slate-editor]{min-height:calc(100dvh - 36px)}
-#plateMount [data-slate-editor]:has(+ .bibtex-bibliography){min-height:0;height:auto}
 .sidebar-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}#documentToolsSection .sidebar-heading h3{margin:0}
 /* Include the visible gutter and the space before the first paragraph in drop targets. */
 #openPreferences{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:4px;border:0;border-radius:5px;background:transparent;color:#627086;cursor:pointer}
@@ -198,19 +197,11 @@ body>h2,body>details{display:none}
 <fieldset id="proofreadingPreferences" class="preference-proofreading">
 <legend data-i18n="Proofreading">校对</legend>
 <label class="preference-check"><input id="proofreadingEnabled" type="checkbox"><span data-i18n="Enable proofreading">启用校对</span></label>
-<div class="preference-field"><label for="proofreadingProvider" data-i18n="Proofreading service">校对服务</label><select id="proofreadingProvider"><option value="languagetool">LanguageTool</option><option value="ai" data-i18n="AI (OpenAI-compatible)">AI（兼容 OpenAI API）</option></select></div>
-<p class="preference-hint" data-i18n="Only clicking Check paragraph or Check document sends that text to the selected service.">只有点击“检查当前段落”或“检查全文”时，才会将相应正文发送到所选服务。</p>
+<p class="preference-hint" data-i18n="Only clicking Check paragraph or Check document sends that text to LanguageTool.">只有点击“检查当前段落”或“检查全文”时，才会将相应正文发送到 LanguageTool。</p>
 <div id="proofreadingLanguageTool">
 <div class="preference-field"><label for="languageToolEndpoint" data-i18n="Service address">服务地址</label><input id="languageToolEndpoint" type="text" inputmode="url" placeholder="http://127.0.0.1:8081/v2" autocomplete="off" spellcheck="false"></div>
 <div class="preference-field"><label for="languageToolLanguage" data-i18n="Text language">正文语言</label><select id="languageToolLanguage"><option value="en-US" data-i18n="English (US)">英语（美国）</option><option value="en-GB" data-i18n="English (UK)">英语（英国）</option><option value="zh-CN" data-i18n="Chinese (Simplified)">简体中文</option><option value="auto" data-i18n="Detect automatically">自动识别</option></select></div>
 <p class="preference-hint" data-i18n="Run your own LanguageTool service, locally or remotely. Text language is independent of the interface language.">请运行本机或远程的 LanguageTool 服务。正文语言与界面语言独立设置。</p>
-</div>
-<div id="proofreadingAI" hidden>
-<div class="preference-field"><label for="proofreadingEndpoint" data-i18n="API base URL">API 地址</label><input id="proofreadingEndpoint" type="text" inputmode="url" placeholder="http://localhost:11434/v1" autocomplete="off" spellcheck="false"></div>
-<div class="preference-field"><label for="proofreadingModel" data-i18n="Model">模型</label><input id="proofreadingModel" type="text" autocomplete="off" spellcheck="false"></div>
-<div class="preference-field"><label for="proofreadingApiKey" data-i18n="API key (optional)">API 密钥（可选）</label><input id="proofreadingApiKey" type="password" autocomplete="off" spellcheck="false"></div>
-<label class="preference-check"><input id="proofreadingRememberKey" type="checkbox"><span data-i18n="Remember API key on this device">在此设备上记住 API 密钥</span></label>
-<p id="proofreadingKeyHint" class="preference-hint" data-i18n="Remembered API keys are stored as plain text on this device." hidden>记住的 API 密钥将以明文保存在此设备上。</p>
 </div>
 </fieldset>
 <p id="preferencesError" class="preference-error" role="status" hidden></p>
@@ -222,10 +213,7 @@ body>h2,body>details{display:none}
 <details id="thirdPartyLicenses" class="preference-licenses">
 <summary data-i18n="Third-party licenses">第三方许可</summary>
 <ul>
-<li><a href="https://github.com/Juris-M/citeproc-js" target="_blank" rel="noopener noreferrer">citeproc-js</a> — © 2009–2019 Frank Bennett · <a href="licenses/citeproc/AGPLv3.txt" target="_blank" rel="noopener noreferrer" data-i18n="GNU AGPL v3 or later">GNU AGPL 第3版或更新版本</a></li>
 </ul>
-<p><a href="licenses/citeproc/NOTICE.txt" target="_blank" rel="noopener noreferrer" data-i18n="Citation processor notices">引文处理器许可声明</a></p>
-<p><a href="licenses/csl/NOTICE.md" target="_blank" rel="noopener noreferrer" data-i18n="Citation Style Language assets">Citation Style Language 资源许可</a></p>
 </details>
 </div>
 </details>

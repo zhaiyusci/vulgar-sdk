@@ -222,11 +222,10 @@ vn_editor *vn_create_with_options(vn_mode mode,const char *assets,uintptr_t pare
             const auto features = options.object().value("features");
             require(features.isUndefined() || features.isObject(), "Expected a features object.");
             const auto settings = features.toObject();
-            for (const auto key : {"equationNumbering", "excalidraw", "mermaid", "citations"}) {
-                const auto value = settings.value(key);
-                if (value.isUndefined()) continue;
-                require(value.isBool(), QString("features.%1 must be a boolean.").arg(key));
-                featureQuery.addQueryItem(key, value.toBool() ? "1" : "0");
+            const auto numbering = settings.value("equationNumbering");
+            if (!numbering.isUndefined()) {
+                require(numbering.isBool(), "features.equationNumbering must be a boolean.");
+                featureQuery.addQueryItem("equationNumbering", numbering.toBool() ? "1" : "0");
             }
             const auto fonts = settings.value("mathFonts");
             if (!fonts.isUndefined()) {

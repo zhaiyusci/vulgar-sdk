@@ -4,10 +4,10 @@ const MAX_RESPONSE_BYTES = 1_048_576;
 export class ProofreadingError extends Error {}
 const HTTP_ERRORS:Record<number,string>={
   400:'The proofreading service rejected the request (HTTP 400).',
-  401:'The proofreading service rejected the API key (HTTP 401).',
+  401:'The proofreading service requires authentication (HTTP 401).',
   402:'The proofreading service requires payment or has insufficient balance (HTTP 402).',
   403:'The proofreading service denied access (HTTP 403).',
-  404:'The proofreading service could not find this endpoint or model (HTTP 404).',
+  404:'The proofreading service could not find this endpoint (HTTP 404).',
   408:'The proofreading service timed out while receiving the request (HTTP 408).',
   413:'The proofreading request is too large for the service (HTTP 413).',
   422:'The proofreading service rejected a request parameter (HTTP 422).',
@@ -85,7 +85,7 @@ export function isProofreadingObject(value: unknown): value is Record<string, un
 }
 
 /** Keep the actual status and a short service explanation, never a whole error page. */
-export async function proofreadingServiceError(response:Response,signal:AbortSignal,apiKey:string,text:string):Promise<ProofreadingServiceError>{
+export async function proofreadingServiceError(response:Response,signal:AbortSignal,text:string):Promise<ProofreadingServiceError>{
   let detail:string|undefined;
   if(/(?:application\/json|\+json)(?:\s*;|$)/i.test(response.headers.get('Content-Type')??'')){
     const bodyController=new AbortController(),abort=()=>bodyController.abort();
@@ -103,7 +103,7 @@ export async function proofreadingServiceError(response:Response,signal:AbortSig
         const candidate=isProofreadingObject(body.error)?body.error.message:typeof body.error==='string'?body.error:body.message;
         if(typeof candidate==='string'){
           let safe=candidate;
-          const secrets=[apiKey,text].filter(Boolean).flatMap(value=>{
+          const secrets=[text].filter(Boolean).flatMap(value=>{
             const quoted=JSON.stringify(value);return [value,encodeURIComponent(value),quoted,quoted.slice(1,-1)];
           }).sort((a,b)=>b.length-a.length);
           for(const secret of secrets)safe=safe.split(secret).join('[redacted]');

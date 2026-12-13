@@ -1,4 +1,6 @@
-import {equationNumberingEnabled,hostFeatures} from './host-features';
+import {isImageFile} from './image-files';
+import {endnoteMarkdown} from './endnote-markdown';
+import {equationNumberingEnabled} from './host-features';
 import {documentSessionId,draftStorage} from './platform';
 import {t} from './i18n';
 import React from 'react';
@@ -12,25 +14,20 @@ import {MarkdownPlugin} from '@platejs/markdown';
 import {Range,Path,type Operation} from 'slate';
 import {EditorKit} from './components/editor/editor-kit';
 import {Editor,EditorContainer} from './components/ui/editor';
-import {BibtexBibliography} from './components/ui/bibtex-bibliography';
 import {TooltipProvider} from './components/ui/tooltip';
 import {Toaster,toast} from 'sonner';
 import {EditorModel,type MathItem} from './editor-model';
 import type {DocumentHost,MathHostHooks,FormulaEntry} from './document-host';
 import {bodyFontCss,defaultTypography,parseTypography,mathFontOrDefault,type DocumentTypography} from './document-typography';
-import {documentStorageKey,formulaNode,isFormula,newId,plateLatex,restoreDocumentEnvelope,parseDocumentEnvelope,validateDocumentLibraries,isBlankDocument,type DocumentEnvelope,type FormulaNode} from './plate-document';
+import {documentStorageKey,formulaNode,isFormula,newId,plateLatex,restoreDocumentEnvelope,parseDocumentEnvelope,isBlankDocument,type DocumentEnvelope,type FormulaNode} from './plate-document';
 import {convertMath} from './tex-convert';
 import {normalizeMathSource} from './tex-import';
-import {bibliographyItems,referenceTargets,resolveReferenceTargets,validReferenceKey,type ReferenceNode} from './references';
-import {validateBibLibraries,validCitationKey,type BibLibrary} from './bibtex';
-import {bibliographyMarkdown} from './bibliography-markdown';
-import {readLibraryCache,writeLibraryCache,restoreLibraryAttachments} from './bibliography-library-store';
-import {isBibliographyStyle,type BibliographyStyle} from './bibliography-style';
+import {endnoteItems,referenceTargets,resolveReferenceTargets,validReferenceKey,type ReferenceNode} from './references';
 import {DocumentZoomSurface} from './components/ui/document-zoom-surface';
 import {DocumentZoomControls} from './components/ui/document-zoom-controls';
 import {DocumentContentComparison} from './document-content-comparison';
 import {registerDocumentDraftProducer} from './document-draft-store';
-import {hasNativeClipboard,readNativeClipboard,writeNativeClipboard,nativeClipboardHtml,captureDocumentFragment,cloneDocumentFragment,plainCitationFragment} from './native-clipboard';
+import {hasNativeClipboard,readNativeClipboard,writeNativeClipboard,nativeClipboardHtml,captureDocumentFragment,cloneDocumentFragment,plainLegacyReferences} from './native-clipboard';
 import {documentClipboardHtml,documentClipboardText,prepareClipboardHtml,restoreClipboardMath} from './document-clipboard-format';
 import {documentOutline} from './document-outline';
 import {exportRenderedHtml,type HtmlExportFormula} from './html-export';
@@ -79,15 +76,14 @@ export class PlateMathHost implements DocumentHost {
   private recoveryTimer:ReturnType<typeof setTimeout>|undefined;
   private recoverySuspended=false;
   private unregisterDraftProducer:(()=>void)|undefined;
-  private serializedCache:{value:Value;libraries:readonly BibLibrary[];style:BibliographyStyle;envelope:ReturnType<PlateMathHost['envelope']>;compact:string;pretty?:string}|undefined;
+  private serializedCache:{value:Value;legacyFields?:Record<string,unknown>;envelope:ReturnType<PlateMathHost['envelope']>;compact:string;pretty?:string}|undefined;
   private snapshotRoots=new Map<string,string>();
   private checkedFormulaSources=new Set<string>();
-  private emptyBibliographyTail=false;
+  private emptyEndnoteTail=false;
   private formulaMigrations=new Map<string,{before?:string;source:string;after:string;id:string;numbered:boolean;afterSource?:string;display?:boolean}[]>();
   private activeFormula:HTMLElement|undefined;
   private pendingActivation=new Set<string>();
-  private bibliographyLibraries:readonly BibLibrary[]=Object.freeze([]);
-  private bibliographyStyle:BibliographyStyle='simple';
+  private legacyFields:Record<string,unknown>|undefined;
   typography:DocumentTypography=defaultTypography;
   private typeListeners=new Set<()=>void>();
   subscribeTypography=(listener:()=>void)=>{this.typeListeners.add(listener);return ()=>{this.typeListeners.delete(listener);};};
@@ -113,70 +109,9 @@ export class PlateMathHost implements DocumentHost {
   }
   private clipboardDocumentId=newId();
   private clipboardCopySucceeded=false;
-  getBibliographyStyle=():BibliographyStyle=>this.bibliographyStyle;
-  setBibliographyStyle(style:BibliographyStyle):void {
-    if(this.readOnly||!hostFeatures.citations)return;
-    if(!isBibliographyStyle(style))throw Error('Invalid bibliography style');
-    if(style===this.bibliographyStyle)return;
-    this.bibliographyStyle=style;
-    for(const listener of this.bibliographyListeners)listener();
-    this.save();this.scheduleChange();
-  }
-  private capturedLibraryIds=new Set<string>();
-  private cacheLibraryIds:Record<string,string>=Object.create(null);
-  private libraryNotices:string[]=[];
-  isCapturedBibliographyLibrary=(id:string)=>this.capturedLibraryIds.has(id);
-  getBibliographyNotices=():readonly string[]=>this.libraryNotices;
-  private bibliographyListeners=new Set<()=>void>();
-  getBibliographyLibraries=():readonly BibLibrary[]=>this.bibliographyLibraries;
-  getBibliographySourceId=(id:string):string=>this.cacheLibraryIds[id]??id;
-  subscribeBibliography=(listener:()=>void)=>{this.bibliographyListeners.add(listener);return ()=>{this.bibliographyListeners.delete(listener);};};
-  private replaceBibliography(libraries:readonly BibLibrary[]){
-    this.bibliographyLibraries=Object.freeze(libraries.map(library=>Object.freeze({...library})));
-    for(const listener of this.bibliographyListeners)listener();
-  }
-  /** Explicit library edits update this document and the independent local catalog. */
-  setBibliographyLibraries(libraries:readonly BibLibrary[],updatedLibraryIds?:readonly string[]):void {
-    if(this.readOnly||!hostFeatures.citations)return;
-    const next=validateBibLibraries(libraries);validateDocumentLibraries(this.editor.children,next);
-    if(JSON.stringify(next)===JSON.stringify(this.bibliographyLibraries)&&!updatedLibraryIds?.length)return;
-    const changed=new Set(updatedLibraryIds??next.filter(library=>!this.bibliographyLibraries.some(old=>old.id===library.id&&old.name===library.name&&old.source===library.source)).map(library=>library.id));
-    const removed=this.bibliographyLibraries.filter(old=>!next.some(library=>library.id===old.id));
-    const replaceIds=new Set([...removed.map(library=>this.cacheLibraryIds[library.id]??library.id),...next.filter(library=>changed.has(library.id)).map(library=>this.cacheLibraryIds[library.id]??library.id)]);
-    const currentCache=readLibraryCache();
-    const cached=[...currentCache.libraries.filter(library=>!replaceIds.has(library.id)),...next.filter(library=>changed.has(library.id))];
-    // Commit the independent cache before replacing a usable in-memory source.
-    writeLibraryCache(cached);
-    const origins:Record<string,string>=Object.create(null);
-    const captured=new Set<string>();
-    for(const library of next){
-      // Source identity survives another window updating the same catalog.
-      // Its current contents are separate from this view's full/captured state.
-      const cacheId=changed.has(library.id)?library.id:this.cacheLibraryIds[library.id];
-      if(cacheId)origins[library.id]=cacheId;
-      if(!changed.has(library.id)&&(!this.bibliographyLibraries.some(old=>old.id===library.id)||this.capturedLibraryIds.has(library.id)))captured.add(library.id);
-    }
-    this.capturedLibraryIds=captured;
-    this.cacheLibraryIds=origins;
-    this.libraryNotices=[];
-    this.replaceBibliography(next);this.save();this.scheduleChange();
-  }
-  private restoreBibliography(captured:readonly BibLibrary[],value:Value,capturedIsFull=false,partialLibraryIds:readonly string[]=[]){
-    if(!hostFeatures.citations){
-      this.capturedLibraryIds=new Set(capturedIsFull?partialLibraryIds:captured.map(library=>library.id));
-      this.replaceBibliography(captured);
-      return;
-    }
-    const cache=this.options.recovery===false?{libraries:[],error:undefined}:readLibraryCache();
-    const reserved=[...NodeApi.nodes({children:value} as PlateEditor)].filter(([node])=>node.type==='bibliography_entry').map(([node])=>String(node.citeKey));
-    const restored=restoreLibraryAttachments(captured,cache.libraries,reserved,capturedIsFull,partialLibraryIds);
-    this.capturedLibraryIds=new Set(restored.capturedOnlyIds);this.cacheLibraryIds=restored.cacheLibraryIds;
-    this.libraryNotices=[...(cache.error?[t('The saved library cache could not be read. The original data has been kept.')]:[]),...restored.conflicts.map(conflict=>t('A local library differs from this document. Its captured references were preserved.')+' '+conflict.name)];
-    this.replaceBibliography(restored.libraries);
-  }
   private envelope(){
-    const bibliographyCapturedLibraryIds=this.bibliographyLibraries.filter(library=>this.capturedLibraryIds.has(library.id)).map(library=>library.id);
-    return {version:1,...(JSON.stringify(this.typography)!==JSON.stringify(defaultTypography)?{typography:this.typography}:{}),value:this.editor.children,bibliographyLibraries:this.bibliographyLibraries,bibliographyMode:'full' as const,...(bibliographyCapturedLibraryIds.length?{bibliographyCapturedLibraryIds}:{}),...(this.bibliographyStyle!=='simple'?{bibliographyStyle:this.bibliographyStyle}:{})};
+    const typography=JSON.stringify(this.typography)===JSON.stringify(defaultTypography)?{}:{typography:this.typography};
+    return {version:1,...typography,value:this.editor.children,...this.legacyFields};
   }
   get readOnlyView(){return this.options.readOnly===true;}
   private get blockEditor(){return this.mount.ownerDocument.body.dataset.embeddedEditor==='block';}
@@ -184,7 +119,7 @@ export class PlateMathHost implements DocumentHost {
   constructor(readonly mount:HTMLElement,initial:EditorModel,private hooks:MathHostHooks,private options:PlateHostOptions={}){
     const recover=options.recovery!==false;
     const restored=options.initialDocument??(recover?restoreDocumentEnvelope(initial):parseDocumentEnvelope('{"version":1,"value":[{"type":"p","children":[{"text":""}]}]}'));
-    this.typography=restored.typography??defaultTypography;this.bibliographyStyle=restored.bibliographyStyle??'simple';this.restoreBibliography(restored.bibliographyLibraries,restored.value,restored.bibliographyMode==='full',restored.bibliographyCapturedLibraryIds);
+    this.typography=restored.typography??defaultTypography;this.legacyFields=restored.legacyFields;
     this.editor=createPlateEditor({plugins:EditorKit,value:restored.value,navigationFeedback:false,chunking:{chunkSize:32}});
     this.ensureFormulas();
     const originalNormalize=this.editor.tf.normalizeNode.bind(this.editor);
@@ -192,15 +127,15 @@ export class PlateMathHost implements DocumentHost {
       const [node,path]=entry;
       if(path.length===0){
         const emptyTail=hasEmptyTrailingParagraph(this.editor.children);
-        const tailChanged=emptyTail!==this.emptyBibliographyTail;
-        this.emptyBibliographyTail=emptyTail;
+        const tailChanged=emptyTail!==this.emptyEndnoteTail;
+        this.emptyEndnoteTail=emptyTail;
         // Typing into the trailing empty paragraph makes it ordinary prose;
         // references must move after it. The normalized reference group, if
         // present, is immediately before that paragraph; no full scan is needed
         // for the first keystroke in a document without editable references.
         const beforeTail=this.editor.children.at(-2);
-        const referenceTail=beforeTail?.type==='bibliography_entry'||beforeTail?.type===KEYS.footnoteDefinition;
-        if((tailChanged&&referenceTail||documentChangeKind(this.editor.operations)==='other')&&this.groupBibliography())return;
+        const referenceTail=beforeTail?.type===KEYS.footnoteDefinition;
+        if((tailChanged&&referenceTail||documentChangeKind(this.editor.operations)==='other')&&this.groupEndnotes())return;
       }
       if('type' in node&&(isFormula(node)||node.type==='float')){
         const n=node as FormulaNode;
@@ -215,7 +150,7 @@ export class PlateMathHost implements DocumentHost {
     this.editor.tf.withoutSaving(()=>this.editor.tf.normalize({force:true}));
     // Recovery is not a file save. The lifecycle restores a real saved baseline
     // after construction; otherwise restored content remains unsaved.
-    this.savedDocument=(!restored.typography&&isBlankDocument(this.editor.children,this.bibliographyStyle))?JSON.stringify(this.envelope(),null,2):JSON.stringify({version:1,value:[{type:'p',children:[{text:''}]}]},null,2);
+    this.savedDocument=(!restored.typography&&!restored.legacyFields&&isBlankDocument(this.editor.children))?JSON.stringify(this.envelope(),null,2):JSON.stringify({version:1,value:[{type:'p',children:[{text:''}]}]},null,2);
     this.proofreader=new ProofreadingController(this.editor,mount,()=>this.readOnly);
     mount.removeAttribute('contenteditable');mount.removeAttribute('role');mount.removeAttribute('aria-label');
     if(!this.readOnlyView)mount.id='plateMount';
@@ -231,7 +166,7 @@ export class PlateMathHost implements DocumentHost {
       <EditorContainer><DocumentZoomSurface><Editor autoFocus={!this.readOnlyView&&recover&&documentSessionId()!==null} renderText={props=><DisplayBoundaryText {...props} />} id={this.readOnlyView?undefined:"textFlow"} aria-label={t("Body")} placeholder={t("Type here…")}
         onPointerDown={e=>{if(!(e.target as Element).closest('.inline-formula')){this.activeFormula=undefined;this.hooks.leave();}}}
         onFocus={()=>{this.activeFormula=undefined;this.hooks.leave();}}
-        onKeyDownCapture={e=>this.handleObjectDelete(e)} onKeyDown={e=>this.keyDown(e)} onCut={e=>this.cut(e)} /><BibtexBibliography /></DocumentZoomSurface></EditorContainer>
+        onKeyDownCapture={e=>this.handleObjectDelete(e)} onKeyDown={e=>this.keyDown(e)} onCut={e=>this.cut(e)} /></DocumentZoomSurface></EditorContainer>
       {zoomDock&&createPortal(<DocumentZoomControls />,zoomDock)}
     </Plate>{!this.readOnlyView&&<Toaster />}</TooltipProvider></HostContext.Provider>));
     if(this.renderFailure!==undefined){this.proofreader.destroy();this.root.unmount();throw this.renderFailure;}
@@ -250,7 +185,7 @@ export class PlateMathHost implements DocumentHost {
         this.syncMath();
         const value=editor.api.getFragment() as Value;
         if(!value.length)return;
-        const fragment=captureDocumentFragment(value,this.bibliographyLibraries,editor.children,this.clipboardDocumentId);
+        const fragment=captureDocumentFragment(value,editor.children,this.clipboardDocumentId);
         // Native data is the authority; these two standard formats are portable
         // fallbacks for other applications and browsers that remove custom MIME.
         const html=nativeClipboardHtml(fragment,documentClipboardHtml(value));
@@ -259,26 +194,12 @@ export class PlateMathHost implements DocumentHost {
         writeNativeClipboard(data,fragment);this.clipboardCopySucceeded=true;
       }catch{toast.error(t('This selection could not be copied safely. The document has not been changed.'));}
     };
-    const insert=(value:Value,libraries:readonly BibLibrary[]=[],endnoteDefinitions:Value=[])=>{
-      const previous=this.bibliographyLibraries;
-      if(libraries.length){
-        const combined=validateBibLibraries([...previous,...libraries]);
-        validateDocumentLibraries(editor.children,combined);
-        // Clipboard records are document dependencies, not a replacement for
-        // the user's full on-device bibliography catalog.
-        for(const library of libraries)this.capturedLibraryIds.add(library.id);
-        this.replaceBibliography(combined);
-      }
-      try{
-        editor.tf.withNewBatch(()=>editor.tf.withoutNormalizing(()=>{
-          if(!editor.selection)editor.tf.select(editor.api.end([]));
-          editor.tf.insertFragment(hostFeatures.citations?value:plainCitationFragment(value));
-          if(endnoteDefinitions.length)editor.tf.insertNodes(hostFeatures.citations?endnoteDefinitions:plainCitationFragment(endnoteDefinitions),{at:[editor.children.length]});
-        }));
-      }catch(error){
-        if(libraries.length){for(const library of libraries)this.capturedLibraryIds.delete(library.id);this.replaceBibliography(previous);}
-        throw error;
-      }
+    const insert=(value:Value,endnoteDefinitions:Value=[])=>{
+      editor.tf.withNewBatch(()=>editor.tf.withoutNormalizing(()=>{
+        if(!editor.selection)editor.tf.select(editor.api.end([]));
+        editor.tf.insertFragment(plainLegacyReferences(value));
+        if(endnoteDefinitions.length)editor.tf.insertNodes(plainLegacyReferences(endnoteDefinitions),{at:[editor.children.length]});
+      }));
     };
     const plain=(data:DataTransfer)=>{
       const source=data.getData('text/plain');
@@ -288,12 +209,11 @@ export class PlateMathHost implements DocumentHost {
       if(this.readOnly)return;
       const fragment=readNativeClipboard(data);
       if(fragment?.kind==='document'){
-        // Preparation is detached and can fail without a partial document or
-        // library write. Never turn a rejected native fragment into plain text.
+        // Prepare a detached fragment before modifying the editor.
         let cloned;
-        try{cloned=cloneDocumentFragment(fragment,editor.children,{existingLibraries:this.bibliographyLibraries,sameDocument:fragment.sourceDocumentId===this.clipboardDocumentId});}
+        try{cloned=cloneDocumentFragment(fragment,editor.children,{sameDocument:fragment.sourceDocumentId===this.clipboardDocumentId});}
         catch{toast.error(t('This clipboard fragment could not be pasted safely. The document has not been changed.'));return;}
-        insert(cloned.value,cloned.bibliographyLibraries,cloned.endnoteDefinitions);return;
+        insert(cloned.value,cloned.endnoteDefinitions);return;
       }
       if(fragment?.kind==='math'){
         const model=new EditorModel();model.restore(fragment.snapshot);
@@ -309,8 +229,18 @@ export class PlateMathHost implements DocumentHost {
         if(value.length){insert(value);return;}
       }
       if(data.getData('text/plain')){plain(data);return;}
-      // Preserve established image/file handlers when no text representation
-      // exists. Markdown's automatic text parser is independently disabled.
+      // A browser can deliver files via beforeinput without a paste event.
+      // Keep the image handler, including for a mixed clipboard.
+      if(data.files?.length){
+        const files=Array.from(data.files).filter(isImageFile);
+        if(!files.length)return;
+        if(files.length!==data.files.length){
+          const images=new DataTransfer();
+          for(const file of files)images.items.add(file);
+          insertData(images);
+          return;
+        }
+      }
       insertData(data);
     };
     // React/Slate clipboard events call the legacy entry points as well.
@@ -334,9 +264,9 @@ export class PlateMathHost implements DocumentHost {
       else this.editor.tf.deleteFragment();
     });
   }
-  /** Editable references and endnotes form one tail in their shared number order. */
-  private groupBibliography():boolean {
-    const entries=bibliographyItems(this.editor.children,this.bibliographyLibraries).filter(item=>!item.libraryId);
+  /** Endnotes follow the body in first-reference order. */
+  private groupEndnotes():boolean {
+    const entries=endnoteItems(this.editor.children);
     if(!entries.length)return false;
     const trailing=()=>hasEmptyTrailingParagraph(this.editor.children);
     const start=this.editor.children.length-(trailing()?1:0)-entries.length;
@@ -461,9 +391,9 @@ export class PlateMathHost implements DocumentHost {
   }
   private serialized(pretty=false):string {
     let cached=this.serializedCache;
-    if(!cached||cached.value!==this.editor.children||cached.libraries!==this.bibliographyLibraries||cached.style!==this.bibliographyStyle){
+    if(!cached||cached.value!==this.editor.children||cached.legacyFields!==this.legacyFields){
       const envelope=this.envelope();
-      cached=this.serializedCache={value:this.editor.children,libraries:this.bibliographyLibraries,style:this.bibliographyStyle,envelope,compact:JSON.stringify(envelope)};
+      cached=this.serializedCache={value:this.editor.children,legacyFields:this.legacyFields,envelope,compact:JSON.stringify(envelope)};
     }
     return pretty?(cached.pretty??=JSON.stringify(cached.envelope,null,2)):cached.compact;
   }
@@ -558,7 +488,7 @@ export class PlateMathHost implements DocumentHost {
     this.hooks.leave();this.activeFormula=undefined;this.pendingActivation.clear();this.models.clear();
     this.checkedFormulaSources.clear();this.formulaMigrations.clear();
     flushSync(()=>{
-      this.applyTypography(opened.typography??defaultTypography);this.bibliographyStyle=opened.bibliographyStyle??'simple';this.restoreBibliography(opened.bibliographyLibraries,opened.value,opened.bibliographyMode==='full',opened.bibliographyCapturedLibraryIds);this.editor.tf.setValue(opened.value);
+      this.applyTypography(opened.typography??defaultTypography);this.legacyFields=opened.legacyFields;this.editor.tf.setValue(opened.value);
       this.ensureFormulas();
       this.editor.tf.withoutSaving(()=>this.editor.tf.normalize({force:true}));
       // A reused block can change typography in this same React flush. Publish
@@ -574,7 +504,7 @@ export class PlateMathHost implements DocumentHost {
     this.persist();this.markDocumentSaved(this.serializeDocument());this.scheduleChange();
   }
   exportMarkdown(){
-    return bibliographyMarkdown(this.editor.children,this.bibliographyLibraries,value=>this.editor.getApi(MarkdownPlugin).markdown.serialize({value}),this.bibliographyStyle);
+    return endnoteMarkdown(this.editor.children,value=>this.editor.getApi(MarkdownPlugin).markdown.serialize({value}));
   }
   async whenViewReady():Promise<void>{
     const ready=()=>this.initialized&&this.editor.children.every(node=>{
@@ -621,7 +551,7 @@ export class PlateMathHost implements DocumentHost {
     if(!print||invalidFormula!=='literal')await this.hooks.renderForExport?.();
     const root=this.mount.querySelector<HTMLElement>('.document-zoom-surface');
     if(!root)throw Error(t('The document is not ready to export.'));
-    const value=this.editor.children,index=referenceTargets(value,this.bibliographyLibraries);
+    const value=this.editor.children,index=referenceTargets(value);
     const targets=new Map<Element,string>(),links:{element:Element;href:string}[]=[],formulas:HtmlExportFormula[]=[];
     const mark=(element:Element|undefined|null,id:string):string|undefined=>{
       if(!element||!root.contains(element))return;
@@ -629,9 +559,8 @@ export class PlateMathHost implements DocumentHost {
     };
     for(const entry of documentOutline(value))mark(this.editor.api.toDOMNode(entry.node),entry.anchor);
     const references=new Map<typeof index[number],string>();
-    const rows=[...root.querySelectorAll<HTMLElement>('[data-bibliography-key]')];
     index.forEach((target,order)=>{
-      const element=target.libraryId?rows.find(row=>row.dataset.bibliographyKey===target.key):this.editor.api.toDOMNode(target.node);
+      const element=this.editor.api.toDOMNode(target.node);
       const anchor=mark(element,'vn-target-'+order);if(anchor)references.set(target,anchor);
     });
     let equationNumber=equationNumberingEnabled?equationNumberOffset:0;
@@ -862,20 +791,20 @@ export class PlateMathHost implements DocumentHost {
       }
     }
     if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){
-      const bibliography=this.editor.api.above({match:n=>n.type==='bibliography_entry'||n.type===KEYS.footnoteDefinition});
-      if(bibliography){
+      const note=this.editor.api.above({match:n=>n.type===KEYS.footnoteDefinition});
+      if(note){
         event.preventDefault();
-        const first=this.editor.children.findIndex(node=>node.type==='bibliography_entry'||node.type===KEYS.footnoteDefinition);
-        this.editor.tf.insertNodes({type:'p',children:[{text:''}]},{at:[first<0?bibliography[1][0]:first],select:true});return;
+        const first=this.editor.children.findIndex(node=>node.type===KEYS.footnoteDefinition);
+        this.editor.tf.insertNodes({type:'p',children:[{text:''}]},{at:[first<0?note[1][0]:first],select:true});return;
       }
     }
     if(event.key==='}'&&!event.nativeEvent.isComposing&&this.editor.selection&&Range.isCollapsed(this.editor.selection)){
       const point=this.editor.selection.anchor,leaf=NodeApi.get(this.editor,point.path);
-      const match=typeof leaf?.text==='string'?leaf.text.slice(0,point.offset).match(/\\(ref|eqref|cite|label)\{([^{}]+)$/):null;
+      const match=typeof leaf?.text==='string'?leaf.text.slice(0,point.offset).match(/\\(ref|eqref|label)\{([^{}]+)$/):null;
       const code=this.editor.api.above({match:n=>n.type==='code_block'});
-      if(match&&!code&&(equationNumberingEnabled||match[1]!=='eqref')&&(hostFeatures.citations||match[1]!=='cite')){
+      if(match&&!code&&(equationNumberingEnabled||match[1]!=='eqref')){
         const keys=match[2].split(',').map(key=>key.trim());
-        if(keys.every(match[1]==='cite'?validCitationKey:validReferenceKey)&&(match[1]==='cite'||keys.length===1)){
+        if(keys.length===1&&validReferenceKey(keys[0])){
           event.preventDefault();this.editor.tf.withNewBatch(()=>{
             this.editor.tf.select({anchor:{...point,offset:point.offset-match[0].length},focus:point});
             this.editor.tf.insertNodes(match[1]==='label'?{type:'tex_label',id:newId(),texLabel:keys[0],children:[{text:''}]}:{type:'tex_reference',id:newId(),command:match[1],keys,children:[{text:''}]},{select:true});

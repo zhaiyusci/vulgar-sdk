@@ -47,7 +47,7 @@ export function FloatingToolbarButtons() {
 
             <MarkToolbarButton
               nodeType={KEYS.strikethrough}
-              tooltip="Strikethrough (⌘+⇧+M)"
+              tooltip="Strikethrough"
             >
               <StrikethroughIcon />
             </MarkToolbarButton>

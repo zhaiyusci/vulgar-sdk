@@ -1,190 +1,93 @@
 'use client';
 
 import * as React from 'react';
-
-import type { TPlaceholderElement } from 'platejs';
-import type { PlateElementProps } from 'platejs/react';
-
-import {
-  PlaceholderPlugin,
-  PlaceholderProvider,
-  updateUploadHistory,
-} from '@platejs/media/react';
-import { AudioLines, FileUp, ImageIcon, Loader2Icon } from 'lucide-react';
-import { KEYS } from 'platejs';
-import { PlateElement, useEditorPlugin, withHOC } from 'platejs/react';
-import { useFilePicker } from 'use-file-picker';
-
+import {PlaceholderPlugin, PlaceholderProvider, updateUploadHistory} from '@platejs/media/react';
+import {ImageIcon, Loader2Icon} from 'lucide-react';
+import {KEYS, type TPlaceholderElement} from 'platejs';
+import {PlateElement, useEditorPlugin, withHOC, type PlateElementProps} from 'platejs/react';
+import {imageFiles} from '@/image-files';
+import {cn} from '@/lib/utils';
+import {t} from '@/i18n';
+import {useUploadFile} from '@/hooks/use-upload-file';
 import {UnavailableContent} from './unavailable-content';
-import {isVideoFile} from '@/video-media';
-import { cn } from '@/lib/utils';
-import { useUploadFile } from '@/hooks/use-upload-file';
-
-const CONTENT: Record<
-  string,
-  {
-    accept: string[];
-    content: React.ReactNode;
-    icon: React.ReactNode;
-  }
-> = {
-  [KEYS.audio]: {
-    accept: ['audio/*'],
-    content: 'Add an audio file',
-    icon: <AudioLines />,
-  },
-  [KEYS.file]: {
-    accept: ['*'],
-    content: 'Add a file',
-    icon: <FileUp />,
-  },
-  [KEYS.img]: {
-    accept: ['image/*'],
-    content: 'Add an image',
-    icon: <ImageIcon />,
-  },
-};
 
 export function PlaceholderElement(props:PlateElementProps<TPlaceholderElement>) {
-  if (props.element.mediaType === KEYS.video) return <UnavailableContent {...props} feature="video" />;
-  return <UploadPlaceholder {...props} />;
+  const type = props.element.mediaType;
+  if (type === KEYS.img) return <ImagePlaceholder {...props} />;
+  const feature = type === KEYS.video ? 'video' : type === KEYS.audio ? 'audio' : 'file';
+  return <UnavailableContent {...props} feature={feature} />;
 }
 
-const UploadPlaceholder = withHOC(
+const ImagePlaceholder = withHOC(
   PlaceholderProvider,
-  function PlaceholderElement(props: PlateElementProps<TPlaceholderElement>) {
-    const { editor, element } = props;
-
-    const { api } = useEditorPlugin(PlaceholderPlugin);
-
-    const { isUploading, progress, uploadedFile, uploadFile, uploadingFile } =
-      useUploadFile();
-
-    const loading = isUploading && uploadingFile;
-
-    const currentContent = CONTENT[element.mediaType];
-
-    const isImage = element.mediaType === KEYS.img;
-
+  function ImagePlaceholder(props:PlateElementProps<TPlaceholderElement>) {
+    const {editor, element} = props;
+    const {api} = useEditorPlugin(PlaceholderPlugin);
+    const {progress, uploadedFile, uploadFile, uploadingFile} = useUploadFile();
     const imageRef = React.useRef<HTMLImageElement>(null);
-
-    const { openFilePicker } = useFilePicker({
-      accept: currentContent.accept,
-      multiple: true,
-      onFilesSelected: ({ plainFiles: updatedFiles }) => {
-        const [firstFile, ...restFiles] = updatedFiles.filter((file:File) => !isVideoFile(file));
-        if (!firstFile) return;
-
-        replaceCurrentPlaceholder(firstFile);
-
-        if (restFiles.length > 0) {
-          editor.getTransforms(PlaceholderPlugin).insert.media(restFiles);
-        }
-      },
-    });
-
-    const replaceCurrentPlaceholder = React.useCallback(
-      (file: File) => {
-        void uploadFile(file);
-        api.placeholder.addUploadingFile(element.id as string, file);
-      },
-      [api.placeholder, element.id, uploadFile]
-    );
+    const inputRef = React.useRef<HTMLInputElement>(null);
+    const id = element.id as string;
+    const started = React.useRef(false);
 
     React.useEffect(() => {
-      if (!uploadedFile) return;
+      if (started.current || editor.api.isReadOnly()) return;
+      const file = api.placeholder.getUploadingFile(id);
+      if (file) {
+        started.current = true;
+        void uploadFile(file);
+      }
+    }, [api.placeholder, editor, id, uploadFile]);
 
-      const path = editor.api.findPath(element);
-
+    React.useEffect(() => {
+      if (!uploadedFile || editor.api.isReadOnly()) return;
+      const at = editor.api.findPath(element);
+      if (!at) return;
       editor.tf.withoutSaving(() => {
-        editor.tf.removeNodes({ at: path });
-
+        editor.tf.removeNodes({at});
         const node = {
-          children: [{ text: '' }],
-          initialHeight: imageRef.current?.height,
-          initialWidth: imageRef.current?.width,
-          isUpload: true,
-          name: element.mediaType === KEYS.file ? uploadedFile.name : '',
-          placeholderId: element.id as string,
-          type: element.mediaType!,
-          url: uploadedFile.url,
+          children:[{text:''}],
+          initialHeight:imageRef.current?.height,
+          initialWidth:imageRef.current?.width,
+          isUpload:true,
+          name:'',
+          placeholderId:id,
+          type:KEYS.img,
+          url:uploadedFile.url,
         };
-
-        editor.tf.insertNodes(node, { at: path });
-
+        editor.tf.insertNodes(node, {at});
         updateUploadHistory(editor, node);
       });
-
-      api.placeholder.removeUploadingFile(element.id as string);
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [uploadedFile, element.id]);
-
-    // React dev mode will call React.useEffect twice
-    const isReplaced = React.useRef(false);
-
-    /** Paste and drop */
-    React.useEffect(() => {
-      if (isReplaced.current) return;
-
-      isReplaced.current = true;
-      const currentFiles = api.placeholder.getUploadingFile(
-        element.id as string
-      );
-
-      if (!currentFiles) return;
-
-      replaceCurrentPlaceholder(currentFiles);
-
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [isReplaced]);
+      api.placeholder.removeUploadingFile(id);
+    }, [api.placeholder, editor, element, id, uploadedFile]);
 
     return (
       <PlateElement className="my-1" {...props}>
-        {(!loading || !isImage) && (
-          <div
-            className={cn(
-              'flex cursor-pointer select-none items-center rounded-sm bg-muted p-3 pr-9 hover:bg-primary/10'
-            )}
-            onClick={() => !loading && openFilePicker()}
-            contentEditable={false}
-          >
-            <div className="relative mr-3 flex text-muted-foreground/80 [&_svg]:size-6">
-              {currentContent.icon}
-            </div>
-            <div className="whitespace-nowrap text-muted-foreground text-sm">
-              <div>
-                {loading ? uploadingFile?.name : currentContent.content}
-              </div>
-
-              {loading && !isImage && (
-                <div className="mt-1 flex items-center gap-1.5">
-                  <div>{formatBytes(uploadingFile?.size ?? 0)}</div>
-                  <div>–</div>
-                  <div className="flex items-center">
-                    <Loader2Icon className="mr-1 size-3.5 animate-spin text-muted-foreground" />
-                    {progress ?? 0}%
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {isImage && loading && (
-          <ImageProgress
-            file={uploadingFile}
-            imageRef={imageRef}
-            progress={progress}
-          />
-        )}
-
+        {uploadingFile ? <ImageProgress file={uploadingFile} imageRef={imageRef} progress={progress} /> :
+          <div contentEditable={false}>
+            <button type="button" disabled={editor.api.isReadOnly()} className="flex items-center gap-3 rounded-sm bg-muted p-3 text-sm" onClick={() => inputRef.current?.click()}>
+              <ImageIcon />{t('Add an image')}
+            </button>
+            <input type="file" hidden ref={inputRef} accept="image/*" multiple onChange={event => {
+              const selected = event.currentTarget.files;
+              if (!selected || editor.api.isReadOnly()) return;
+              const [first, ...rest] = Array.from(imageFiles(selected));
+              if (!first) return;
+              void uploadFile(first);
+              if (rest.length) {
+                const transfer = new DataTransfer();
+                for (const file of rest) transfer.items.add(file);
+                editor.getTransforms(PlaceholderPlugin).insert.media(transfer.files);
+              }
+              event.currentTarget.value = '';
+            }} />
+          </div>}
         {props.children}
       </PlateElement>
     );
   }
 );
 
-export function ImageProgress({
+function ImageProgress({
   className,
   file,
   imageRef,
@@ -229,27 +132,4 @@ export function ImageProgress({
       )}
     </div>
   );
-}
-
-function formatBytes(
-  bytes: number,
-  opts: {
-    decimals?: number;
-    sizeType?: 'accurate' | 'normal';
-  } = {}
-) {
-  const { decimals = 0, sizeType = 'normal' } = opts;
-
-  const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB'];
-  const accurateSizes = ['Bytes', 'KiB', 'MiB', 'GiB', 'TiB'];
-
-  if (bytes === 0) return '0 Byte';
-
-  const i = Math.floor(Math.log(bytes) / Math.log(1024));
-
-  return `${(bytes / 1024 ** i).toFixed(decimals)} ${
-    sizeType === 'accurate'
-      ? (accurateSizes[i] ?? 'Bytest')
-      : (sizes[i] ?? 'Bytes')
-  }`;
 }

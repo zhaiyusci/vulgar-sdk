@@ -19,7 +19,7 @@ export interface HtmlExportOptions {
 }
 
 const editOnly=[
-  'script','iframe','object','embed','link','style','base','meta','foreignObject',
+  'script','iframe','object','embed','link','style','base','meta','foreignObject','audio','video','source','track',
   '.document-metadata-marker','.metadata-entry-controls','.metadata-entry-group-label',
   '.tex-label-marker','.slate-gutterLeft','.slate-blockToolbarWrapper','.slate-dropLine',
   '.slate-selection-area','[data-slot="block-selection"]','[role="toolbar"]',
@@ -201,7 +201,6 @@ export async function cloneExportContent(root:HTMLElement,options:HtmlExportOpti
     }
   }
   clone.querySelectorAll('button').forEach(element=>replaceTag(element,'span'));
-  clone.querySelectorAll('picture > source').forEach(element=>element.remove());
   const elements=[clone,...Array.from(clone.querySelectorAll('*'))];
   for(const element of elements){
     if(element.getAttribute('role')==='textbox'){
@@ -235,14 +234,10 @@ export async function cloneExportContent(root:HTMLElement,options:HtmlExportOpti
       else if(!value.startsWith('#'))element.removeAttribute(name);
     }
     if(element.hasAttribute('src')){
-      if(!/^(?:img|audio|video|source)$/i.test(element.tagName))element.removeAttribute('src');
-      else{
-        const original=originals[clones.indexOf(element)];
-        const selected=element.tagName.toLowerCase()==='img'?(original as HTMLImageElement|undefined)?.currentSrc:undefined;
-        element.setAttribute('src',await embed(selected||element.getAttribute('src')!));
-      }
+      if(element.tagName.toLowerCase()==='img')element.setAttribute('src',await embed(element.getAttribute('src')!));
+      else element.removeAttribute('src');
     }
-    if(element.hasAttribute('poster'))element.setAttribute('poster',await embed(element.getAttribute('poster')!));
+    element.removeAttribute('poster');
     if(element.hasAttribute('style'))element.setAttribute('style',await embedCss(element.getAttribute('style')!));
   }
 
@@ -335,7 +330,7 @@ html,body{width:auto!important;height:auto!important;max-width:none!important;ma
     (htmlRoot.className?' class="'+escapeHtml(htmlRoot.className)+'"':'')+
     (htmlRoot.dataset.colorScheme?' data-color-scheme="'+escapeHtml(htmlRoot.dataset.colorScheme)+'"':'');
   return '<!doctype html>\n<html'+attributes+'><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
-    '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; '+(readerMath?'script-src \'nonce-'+nonce+'\' https://cdn.jsdelivr.net; connect-src https://cdn.jsdelivr.net; ':'')+'style-src \'unsafe-inline\'; img-src data:; font-src data:'+(readerMath?' https://cdn.jsdelivr.net':'')+'; media-src data:; base-uri \'none\'; form-action \'none\'">'+
+    '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; '+(readerMath?'script-src \'nonce-'+nonce+'\' https://cdn.jsdelivr.net; connect-src https://cdn.jsdelivr.net; ':'')+'style-src \'unsafe-inline\'; img-src data:; font-src data:'+(readerMath?' https://cdn.jsdelivr.net':'')+'; base-uri \'none\'; form-action \'none\'">'+
     '<title>'+escapeHtml(options.title??document.title.replace(/^\* /,''))+'</title><style>'+((css+'\n'+exportCss).replace(/<\/style/gi,'<\\/style'))+'</style>'+
     (readerMath?'<script nonce="'+nonce+'">'+mathConfig.replace(/<\/script/gi,'<\\/script')+'</script><script defer src="https://cdn.jsdelivr.net/npm/mathjax@4.1.3/tex-chtml.js"></script>':'')+'</head>'+
     '<body><main id="plateMount">'+clone.outerHTML+'</main></body></html>';

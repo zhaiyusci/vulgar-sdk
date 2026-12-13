@@ -1,5 +1,4 @@
 import {useContext} from 'react';
-import {hostFeatures} from '@/host-features';
 import {HostContext} from '../../plate-editor-context';
 'use client';
 
@@ -8,7 +7,6 @@ import * as React from 'react';
 import type { DropdownMenuProps } from '@radix-ui/react-dropdown-menu';
 
 import {
-  Code2,
   FileCodeIcon,
   Heading1Icon,
   Heading2Icon,
@@ -17,12 +15,10 @@ import {
   ListIcon,
   ListOrderedIcon,
   MinusIcon,
-  PenToolIcon,
   PilcrowIcon,
   PlusIcon,
   QuoteIcon,
   RadicalIcon,
-  SquareIcon,
   SuperscriptIcon,
   TableOfContentsIcon,
 } from 'lucide-react';
@@ -115,11 +111,6 @@ const groups: Group[] = [
         label: 'Numbered list',
         value: KEYS.ol,
       },
-      {
-        icon: <SquareIcon />,
-        label: 'To-do list',
-        value: KEYS.listTodo,
-      },
     ].map((item) => ({
       ...item,
       onSelect: (editor, value) => {
@@ -140,16 +131,6 @@ const groups: Group[] = [
         icon: <RadicalIcon />,
         label: 'Equation',
         value: KEYS.equation,
-      },
-      {
-        icon: <PenToolIcon />,
-        label: 'Excalidraw',
-        value: KEYS.excalidraw,
-      },
-      {
-        icon: <Code2 />,
-        label: 'Code Drawing',
-        value: KEYS.codeDrawing,
       },
     ].map((item) => ({
       ...item,
@@ -208,7 +189,7 @@ export function InsertToolbarButton(props: DropdownMenuProps) {
       >
         {groups.map(({ group, items: nestedItems }) => (
           <ToolbarMenuGroup key={group} label={group}>
-            {nestedItems.filter(item => item.value !== KEYS.excalidraw || hostFeatures.excalidraw).map(({ icon, label, value, onSelect }) => (
+            {nestedItems.map(({ icon, label, value, onSelect }) => (
               <DropdownMenuItem
                 key={value}
                 className="min-w-[180px]"

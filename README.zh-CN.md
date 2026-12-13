@@ -1,25 +1,31 @@
 # Vulgar SDK 中文快速开始
 
-v0.4.0 支持宿主分别开启 Excalidraw、Mermaid 和引文，并可仅部署默认数学字体。Windows 示例可在混排与单公式编辑器之间切换。
+宿主可以控制公式编号，也可仅部署默认数学字体。Windows 示例可在混排与单公式编辑器之间切换。
 
 ## 直接试用
 
-- [下载 Windows x64 示例程序](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.4.0/VulgarDemo-0.4.0-win-x64.zip)，完整解压后双击 `VulgarDemo.exe`。系统要求见 [Windows 示例说明](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.4.0/examples/windows/README.md)。
+- [下载 Windows x64 示例程序](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.5.0/VulgarDemo-0.5.0-win-x64.zip)，完整解压后双击 `VulgarDemo.exe`。系统要求见 [Windows 示例说明](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.5.0/examples/windows/README.md)。
 - 选择“简谐运动”或“积分与级数”，在白色内容块里修改正文与公式。左右拖动右侧边缘可调整宽度。高度始终随内容与上下留白变化。缩放只作用于视图。
-- 尺寸和缩放位于编辑区右下角，公式字号默认跟随正文。“保存内容块”下载可重新打开的 `.vblock` 文件。“导出 HTML”生成静态页面。“导出矢量数据”保存文字、矩形与公式 SVG 的排版数据，供宿主继续绘制。矢量场景不支持嵌入图片、媒体和复选框。
-- [网页示例](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.4.0/examples/index.html)和 Windows 示例使用同一套编辑与渲染接口。[长文档示例](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.4.0/examples/document.html)适合带图片的文档。原生 C 接口说明见 [native](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.4.0/native/README.md)。
+- 尺寸和缩放位于编辑区右下角，公式字号默认跟随正文。“保存内容块”下载可重新打开的 `.vblock` 文件。“导出 HTML”生成静态页面。“导出矢量数据”保存文字、矩形与公式 SVG 的排版数据，供宿主继续绘制。带图片的内容块请导出为 HTML，矢量场景不支持嵌入图片。
+- [网页示例](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.5.0/examples/index.html)和 Windows 示例使用同一套编辑与渲染接口。[长文档示例](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.5.0/examples/document.html)适合带图片的文档。原生 C 接口说明见 [native](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.5.0/native/README.md)。
 
+
+## 从 v0.4.0 升级
+
+请移除宿主配置中的 `features.excalidraw`、`features.mermaid` 和 `features.citations`。旧开关在 JavaScript 中会被忽略，TypeScript 类型只保留公式编号和数学字体选项。升级客户端时请把资源部署到新的空目录。
+
+旧绘图和附件会显示占位提示，按原生格式保存时保留原始数据。引文显示为源码，不再生成参考文献表。如需继续编辑这些对象，请保留 v0.4.0。旧版 AI 校对配置不会自动启用 LanguageTool。
 
 ## 在现有项目中安装
 
 在应用目录执行以下命令，直接安装 GitHub Release 中的 SDK。
 
 ```sh
-npm install https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.4.0/vulgar-sdk-0.4.0.tgz
+npm install https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.5.0/vulgar-sdk-0.5.0.tgz
 npx vulgar-sdk-assets public/vulgar
 ```
 
-第二条命令把编辑器和渲染器页面、脚本、样式、字体和许可文件复制到指定目录。首次使用时请指定空目录。假设你的应用把 `public` 作为静态资源根目录，就可以用 `/vulgar/` 访问这些文件。宿主页面和资源必须同源，请使用 HTTP 或 HTTPS。升级后重新复制资源，确保客户端和资源版本一致。
+第二条命令把编辑器和渲染器页面、脚本、样式、字体和许可文件复制到指定目录。请使用独立的空目录。升级时建议复制到新的空目录，避免保留旧版脚本和资源。假设你的应用把 `public` 作为静态资源根目录，就可以用 `/vulgar/` 访问这些文件。宿主页面和资源必须同源，请使用 HTTP 或 HTTPS。升级后重新复制资源，确保客户端和资源版本一致。
 
 ### 在宿主中关闭公式编号
 
@@ -33,24 +39,12 @@ const renderer = await createBlockRenderer(options)
 
 此设置也适用于 `mountFormulaEditor`、`mountDocumentEditor`、`createPrintRenderer` 和 `createSvgRenderer`。关闭后，公式菜单隐藏编号操作，排版、打印、矢量输出以及编号计数都遵守该设置。可编辑文件和作者输入的 LaTeX 源码可保留原有编号信息，以便在允许编号的宿主中再次编辑。
 
-### 按需开启绘图或引文
-
-从 v0.4.0 起，`features.excalidraw`、`features.mermaid` 和 `features.citations` 默认关闭，三者可分别启用。编辑器和渲染器应使用同一份宿主设置。例如，只需要引文与参考文献的应用可以这样接入。
-
-```js
-const options = { baseUrl: '/vulgar/', features: { citations: true } }
-const editor = await mountDocumentEditor(container, options)
-const renderer = await createPrintRenderer(options)
-```
-
-宿主关闭绘图或引文后，已有文档仍保留相应的原始数据。旧视频节点只保留数据，播放和 Yjs 协同已移除。
-
 ### 限制数学字体
 
 `features.mathFonts` 有两种取值。完整部署中，省略该项或使用 `'all'` 可选全部 12 款数学字体。`'default'` 仅使用 New Computer Modern，适用于混排、单公式、打印及 SVG。打开使用其他数学字体的旧文件时，原始字体记录会保留。
 
 ```js
-const options = { baseUrl: '/vulgar/', features: { citations: true, mathFonts: 'default' } }
+const options = { baseUrl: '/vulgar/', features: { mathFonts: 'default' } }
 ```
 
 如果整个应用只需默认字体，可运行 `npx vulgar-sdk-assets public/vulgar --math-fonts default`。这样部署的资源只包含默认数学字体及必要扩展；恢复完整资源时用 `--math-fonts all`。正文的字体配置独立于此选项。
@@ -113,12 +107,16 @@ const result = await editor.exportVectorBlock()
 `editor.measureEquationNumberCount()` 可单独读取当前块的计数。等待偏移时仍能编辑，保存和导出暂时不可用。计算失败后可通过 `editor.setEquationNumberPending(true, message)` 显示原因，重试成功后传入新偏移。异步计算需对应当前会话，切块后丢弃旧回复。
 
 - Windows 示例如需放到幻灯片中，使用“导出 SVG”。[Windows 库](windows/README.md)的 `VulgarSdk.BlockSvg.Export(vectorBlockJson)` 把文字、公式、背景、边框和留白合成单个 SVG，文字转为轮廓。保留 `.vblock` 供下次编辑。
-- [Qt 与 C API](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.4.0/native/README.md) 通过 `VN_BLOCK` 挂载编辑器，使用 `vn_measure_equation_count`、`vn_export_vector_block` 和 `vn_export_block_html` 取结果。
+- [Qt 与 C API](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.5.0/native/README.md) 通过 `VN_BLOCK` 挂载编辑器，使用 `vn_measure_equation_count`、`vn_export_vector_block` 和 `vn_export_block_html` 取结果。
 - 单公式编辑器可调用 `setMathFont('mathjax-lete')` 后等待 `settle()`。单公式 SVG 请求也接受 `mathFont`，例如 `svg.formula({ latex: 'x_g', fontSizePt: 18, mathFont: 'mathjax-fira' })`。
 - 单公式色板支持设置和清除选区背景色。需要可移植 SVG 轮廓时，调用 `svg.formula()` 并传入 `outlineOnly: true`。此模式校验 SVG、去掉链接并拒绝依赖系统字体的文本或图像。颜色使用六位十六进制值，默认为黑色。
 - 本地 Tormulaext 的 PowerPoint 项目可传入 MSBuild 属性 `/p:VulgarSdkRoot=SDK根目录`，指向含有 `dist/powerpoint` 和 `dist/assets` 的目录。前者提供专用会话入口，后者提供共享运行文件。插件继续负责全篇顺序、幻灯片形状和写回。普通网页使用上面的同源挂载接口。
 
 ## 使用长文档模式
+
+长文档支持标题、作者与单位、目录、图表题注、标签、交叉引用和尾注。打开带外链图片的文档时，浏览器会向图片所在的服务器取图。需要离线使用时，请插入本地图片。
+
+拼写检查使用 LanguageTool，默认关闭。在“首选项”中启用校对，填写服务地址并选择正文语言。只有点击“检查当前段落”或“检查全文”才会按段发送相应的正文。默认地址为 `http://127.0.0.1:8081/v2`，服务需要自行运行。Windows 离线示例会拦截对服务的请求。
 
 以下代码使用相同的容器和预览框。
 
@@ -163,7 +161,7 @@ try {
 | 独立编辑公式 | `mountFormulaEditor` | 公式源码、结构化快照和打印接口 |
 | 生成单公式矢量图 | `createSvgRenderer` → `formula` | SVG 字符串、宽高和基线下方的深度 |
 
-嵌入 Office 或批注时，可以在回调中读取文字行、图片和公式的位置。DOM 矩形以 CSS 像素计，页面宽高以 pt 计。回调结束前完成测量，返回普通数据。`heightPt` 省略时按内容高度适配单页。完整示例见[英文文档](README.md)、[可运行示例](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.4.0/examples/index.html)和[类型定义](client/index.d.ts)。
+嵌入 Office 或批注时，可以在回调中读取文字行、图片和公式的位置。DOM 矩形以 CSS 像素计，页面宽高以 pt 计。回调结束前完成测量，返回普通数据。`heightPt` 省略时按内容高度适配单页。完整示例见[英文文档](README.md)、[可运行示例](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.5.0/examples/index.html)和[类型定义](client/index.d.ts)。
 
 ## PowerPoint 接入自检
 
@@ -181,7 +179,7 @@ npm run demo
 
 打开 <http://127.0.0.1:4173/>，可直接编辑内容块，或点击右下方“长文档示例”查看独立的文档排版。`npm test` 会重新构建并执行单元测试。安装 Playwright 的 Chromium 后可用 `npm run test:browser` 验证浏览器入口和示例。
 
-原生 SDK 使用 Qt，支持整份文档的 PDF 和 SVG 导出，其中 SVG 转换需要 Poppler。宿主可通过 citations 开关使用引文和参考文献排版。
+原生 SDK 使用 Qt，支持整份文档的 PDF 和 SVG 导出，其中 SVG 转换需要 Poppler。
 
-原始代码按 [GPL-3.0-or-later](LICENSE) 提供，所含 citeproc-js 使用 AGPL-3.0-or-later。集成和分发前请阅读[第三方许可说明](THIRD_PARTY_NOTICES.md)，其中包括通过网络向用户提供相应源码的要求。
+原始代码按 [GPL-3.0-or-later](LICENSE) 提供。第三方组件的许可和来源见[第三方许可说明](THIRD_PARTY_NOTICES.md)。
 

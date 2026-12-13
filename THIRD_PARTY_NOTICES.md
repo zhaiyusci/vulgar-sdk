@@ -12,28 +12,6 @@ This grant applies to the project's original code. Third-party code, fonts,
 styles, data, and other assets retain their own copyright notices and licenses;
 the root GPL license does not replace or erase those terms.
 
-## citeproc-js
-
-Vulgar SDK uses **citeproc 2.4.63**, copyright (c) 2009-2019 Frank Bennett,
-under the upstream **AGPL-3.0-or-later** option. The original upstream files are
-dual-licensed under CPAL or AGPL; this distribution selects AGPL. The unmodified
-dual-license notice and CPAL text remain available as upstream provenance,
-without selecting CPAL's interface-attribution condition for this distribution.
-
-- [Selected license: GNU AGPL version 3](licenses/citeproc/AGPLv3.txt)
-- [Processor notice, source and license selection](licenses/citeproc/NOTICE.txt)
-- [Original upstream dual-license notice](licenses/citeproc/LICENSE.txt)
-- [Exact version, source revision and digest](licenses/citeproc/manifest.json)
-- [Unmodified processor source](licenses/citeproc/citeproc_commonjs.js)
-
-GPLv3 section 13 and AGPLv3 section 13 expressly permit combining the GPLv3
-application code with the AGPLv3 processor. The GPL continues to apply to the
-GPL-covered parts; the AGPL continues to apply to the processor. The special
-network-interaction requirements in AGPLv3 section 13 apply to the combination,
-including the applicable Corresponding Source. This is a GPL/AGPL combination,
-not a relicensing of the whole project or of third-party components under one
-replacement license.
-
 Source repository: <https://github.com/zhaiyusci/vulgar-sdk>. Source provided
 for a binary or web release must correspond to that release, including the
 source and build material required by the applicable licenses.
@@ -61,13 +39,9 @@ The following notices are included where the corresponding material is retained
 or distributed. The detailed source manifests, file headers, and complete
 license texts govern; this index is not a replacement for them.
 
-- **Citation Style Language styles and locales:** retain CC-BY-SA-3.0 and
-  their individual author, contributor, translator and rights metadata. See
-  [CSL notice and fixed-source manifest](licenses/csl/NOTICE.md).
 - **Plate / Editor Kit and shadcn components:** retain their MIT notices in
   [plate-MIT.txt](licenses/plate-MIT.txt) and
   [shadcn-MIT.txt](licenses/shadcn-MIT.txt).
-- **BibTeX parser:** retains its [MIT notice](licenses/bibtex-parser-MIT.txt).
 - **Community color palettes:** retain the notices for
   [Catppuccin](licenses/catppuccin-MIT.txt),
   [Dracula](licenses/dracula-MIT.txt), [Nord](licenses/nord-MIT.txt),

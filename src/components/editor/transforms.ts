@@ -2,21 +2,10 @@
 
 import type { PlateEditor } from 'platejs/react';
 
-import { insertCallout } from '@platejs/callout';
 import { insertCodeBlock, toggleCodeBlock } from '@platejs/code-block';
-import { insertCodeDrawing } from '@platejs/code-drawing';
-import { insertDate } from '@platejs/date';
-import { insertExcalidraw } from '@platejs/excalidraw';
 import { insertEndnote } from './insert-endnote';
-import { insertColumnGroup, toggleColumnGroup } from '@platejs/layout';
 import { triggerFloatingLink } from '@platejs/link/react';
 import { insertEquation, insertInlineEquation } from '@/plate-math-plugins';
-import {
-  insertAudioPlaceholder,
-  insertFilePlaceholder,
-  insertMedia,
-} from '@platejs/media';
-import { SuggestionPlugin } from '@platejs/suggestion/react';
 import { TablePlugin } from '@platejs/table/react';
 import { insertToc } from '@platejs/toc';
 import {
@@ -27,10 +16,7 @@ import {
   PathApi,
 } from 'platejs';
 
-import {hostFeatures} from '@/host-features';
-
-const defaultDrawingType = hostFeatures.mermaid ? 'Mermaid' : 'Graphviz';
-const ACTION_THREE_COLUMNS = 'action_three_columns';
+const textBlocks = new Set<string>([KEYS.p, ...KEYS.heading, KEYS.blockquote, KEYS.hr]);
 const ACTION_FOOTNOTE = 'action_footnote';
 
 const insertList = (editor: PlateEditor, type: string) => {
@@ -60,29 +46,10 @@ const insertBlockMap: Record<
   string,
   (editor: PlateEditor, type: string) => void
 > = {
-  [KEYS.listTodo]: insertList,
   [KEYS.ol]: insertList,
   [KEYS.ul]: insertList,
-  [ACTION_THREE_COLUMNS]: (editor) =>
-    insertColumnGroup(editor, { columns: 3, select: true }),
-  [KEYS.audio]: (editor) => insertAudioPlaceholder(editor, { select: true }),
-  [KEYS.callout]: (editor) => insertCallout(editor, { select: true }),
   [KEYS.codeBlock]: (editor) => insertCodeBlock(editor, { select: true }),
-  [KEYS.codeDrawing]: (editor) =>
-    insertCodeDrawing(editor, { data: { drawingType: defaultDrawingType, drawingMode: 'Both', code: '' } }, { select: true }),
   [KEYS.equation]: (editor) => insertEquation(editor, { select: true }),
-  [KEYS.excalidraw]: (editor) => insertExcalidraw(editor, {}, { select: true }),
-  [KEYS.file]: (editor) => insertFilePlaceholder(editor, { select: true }),
-  [KEYS.img]: (editor) =>
-    insertMedia(editor, {
-      select: true,
-      type: KEYS.img,
-    }),
-  [KEYS.mediaEmbed]: (editor) =>
-    insertMedia(editor, {
-      select: true,
-      type: KEYS.mediaEmbed,
-    }),
   [KEYS.table]: (editor) =>
     editor.getTransforms(TablePlugin).insert.table({}, { select: true }),
   [KEYS.toc]: (editor) => insertToc(editor, { select: true }),
@@ -92,7 +59,6 @@ const insertInlineMap: Record<
   string,
   (editor: PlateEditor, type: string) => void
 > = {
-  [KEYS.date]: (editor) => insertDate(editor, { select: true }),
   [ACTION_FOOTNOTE]: (editor) => insertEndnote(editor),
   [KEYS.inlineEquation]: (editor) =>
     insertInlineEquation(editor, '', { select: true }),
@@ -108,7 +74,7 @@ export const insertBlock = (
   type: string,
   options: InsertBlockOptions = {}
 ) => {
-  if (type === KEYS.video || (type === KEYS.excalidraw && !hostFeatures.excalidraw)) return;
+  if (!textBlocks.has(type) && !Object.hasOwn(insertBlockMap, type)) return;
   const { upsert = false } = options;
 
   editor.tf.withoutNormalizing(() => {
@@ -132,9 +98,7 @@ export const insertBlock = (
       editor.tf.insertNodes(createBlockquote(editor), { at: insertPath });
 
       if (!isSameBlockType && isCurrentBlockEmpty) {
-        editor.getApi(SuggestionPlugin).suggestion.withoutSuggestions(() => {
-          editor.tf.removeNodes({ at: path });
-        });
+        editor.tf.removeNodes({ at: path });
       }
 
       selectBlockquoteStart(
@@ -154,9 +118,7 @@ export const insertBlock = (
     }
 
     if (!isSameBlockType) {
-      editor.getApi(SuggestionPlugin).suggestion.withoutSuggestions(() => {
-        editor.tf.removeNodes({ previousEmptyBlock: true });
-      });
+      editor.tf.removeNodes({ previousEmptyBlock: true });
     }
   });
 };
@@ -187,10 +149,8 @@ const setBlockMap: Record<
   string,
   (editor: PlateEditor, type: string, entry: NodeEntry<TElement>) => void
 > = {
-  [KEYS.listTodo]: setList,
   [KEYS.ol]: setList,
   [KEYS.ul]: setList,
-  [ACTION_THREE_COLUMNS]: (editor) => toggleColumnGroup(editor, { columns: 3 }),
   [KEYS.codeBlock]: (editor) => toggleCodeBlock(editor),
 };
 
@@ -199,7 +159,7 @@ export const setBlockType = (
   type: string,
   { at }: { at?: Path } = {}
 ) => {
-  if (type === KEYS.video || (type === KEYS.excalidraw && !hostFeatures.excalidraw)) return;
+  if (!textBlocks.has(type) && !Object.hasOwn(setBlockMap, type)) return;
   editor.tf.withoutNormalizing(() => {
     if (type === KEYS.blockquote) {
       const target = at ?? editor.selection;
@@ -226,8 +186,7 @@ export const setBlockType = (
         return setBlockMap[type](editor, type, entry);
       }
       if (node.type !== type) {
-        const props = type === KEYS.codeDrawing ? { type, data: { drawingType: defaultDrawingType, drawingMode: 'Both', code: '' } } : { type };
-        editor.tf.setNodes(props, { at: path });
+        editor.tf.setNodes({ type }, { at: path });
       }
     };
 
@@ -253,9 +212,6 @@ export const getBlockType = (block: TElement) => {
   if (block[KEYS.listType]) {
     if (block[KEYS.listType] === KEYS.ol) {
       return KEYS.ol;
-    }
-    if (block[KEYS.listType] === KEYS.listTodo) {
-      return KEYS.listTodo;
     }
     return KEYS.ul;
   }

@@ -38,9 +38,7 @@ import {
   InlineComboboxInput,
   InlineComboboxItem,
 } from '@/components/ui/inline-combobox';
-import {bibliographyItems} from '@/references';
-import {useBibliographyLibraries} from '@/use-bibliography';
-import {BibtexBibliography} from '@/components/ui/bibtex-bibliography';
+import {endnoteItems} from '@/references';
 import {t} from '@/i18n';
 
 const NUMERIC_FOOTNOTE_QUERY = /^\d+$/;
@@ -80,8 +78,7 @@ export function FootnoteReferenceElement(
 ) {
   const { editor, element } = props;
   const identifier = element.identifier ?? '';
-  const libraries=useBibliographyLibraries();
-  const number=useEditorSelector(current=>bibliographyItems(current.children,libraries).find(item=>item.kind==='endnote'&&item.identifier===identifier)?.number,[identifier,libraries]);
+  const number=useEditorSelector(current=>endnoteItems(current.children).find(item=>item.identifier===identifier)?.number,[identifier]);
   const footnoteApi = editor.getApi(FootnoteReferencePlugin).footnote;
   const footnoteTransforms = editor.getTransforms(
     FootnoteReferencePlugin
@@ -195,8 +192,7 @@ export function FootnoteDefinitionElement(
 ) {
   const { editor, element } = props;
   const identifier = element.identifier ?? '';
-  const libraries=useBibliographyLibraries();
-  const number=useEditorSelector(current=>bibliographyItems(current.children,libraries).find(item=>item.node===element)?.number,[element,libraries]);
+  const number=useEditorSelector(current=>endnoteItems(current.children).find(item=>item.node===element)?.number,[element]);
   const footnoteApi = editor.getApi(FootnoteReferencePlugin).footnote;
   const footnoteTransforms = editor.getTransforms(
     FootnoteReferencePlugin
@@ -240,8 +236,7 @@ export function FootnoteDefinitionElement(
           'rounded-md border border-amber-500/30 bg-amber-500/5 px-2 py-2'
       )}
     >
-      <BibtexBibliography beforeNode={element} />
-      <div className="flex items-start gap-2" data-bibliography-key={'endnote:'+identifier}>
+      <div className="flex items-start gap-2" data-endnote-key={'endnote:'+identifier}>
       <div contentEditable={false}>
         {isDuplicateDefinition ? (
           <div className="min-w-3 text-amber-700 text-xs tabular-nums">
@@ -355,7 +350,6 @@ export function FootnoteDefinitionElement(
         {props.children}
       </div>
       </div>
-      <BibtexBibliography afterNode={element} />
     </PlateElement>
   );
 }

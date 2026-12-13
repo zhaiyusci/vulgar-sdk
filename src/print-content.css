@@ -5,7 +5,6 @@
 @import "./document-type.css";
 @source "./components/ui/*-node.tsx";
 @source "./components/ui/block-list.tsx";
-@source "./components/ui/bibtex-bibliography.tsx";
 @source "./components/ui/editor.tsx";
 @custom-variant dark (&:is(.dark *));
 @theme inline {

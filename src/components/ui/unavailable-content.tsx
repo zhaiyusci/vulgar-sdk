@@ -1,10 +1,14 @@
 import {PlateElement, type PlateElementProps} from 'platejs/react';
 import {t} from '@/i18n';
 
-type UnavailableFeature = 'excalidraw' | 'mermaid' | 'video';
+type UnavailableFeature = keyof typeof labels;
 const labels = {
-  excalidraw: 'Excalidraw drawing disabled by this host',
-  mermaid: 'Mermaid diagram disabled by this host',
+  excalidraw: 'Excalidraw drawing unavailable',
+  mermaid: 'Mermaid diagram unavailable',
+  drawing: 'Code drawing unavailable',
+  audio: 'Audio unavailable',
+  file: 'File attachment unavailable',
+  embed: 'Embedded media unavailable',
   video: 'Video playback unavailable',
 };
 

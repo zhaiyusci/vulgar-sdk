@@ -1,6 +1,6 @@
 'use client';
 
-import {withoutVideoFiles} from '@/video-media';
+import {imageFiles} from '@/image-files';
 import { DndProvider } from 'react-dnd';
 import { HTML5Backend } from 'react-dnd-html5-backend';
 
@@ -13,7 +13,7 @@ export const DndKit = [
     options: {
       enableScroller: true,
       onDropFiles: ({ dragItem, editor, target }) => {
-        const files = withoutVideoFiles(dragItem.files);
+        const files = imageFiles(dragItem.files);
         if (!files.length) return;
         editor
           .getTransforms(PlaceholderPlugin)

@@ -16,7 +16,7 @@ import { KEYS } from 'platejs';
 import { useEditorReadOnly } from 'platejs/react';
 
 import { InsertMathToolbarButtons } from './insert-math-toolbar-buttons';
-import { CrossReferenceToolbarButton,CitationReferenceEditor } from './reference-toolbar-button';
+import { CrossReferenceToolbarButton } from './reference-toolbar-button';
 import { InsertEndnoteToolbarButton } from './insert-endnote-toolbar-button';
 import { AlignToolbarButton } from './align-toolbar-button';
 import { FontColorToolbarButton } from './font-color-toolbar-button';
@@ -37,7 +37,6 @@ import { LinkToolbarButton } from './link-toolbar-button';
 import {
   BulletedListToolbarButton,
   NumberedListToolbarButton,
-  TodoListToolbarButton,
 } from './list-toolbar-button';
 import { MarkToolbarButton } from './mark-toolbar-button';
 import { LabelToolbarButton } from './label-toolbar-button';
@@ -55,7 +54,6 @@ export function FixedToolbarButtons() {
 
   return (
     <div className="flex w-full">
-      <CitationReferenceEditor />
       {!readOnly && (
         <ToolbarGroup>
           <UndoToolbarButton />
@@ -107,7 +105,7 @@ export function FixedToolbarButtons() {
 
             <MarkToolbarButton
               nodeType={KEYS.strikethrough}
-              tooltip="Strikethrough (⌘+⇧+M)"
+              tooltip="Strikethrough"
             >
               <StrikethroughIcon />
             </MarkToolbarButton>
@@ -133,7 +131,6 @@ export function FixedToolbarButtons() {
 
             <NumberedListToolbarButton />
             <BulletedListToolbarButton />
-            <TodoListToolbarButton />
 
           </ToolbarGroup>
 

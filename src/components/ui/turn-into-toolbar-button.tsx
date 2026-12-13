@@ -1,7 +1,6 @@
 import {t} from '../../i18n';
 'use client';
 
-import {hostFeatures} from '@/host-features';
 
 import * as React from 'react';
 
@@ -11,7 +10,6 @@ import type { TElement } from 'platejs';
 import { DropdownMenuItemIndicator } from '@radix-ui/react-dropdown-menu';
 import {
   CheckIcon,
-  Code2,
   FileCodeIcon,
   Heading1Icon,
   Heading2Icon,
@@ -23,7 +21,6 @@ import {
   ListOrderedIcon,
   PilcrowIcon,
   QuoteIcon,
-  SquareIcon,
 } from 'lucide-react';
 import { KEYS } from 'platejs';
 import { useEditorRef, useSelectionFragmentProp } from 'platejs/react';
@@ -97,33 +94,14 @@ export const turnIntoItems = [
     value: KEYS.ol,
   },
   {
-    icon: <SquareIcon />,
-    keywords: ['checklist', 'task', 'checkbox', '[]'],
-    label: 'To-do list',
-    value: KEYS.listTodo,
-  },
-  {
     icon: <FileCodeIcon />,
     keywords: ['```'],
     label: 'Code',
     value: KEYS.codeBlock,
   },
   {
-    icon: <Code2 />,
-    keywords: [
-      'code-drawing',
-      'diagram',
-      'plantuml',
-      'graphviz',
-      'flowchart',
-      ...(hostFeatures.mermaid ? ['mermaid'] : []),
-    ],
-    label: 'Code Drawing',
-    value: KEYS.codeDrawing,
-  },
-  {
     icon: <QuoteIcon />,
-    keywords: ['citation', 'blockquote', '>'],
+    keywords: ['quote', 'blockquote', '>'],
     label: 'Quote',
     value: KEYS.blockquote,
   },

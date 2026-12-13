@@ -1,4 +1,4 @@
-import type {ProofreadingIssue} from './proofreading-provider';
+import type {ProofreadingIssue} from './languagetool-provider';
 
 /** Public proofreading state. It contains no editor nodes, ranges or UI elements. */
 export type ProofreadingRow=ProofreadingIssue&{id:string};

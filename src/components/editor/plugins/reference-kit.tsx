@@ -1,31 +1,25 @@
-import {hostFeatures} from '@/host-features';
 import {flushSync} from 'react-dom';
 import {NodeApi} from 'platejs';
 import {LabelMarker} from '@/components/ui/label-marker';
 import {createPlatePlugin,PlateElement,useEditorSelector,useSelected,useFocused,type PlateElementProps} from 'platejs/react';
-import {bibliographyItems,referenceTex,resolveReference,type ReferenceNode} from '@/references';
+import {referenceTex,resolveReference,type ReferenceNode} from '@/references';
 import {t} from '@/i18n';
-import {useBibliographyLibraries,useBibliographyStyle} from '@/use-bibliography';
-import {BibtexBibliography} from '@/components/ui/bibtex-bibliography';
-import {ReferencePreview} from '@/components/ui/reference-preview';
 
 function ReferenceElement(props:PlateElementProps){
   const node=props.element as ReferenceNode;
-  if(node.command==='cite'&&!hostFeatures.citations)return <PlateElement {...props} as="span"><span contentEditable={false}>{referenceTex(node)}</span>{props.children}</PlateElement>;
+  if(props.element.command==='cite')return <PlateElement {...props} as="span"><span contentEditable={false}>{referenceTex(node)}</span>{props.children}</PlateElement>;
   return <LinkedReference {...props} />;
 }
 
 function LinkedReference(props:PlateElementProps){
   const node=props.element as ReferenceNode;
-  const libraries=useBibliographyLibraries(),style=useBibliographyStyle();
   const selected=useSelected(),focused=useFocused();
-  const result=useEditorSelector(editor=>resolveReference(editor.children,node,libraries,style),[node,libraries,style]);
-  const jump=()=>{const target=result.targets[0];if(target)(target.libraryId?document.getElementById('bibtex-'+encodeURIComponent(target.key)):props.editor.api.toDOMNode(target.node))?.scrollIntoView({block:'center',behavior:'smooth'});};
+  const result=useEditorSelector(editor=>resolveReference(editor.children,node),[node]);
+  const jump=()=>{const target=result.targets[0];if(target)props.editor.api.toDOMNode(target.node)?.scrollIntoView({block:'center',behavior:'smooth'});};
   const description='\\'+node.command+'{'+node.keys.join(',')+'}'+(result.invalid?' — '+t('Unresolved, unnumbered or duplicate reference'):'')+' — '+t('Click to select; Ctrl/Cmd-click to follow; double-click to edit.');
   const trigger=<span contentEditable={false} role="link"
       className={'tex-reference-content '+(result.invalid?'text-red-600 underline decoration-wavy':'text-blue-700')}
-      title={node.command==='cite'?undefined:description}
-      aria-description={node.command==='cite'?description:undefined}
+      title={description}
       onMouseDown={event=>{if(event.button===0){event.preventDefault();event.stopPropagation();}}}
       onClick={event=>{
         if(event.button!==0)return;
@@ -44,33 +38,16 @@ function LinkedReference(props:PlateElementProps){
       }}
       onDoubleClick={event=>{event.preventDefault();document.dispatchEvent(new CustomEvent('edit-tex-reference',{detail:node.id}));}}
     >{result.text}</span>;
-  const entries=node.keys.map((key,index)=>{
-    const target=result.targets.find(item=>item.key===key);
-    return {key:key+':'+index,number:target?.number,description:target?.description||key+' — '+t('Unresolved, unnumbered or duplicate reference'),runs:target?.runs};
-  });
   return <PlateElement {...props} as="span" className="tex-reference" attributes={{...props.attributes,'data-reference-selected':selected&&focused?'true':'false'}}>
-    {node.command==='cite'?<ReferencePreview entries={entries}>{trigger}</ReferencePreview>:trigger}{props.children}
+    {trigger}{props.children}
   </PlateElement>;
 }
-function BibliographyElement(props:PlateElementProps){
-  if(!hostFeatures.citations)return <PlateElement {...props} as="p">{props.children}</PlateElement>;
-  return <NumberedBibliographyElement {...props} />;
-}
-
-function NumberedBibliographyElement(props:PlateElementProps){
-  const libraries=useBibliographyLibraries();
-  const index=useEditorSelector(editor=>bibliographyItems(editor.children,libraries).find(target=>target.node===props.element)?.number,[props.element,libraries]);
-  return <PlateElement {...props} as="div" className="mb-3" attributes={{...props.attributes,title:'\\bibitem{'+props.element.citeKey+'}'}}>
-    <BibtexBibliography beforeNode={props.element} />
-    <div data-bibliography-key={props.element.citeKey}><span contentEditable={false} className="mr-2 text-muted-foreground">[{index||'??'}]</span>{props.children}</div>
-    <BibtexBibliography afterNode={props.element} />
-  </PlateElement>;
-}
+function LegacyEntry(props:PlateElementProps){return <PlateElement {...props} as="p">{props.children}</PlateElement>;}
 function LabelElement(props:PlateElementProps){
   return <PlateElement {...props} as="span" className="tex-label-anchor"><LabelMarker id={String(props.element.id)} label={String(props.element.texLabel)} />{props.children}</PlateElement>;
 }
 export const ReferenceKit=[
   createPlatePlugin({key:'tex_label',node:{isElement:true,isInline:true,isVoid:true,component:LabelElement}}),
   createPlatePlugin({key:'tex_reference',node:{isElement:true,isInline:true,isVoid:true,component:ReferenceElement}}),
-  createPlatePlugin({key:'bibliography_entry',node:{isElement:true,component:BibliographyElement}}),
+  createPlatePlugin({key:'bibliography_entry',node:{isElement:true,component:LegacyEntry}}),
 ];

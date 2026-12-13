@@ -1,11 +1,10 @@
-import {equationNumberingEnabled,hostFeatures} from './host-features';
+import {equationNumberingEnabled} from './host-features';
 import {documentSessionId,draftStorage} from './platform';
+import {projectLegacyProse} from './legacy-prose';
 import type {TElement, Value, Descendant} from 'platejs';
 import {type JSONContent, migrateLegacy, documentLatex} from './document-format';
 import {EditorModel} from './editor-model';
 import {referenceTex,validReferenceKey,type ReferenceNode} from './references';
-import {parseBibLibraries,validateBibLibraries,validCitationKey,type BibLibrary} from './bibtex';
-import {isBibliographyStyle,type BibliographyStyle} from './bibliography-style';
 import {parseDocumentMetadata,isDocumentMetadataEmpty,migrateDocumentMetadata,normalizeMetadataLayout,normalizeDocumentTitles,validMetadataEntry,metadataIndex,metadataNoteSymbol,metadataOrderedIds,type MetadataEntry,type DocumentMetadata} from './document-metadata';
 import {validFloatNode,floatLatex,floatMarkdown,floatNumbers,tableLatex} from './document-floats';
 import {documentOutline,tocMarkdown,outlineHeadingText} from './document-outline';
@@ -20,16 +19,12 @@ export function documentContentKey(source:string):string {
   // Compare a legacy saved baseline with the same migrated content shown by the editor.
   if(saved.metadata!==undefined){saved.value=migrateDocumentMetadata(saved.value,parseDocumentMetadata(saved.metadata));delete saved.metadata;}
   saved.value=normalizeMetadataLayout(normalizeDocumentTitles(saved.value));
-  // Storage mode and attachment provenance do not alter the current document
-  // content. An old file without any library also equals an explicit empty list.
-  saved.bibliographyLibraries??=[];
-  delete saved.bibliographyMode;delete saved.bibliographyCapturedLibraryIds;
   return JSON.stringify(saved, (key,value)=>{
     if(key==='snapshot'&&typeof value==='string')return JSON.parse(value).root;
     return value;
   });
 }
-export interface DocumentEnvelope {typography?:DocumentTypography;version:1;value:Value;bibliographyLibraries:BibLibrary[];bibliographyMode?:'full';bibliographyCapturedLibraryIds?:string[];bibliographyStyle?:BibliographyStyle;metadata?:DocumentMetadata}
+export interface DocumentEnvelope {typography?:DocumentTypography;version:1;value:Value;legacyFields?:Record<string,unknown>;metadata?:DocumentMetadata}
 export class DocumentFormatError extends Error {
   readonly name='DocumentFormatError';
   constructor(readonly code:'invalid-json'|'invalid-document'){
@@ -38,11 +33,11 @@ export class DocumentFormatError extends Error {
     super(t('This file is not a valid Vulgar Notes document.'));
   }
 }
-export function isBlankDocument(value:Value,style:BibliographyStyle='simple',metadata?:DocumentMetadata):boolean{
+export function isBlankDocument(value:Value,metadata?:DocumentMetadata):boolean{
   const node=value[0],leaf=node?.children?.[0];
-  return (!metadata||isDocumentMetadataEmpty(metadata))&&style==='simple'&&value.length===1&&node.type==='p'&&Object.keys(node).every(key=>['type','children','id'].includes(key))&&node.children.length===1&&leaf?.text===''&&Object.keys(leaf).every(key=>key==='text');
+  return (!metadata||isDocumentMetadataEmpty(metadata))&&value.length===1&&node.type==='p'&&Object.keys(node).every(key=>['type','children','id'].includes(key))&&node.children.length===1&&leaf?.text===''&&Object.keys(leaf).every(key=>key==='text');
 }
-/** Validate both text and its attached source libraries before replacing a document. */
+/** Preserve the legacy library envelope as opaque JSON when reopening older documents. */
 export function parseDocumentEnvelope(source:string):DocumentEnvelope {
   let saved:any;
   try{saved=JSON.parse(source);}catch{throw new DocumentFormatError('invalid-json');}
@@ -50,24 +45,14 @@ export function parseDocumentEnvelope(source:string):DocumentEnvelope {
     if(saved?.version!==1||!Array.isArray(saved.value)||!saved.value.length)throw Error('Invalid document format');
     validate(saved.value);
     if(saved.value.some((node:any)=>typeof node.type!=='string'||!Array.isArray(node.children)))throw Error('Invalid document root');
-    const bibliographyLibraries=validateBibLibraries(saved.bibliographyLibraries,hostFeatures.citations);
-    if(saved.bibliographyStyle!==undefined&&!isBibliographyStyle(saved.bibliographyStyle))throw Error('Invalid bibliography style');
-    if(saved.bibliographyMode!==undefined&&saved.bibliographyMode!=='full')throw Error('Invalid bibliography mode');
-    const bibliographyCapturedLibraryIds=saved.bibliographyCapturedLibraryIds;
-    if(bibliographyCapturedLibraryIds!==undefined&&(!Array.isArray(bibliographyCapturedLibraryIds)||saved.bibliographyMode!=='full'||bibliographyCapturedLibraryIds.some((id:unknown)=>typeof id!=='string'||!bibliographyLibraries.some(library=>library.id===id))||new Set(bibliographyCapturedLibraryIds).size!==bibliographyCapturedLibraryIds.length))throw Error('Invalid captured bibliography identities');
+    const legacyFields=Object.fromEntries(['bibliographyLibraries','bibliographyMode','bibliographyStyle','bibliographyCapturedLibraryIds']
+      .filter(key=>Object.hasOwn(saved,key)).map(key=>[key,saved[key]]));
     const metadata=saved.metadata===undefined?undefined:parseDocumentMetadata(saved.metadata);
-    // A paste can introduce a manual key already present in a source library.
-    // Preserve both on reopen; reference resolution flags that ambiguity.
-    return {version:1,...(saved.typography!==undefined?{typography:parseTypography(saved.typography)}:{}),value:migrateDocumentMetadata(saved.value,metadata),bibliographyLibraries,...(saved.bibliographyMode==='full'?{bibliographyMode:'full' as const}:{}),...(bibliographyCapturedLibraryIds?.length?{bibliographyCapturedLibraryIds:[...bibliographyCapturedLibraryIds]}:{}),...(saved.bibliographyStyle?{bibliographyStyle:saved.bibliographyStyle}:{})};
+    return {version:1,...(saved.typography===undefined?{}:{typography:parseTypography(saved.typography)}),
+      value:migrateDocumentMetadata(saved.value,metadata),...(Object.keys(legacyFields).length?{legacyFields}:{})};
   }catch{throw new DocumentFormatError('invalid-document');}
 }
 export function parseDocumentFile(source:string):Value {return parseDocumentEnvelope(source).value;}
-/** Libraries share a citation namespace with existing hand-written bibliography entries. */
-export function validateDocumentLibraries(value:Value,libraries:readonly BibLibrary[]):void {
-  const keys=new Set<string>();
-  const walk=(nodes:any[])=>{for(const node of nodes){if(node.type==='bibliography_entry')keys.add(node.citeKey);if(Array.isArray(node.children))walk(node.children);}};walk(value);
-  for(const entry of parseBibLibraries(libraries))if(keys.has(entry.key))throw Error('Duplicate citation key: '+entry.key);
-}
 export const isFormula=(n:unknown):boolean=>!!n&&typeof n==='object'&&'type' in n&&(n.type==='equation'||n.type==='inline_equation');
 export type FormulaNode=TElement & {id:string; snapshot?:string;texExpression:string;numbered:boolean;display?:boolean;texLabel?:string};
 export const newId=()=>'math-'+crypto.randomUUID();
@@ -168,15 +153,15 @@ export function restoreDocumentEnvelope(initial:EditorModel):DocumentEnvelope {
     const current=draftStorage().getItem(documentStorageKey);
     if(current)return parseDocumentEnvelope(current);
     // New windows/tabs are blank documents, never another view of the primary draft.
-    if(sessionId)return {version:1,value:[{type:'p',children:[{text:''}]}],bibliographyLibraries:[]};
+    if(sessionId)return {version:1,value:[{type:'p',children:[{text:''}]}]};
     const tiptap=draftStorage().getItem('math-tiptap-document-v1');
-    if(tiptap){const saved=JSON.parse(tiptap);if(saved.version!==2)throw Error('Invalid previous document');return {version:1,value:fromTiptap(saved.doc),bibliographyLibraries:[]};}
-    const legacy=draftStorage().getItem('math-text-flow-state');if(legacy)return {version:1,value:fromTiptap(migrateLegacy(legacy)),bibliographyLibraries:[]};
+    if(tiptap){const saved=JSON.parse(tiptap);if(saved.version!==2)throw Error('Invalid previous document');return {version:1,value:fromTiptap(saved.doc)};}
+    const legacy=draftStorage().getItem('math-text-flow-state');if(legacy)return {version:1,value:fromTiptap(migrateLegacy(legacy))};
   }catch(error){
     for(const key of keys){const value=draftStorage().getItem(key);if(value)draftStorage().setItem(key+'-recovery',value);}
     console.warn('The original draft has been preserved for recovery.',error);
   }
-  return {version:1,value:[{type:'p',children:[{text:''}]}],bibliographyLibraries:[]};
+  return {version:1,value:[{type:'p',children:[{text:''}]}]};
 }
 export function restoreDocument(initial:EditorModel):Value {return restoreDocumentEnvelope(initial).value;}
 export function validate(nodes:unknown[],parentType?:string):void {
@@ -192,7 +177,7 @@ export function validate(nodes:unknown[],parentType?:string):void {
     if(n.texLabel!==undefined&&!validReferenceKey(n.texLabel))throw Error('Invalid label');
     if(n.type==='tex_label'&&!validReferenceKey(n.texLabel))throw Error('Invalid label');
     if(n.type==='tex_reference')referenceTex(n as ReferenceNode);
-    if(n.type==='bibliography_entry'&&!validCitationKey(n.citeKey))throw Error('Invalid citation key');
+    if(n.type==='bibliography_entry'&&typeof n.citeKey!=='string')throw Error('Invalid legacy entry');
     if(String(n.type)==='float'&&!validFloatNode(n))throw Error('Invalid figure or table');
     if(n.type==='document_metadata'&&n.children.some(child=>typeof child.type!=='string'))throw Error('Invalid metadata block');
     if(n.type==='metadata_entry'&&(parentType!=='document_metadata'||!validMetadataEntry(n)))throw Error('Invalid metadata entry');
@@ -287,11 +272,11 @@ export function plateLatex(value:Value,formatMath?:(source:string)=>string,rende
     if(n.type==='table')return {type:'latexFragment',text:tableLatex(n,childrenLatex)};
     if(n.type==='tex_label')return {type:'texLabel',attrs:{texLabel:n.texLabel}};
     if(n.type==='tex_reference')return {type:'texReference',attrs:{command:n.command,keys:n.keys}};
-    if(n.type==='bibliography_entry')return {type:'bibliographyEntry',attrs:{citeKey:n.citeKey},content:n.children?.map((child:any)=>read(child,inMetadata))};
+    if(n.type==='bibliography_entry')return {type:'paragraph',content:n.children?.map((child:any)=>read(child,inMetadata))};
     if(typeof n.text==='string')return {type:'text',text:n.text,marks:Object.keys(n).filter(k=>k!=='text'&&n[k]===true).map(type=>({type:type==='strikethrough'?'strike':type}))};
     if(isFormula(n))return {type:n.type==='equation'||n.display?'displayMath':'inlineMath',attrs:n};
     const type=/^h[1-6]$/.test(n.type)?'heading':({p:'paragraph',a:'text',code_block:'codeBlock',code_line:'paragraph',hr:'horizontalRule'} as Record<string,string>)[n.type]||n.type;
     return {type,attrs:{level:Number(n.type[1]),language:n.lang,texLabel:n.texLabel,align:n.align},content:n.children?.map((child:any)=>read(child,inMetadata))};
   };
-  return documentLatex({type:'doc',content:value.map(node=>read(node,inMetadataContext))},formatMath).trim();
+  return documentLatex({type:'doc',content:projectLegacyProse(value).map(node=>read(node,inMetadataContext))},formatMath).trim();
 }

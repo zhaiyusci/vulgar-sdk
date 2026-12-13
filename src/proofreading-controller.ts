@@ -2,8 +2,9 @@
 import {NodeApi,type Descendant,type TElement} from 'platejs';
 import type {PlateEditor} from 'platejs/react';
 import {Path,Point,Range as RangeApi,type Operation,type Range as SlateRange} from 'slate';
-import {locale,t} from './i18n';
-import {checkProofreading,ProofreadingServiceError,type ProofreadingIssue} from './proofreading-provider';
+import {t} from './i18n';
+import {checkLanguageTool,type ProofreadingIssue} from './languagetool-provider';
+import {ProofreadingServiceError} from './proofreading-service';
 import {readProofreadingSettings,subscribeProofreadingSettings} from './proofreading-settings';
 import {ProofreadingHighlights} from './proofreading-highlights';
 import type {ProofreadingClient,ProofreadingRow,ProofreadingState} from './proofreading-client';
@@ -13,7 +14,7 @@ const proseTypes=new Set(['p','h1','h2','h3','h4','h5','h6','blockquote','callou
 const protectedTypes=new Set(['code_block','code_line','inline_equation','equation','tex_reference','tex_label','footnoteReference','mention','date']);
 type Projection={text:string;runs:{path:number[];start:number;end:number}[]};
 type RecordState={key:string;node:TElement;path:number[];generation:number;text?:string;projection?:Projection;issues:ProofreadingIssue[];ids:string[];checked:boolean;cached?:{text:string;issues:ProofreadingIssue[]}};
-type Options={check?:typeof checkProofreading;highlights?:ProofreadingHighlights};
+type Options={check?:typeof checkLanguageTool;highlights?:ProofreadingHighlights};
 
 /** Read natural-language leaves, preserving a boundary for every protected atom. */
 export function projectProofreadingText(editor:PlateEditor,node:TElement,path:number[]):Projection {
@@ -104,12 +105,12 @@ export class ProofreadingController implements ProofreadingClient {
   private menu:ProofreadingState['menu'];
   private paintFrame:number|undefined;
   private paintRecords=new Set<RecordState>();
-  private readonly check:typeof checkProofreading;
+  private readonly check:typeof checkLanguageTool;
   private readonly highlights:ProofreadingHighlights;
   private state:ProofreadingState;
   private value:readonly Descendant[];
   constructor(readonly editor:PlateEditor,private mount:HTMLElement,private readOnly:()=>boolean,options:Options={}){
-    this.check=options.check??checkProofreading;
+    this.check=options.check??checkLanguageTool;
     this.value=editor.children;
     this.state={enabled:this.settings.enabled,pending:0,checking:false,error:'',checked:0,issues:[]};
     this.highlights=options.highlights??new ProofreadingHighlights(editor,mount,(id,x,y)=>{this.menu={id,x,y};this.publish();});
@@ -315,7 +316,7 @@ export class ProofreadingController implements ProofreadingClient {
     if(record.cached?.text===projection.text){this.receive(record,record.cached.issues);this.publish();this.schedule();return;}
     const request={record,abort:new AbortController(),generation:record.generation,epoch:this.epoch};this.request=request;this.publish();
     try{
-      const issues=await this.check(projection.text,this.settings,request.abort.signal,locale);
+      const issues=await this.check(projection.text,this.settings,request.abort.signal);
       if(this.disposed||this.request!==request||request.epoch!==this.epoch||request.generation!==record.generation||!this.livePath(record))return;
       this.receive(record,issues);this.error='';
     }catch(error){

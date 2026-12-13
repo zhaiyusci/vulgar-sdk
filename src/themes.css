@@ -327,7 +327,7 @@
   color: var(--app-canvas);
 }
 :root[data-color-scheme] [data-slot="button"][data-variant="destructive"]:hover:not(:disabled) { box-shadow: inset 0 0 0 1px currentColor; }
-:root[data-color-scheme] [data-bibliography-key^="endnote:"] :is(.text-amber-700, .hover\:text-amber-800:hover) { color: var(--app-warning); }
+:root[data-color-scheme] [data-endnote-key] :is(.text-amber-700, .hover\:text-amber-800:hover) { color: var(--app-warning); }
 :root[data-color-scheme] [data-sonner-toaster][data-sonner-theme] {
   --normal-bg: var(--app-surface);
   --normal-bg-hover: var(--app-hover);

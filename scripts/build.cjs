@@ -48,6 +48,8 @@ function copyRuntime(out, bundles) {
     fs.cpSync(path.join(root, name), path.join(out, name), {recursive: true});
   }
   fs.copyFileSync(path.join(modules, 'mathjax/LICENSE'), path.join(out, 'licenses/mathjax-Apache-2.0.txt'));
+  // Keep the notice link valid even when the host deploys only the default font.
+  fs.cpSync(path.join(root, 'vendor/lete/SOURCE.md'), path.join(out, 'vendor/lete/SOURCE.md'));
   blockFonts.copyBlockFonts(modules, out);
   writeNotices(out, bundles, [...blockFonts.packages.map(([name]) => name), ...packages.map(([name]) => name),
     'tailwindcss', 'tailwind-scrollbar-hide', 'tw-animate-css']);
@@ -121,8 +123,6 @@ async function bundle(out) {
       loader: {'.woff2': 'dataurl', '.woff': 'dataurl', '.ttf': 'dataurl'},
       plugins: [reactDOMSelectionPlugin()],
     }),
-    build({...shared, entryPoints: {excalidraw: '@excalidraw/excalidraw/index.css'},
-      loader: {'.woff2':'dataurl', '.woff':'dataurl', '.ttf':'dataurl'}}),
     build({...shared, entryPoints: ['src/mathjax-config.ts'], format: 'iife', footer: {js: localFonts}}),
     build({
       ...shared, format: 'iife',

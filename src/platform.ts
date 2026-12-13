@@ -154,11 +154,6 @@ export async function takeSystemDocumentFile():Promise<OpenedDocument|null> {
   return file;
 }
 
-/** Adding a bibliography source is separate from opening a native document. */
-export async function openBibtexFile():Promise<OpenedDocument|null>{
-  return openTextFile(['bib'],'BibTeX library','.bib,application/x-bibtex,text/x-bibtex','Please choose a BibTeX library (.bib).');
-}
-
 export async function confirmReplaceDocument(): Promise<boolean> {
   const message = t('This document has unsaved changes. Open another document without saving?');
   if (isTauri()) {

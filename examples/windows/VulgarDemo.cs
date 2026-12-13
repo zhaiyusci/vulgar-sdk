@@ -65,9 +65,6 @@ internal sealed class VulgarDemo : Form
         bool disableEquationNumbers = Array.IndexOf(args, "--no-equation-numbers") >= 0;
         hostFeaturesJson = Serializer().Serialize(new {
             equationNumbering = !disableEquationNumbers,
-            excalidraw = Array.IndexOf(args, "--excalidraw") >= 0,
-            mermaid = Array.IndexOf(args, "--mermaid") >= 0,
-            citations = Array.IndexOf(args, "--citations") >= 0,
             mathFonts = Array.IndexOf(args, "--default-math-font") >= 0 ? "default" : "all"
         });
         Text = disableEquationNumbers ? "Vulgar SDK · 无公式编号" : "Vulgar SDK";

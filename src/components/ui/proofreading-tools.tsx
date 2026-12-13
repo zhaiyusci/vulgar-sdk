@@ -61,7 +61,7 @@ export function ProofreadingTools({service,readOnly,onConfigure}:ProofreadingToo
           {state.pending>0&&<span>{t('Queued: {count}',{count:state.pending})}</span>}
           {state.checked>0&&<span>{t('Paragraphs checked: {count}',{count:state.checked})}</span>}
         </div>
-        {!state.enabled?<p className="proofreading-empty">{t('Choose a proofreading service in Preferences to enable checking.')}</p>:<>
+        {!state.enabled?<p className="proofreading-empty">{t('Enable LanguageTool in Preferences to check spelling.')}</p>:<>
           <div className="proofreading-actions">
             <button type="button" disabled={readOnly||busy} onPointerDown={event=>event.preventDefault()} onClick={current}>{t('Check paragraph')}</button>
             <button type="button" disabled={readOnly||busy} onPointerDown={event=>event.preventDefault()} onClick={()=>{setNotice('');service.checkDocument();}}>{t('Check document')}</button>

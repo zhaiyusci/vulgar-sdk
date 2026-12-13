@@ -94,10 +94,6 @@ body {
   box-shadow: none !important;
 }
 
-#plateMount .document-zoom-surface>.bibtex-bibliography {
-  margin-inline: 0 !important;
-}
-
 p, li {
   orphans: 3;
   widows: 3;
@@ -206,7 +202,7 @@ pre {
   overflow: visible !important;
 }
 
-.bibtex-bibliography li, [data-bibliography-key] {
+[data-endnote-key] {
   break-inside: avoid;
   page-break-inside: avoid;
 }
