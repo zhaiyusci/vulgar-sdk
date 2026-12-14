@@ -1,6 +1,8 @@
 # Windows 桌面示例
 
-解压整个示例目录，双击 `VulgarDemo.exe`。请保留旁边的 `app` 目录、DLL 和许可文件。程序适用于 Windows 10/11 x64，需要 .NET Framework 4.6.2 或更高版本及 Microsoft Edge WebView2 Runtime。运行示例无需安装 Node.js、npm 或 Office。
+安装后从开始菜单打开 Vulgar Demo。使用免安装包时，请完整解压后双击 `VulgarDemo.exe`，保留旁边的 `app` 目录、DLL 和许可文件。程序适用于 Windows 10/11 x64，需要 .NET Framework 4.6.2 或更高版本及 Microsoft Edge WebView2 Runtime。运行示例无需安装 Node.js、npm 或 Office。
+
+在单公式模式中选择 Lete Sans Math 或 Noto Sans Math，输入 `\mathcal{Algebra} \quad \mathscr{Algebra}` 对比两套花体。输入 `\mathbfcal{Graph} \quad \mathbfscr{Graph}` 可对比粗体。
 
 窗口顶部可以切换「内容块」和「单公式」。单公式示例以 `E=mc^2` 打开，可以编辑并保存为 `.vulgar-math`，下次通过「打开」继续编辑。运行 `VulgarDemo.exe --formula` 可直接进入单公式模式。
 
@@ -29,6 +31,13 @@ npm run build
 ```
 
 将示例路径换成已解压的 `Microsoft.Web.WebView2` NuGet 包根目录，其中应有 `lib\net462` 和 `runtimes\win-x64\native`。也可以设置 `WEBVIEW2_SDK_ROOT`，或省略参数使用本地 NuGet 缓存中的最新稳定版本。构建脚本不下载依赖。输出目录为 `build\demo`，其中包含 WebView2 的许可与声明。
+
+如需制作正式版安装程序，请在完成上述构建后使用 Inno Setup 6.3 或更高版本。安装包会生成在 `build\release-v<版本号>` 目录中。
+
+```powershell
+$version = (Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).version
+& 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' "/DAppVersion=$version" .\examples\windows\setup.iss
+```
 
 ## 隐藏启动自检
 
