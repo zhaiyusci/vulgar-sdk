@@ -1,4 +1,4 @@
-// Rebuild the offline Lete adapters from the Veusz font data and paired lowercase outlines.
+// Rebuild the offline Lete adapters from the Veusz font data and both alphabets.
 // Then run: uv run --with fonttools==4.61.1 --with brotli python scripts/build-lete-fonts.py
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const root=path.resolve(__dirname,'..'),dir=path.join(root,'vendor/lete');
@@ -6,11 +6,12 @@ const common=require('@mathjax/src/cjs/output/common/FontData.js');
 const {SvgFontData}=require('@mathjax/src/cjs/output/svg/FontData.js');
 const source=fs.readFileSync(path.join(dir,'veusz-mathjax-lete.js'),'utf8');
 const lowercaseScript=require('../vendor/lete/lowercase-script.json');
+const calligraphic=require('../vendor/lete/calligraphic.json');
 let Font;
 vm.runInNewContext(source,{__veuszMathjax:{...common,H:common.DIRECTION.Horizontal,V:common.DIRECTION.Vertical,SvgFontData,registerFont:f=>Font=f.FontClass}});
 // MathJax's TeX parser inserts invisible operators after large operators.
 // The converted OpenType tables omit them; they must not become unknown text.
-function completeFont(Font,lowercaseScript){
+function completeFont(Font,lowercaseScript,calligraphic){
  // The converted source retains a generic 0.45 ex/em value although its
  // actual upright x is 0.506 em (matching Lato). MathJax's matchFontHeight
  // otherwise enlarges every glyph by about 12.4%. Use the glyph metric in
@@ -47,25 +48,24 @@ function completeFont(Font,lowercaseScript){
   Font.defaultDelimiters[code]={...delimiter,HDW:[...delimiter.HDW.slice(0,2),Math.max(delimiter.HDW[2],...widths)]};
  }
  for(const code of [0x200B,0x2060,0x2061,0x2062,0x2063,0x2064])Font.defaultChars.normal[code]=[0,0,0,{p:''}];
- // TeX's \\mathcal has its own table. Share the same script outlines with
- // \\mathscr and the Unicode characters, including the letterlike e/g/o.
- for(const [variant,start,lower,weight] of [
-  ['-tex-calligraphic',0x1D49C,0x1D4B6,'regular'],
-  ['-tex-bold-calligraphic',0x1D4D0,0x1D4EA,'bold'],
+ // Keep Unicode Script (including the letterlike e/g/o) and \mathscr
+ // together. Only the TeX calligraphic variants select Chancery.
+ for(const [variant,lower,weight] of [
+  ['-tex-calligraphic',0x1D4B6,'regular'],
+  ['-tex-bold-calligraphic',0x1D4EA,'bold'],
  ]){
   const table={};
   for(let n=0;n<26;n++){
-   const code=Font.SmpRemap[start+n]||start+n,record=Font.defaultChars.normal[code];
-   if(record)table[65+n]=structuredClone(record);
    const lowerCode=Font.SmpRemap[lower+n]||lower+n;
-   const glyph=lowercaseScript[weight][String.fromCharCode(97+n)];
-   Font.defaultChars.normal[lowerCode]=glyph;
-   table[97+n]=structuredClone(glyph);
+   const letter=String.fromCharCode(97+n);
+   Font.defaultChars.normal[lowerCode]=lowercaseScript[weight][letter];
+   table[65+n]=calligraphic[weight][letter.toUpperCase()];
+   table[97+n]=calligraphic[weight][letter];
   }
   Font.defaultChars[variant]=table;
  }
 }
-completeFont(Font,lowercaseScript);
+completeFont(Font,lowercaseScript,calligraphic);
 const runtime=path.join(dir,'runtime');fs.mkdirSync(path.join(runtime,'chtml/woff2'),{recursive:true});
 const properties={};
 for(const key of ['defaultVariants','defaultCssFonts','defaultParams','defaultSizeVariants','defaultStretchVariants','defaultDelimiters'])properties[key]=Font[key];
@@ -97,7 +97,7 @@ for(const [family,file] of [['MJX-LETE-ZERO','zero'],['MJX-BRK','brk']]){
 fs.writeFileSync(path.join(dir,'glyphs.json'),JSON.stringify({chars:Font.defaultChars,letters}));
 for(const mode of ['chtml','svg']){
  let body;
- if(mode==='svg')body=`let Font; const common=MathJax._.output.common.FontData; const bridge={...common,H:common.DIRECTION.Horizontal,V:common.DIRECTION.Vertical,SvgFontData:MathJax._.output.svg.FontData.SvgFontData,registerFont:f=>Font=f.FontClass};\n`+source.replace('globalThis.__veuszMathjax','bridge')+'\n('+completeFont.toString()+`)(Font,${JSON.stringify(lowercaseScript)});`;
+ if(mode==='svg')body=`let Font; const common=MathJax._.output.common.FontData; const bridge={...common,H:common.DIRECTION.Horizontal,V:common.DIRECTION.Vertical,SvgFontData:MathJax._.output.svg.FontData.SvgFontData,registerFont:f=>Font=f.FontClass};\n`+source.replace('globalThis.__veuszMathjax','bridge')+'\n('+completeFont.toString()+`)(Font,${JSON.stringify(lowercaseScript)},${JSON.stringify(calligraphic)});`;
  else body=`const Base=MathJax._.output.chtml.FontData.ChtmlFontData;
  class Font extends Base { constructor(options={}) { super(options); this.cssFontPrefix='LETE'; } }
  Font.NAME='MathJaxLete'; Font.OPTIONS={...Base.OPTIONS};

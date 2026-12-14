@@ -8,7 +8,17 @@ https://github.com/zhaiyusci/veusz-js-engine/blob/c2a90d0e8ec0c945a0e7d39c165313
 SHA-256: `460844f3f3c3fc262bd518d1fcc924f3091864b0a3ba53aefdaece8d81759c53`.
 Reference adapter code: Copyright 2026 Yu Zhai, Apache-2.0; upstream LICENSE and NOTICE are retained alongside this file.
 
-Tormulaext adds browser CHTML/SVG registration and converts the same cubic outlines into CFF WOFF2 fonts with internal names `Tormulaext Lete V0`, `Tormulaext Lete V1`, and so on. Both outputs use the same outlines and metrics offline. The adapters supply zero-width invisible operators required by MathJax and map TeX calligraphic capitals to Lete's script outlines.
+Tormulaext adds browser CHTML/SVG registration and converts the same cubic outlines into CFF WOFF2 fonts with internal names `Tormulaext Lete V0`, `Tormulaext Lete V1`, and so on. Both outputs use the same outlines and metrics offline. The adapters supply zero-width invisible operators required by MathJax.
+
+## Calligraphic letters
+
+`\mathcal` and `\symcal` use the Chancery capitals of [Lete Sans Math 0.63](https://github.com/abccsss/LeteSansMath) from OpenType stylistic set `ss01`. The generator reads `mcalA`–`mcalZ` and their bold counterparts `mbfcalA`–`mbfcalZ` from `LeteSansMath.otf` (SHA-256 `8e6f7468e12c19668943e71353f8ae0769682547146f11f3471da6f5f9db68b6`). It preserves the font's advances, italic corrections and top accent positions.
+
+The SDK pairs these capitals with the isolated lowercase a–z outlines of [Playwrite NZ 1.004](https://github.com/google/fonts/tree/main/ofl/playwritenz), copyright 2023 [The Playwrite Project Authors](https://github.com/TypeTogether/Playwrite), SIL Open Font License 1.1 (`PLAYWRITE-OFL.txt`). The input is `PlaywriteNZ[wght].ttf` (SHA-256 `e819dc4560827792efac118289439163618c27ef619b399f6b31302ef35f4917`). The generator scales the default weight 400 uniformly to 90% and sets side bearings of 0.036 em. The font's weight axis ends at 400, so the generator expands the ink by 0.012 em on each edge for bold lowercase. Both weights are stored in `calligraphic.json`. The bold table serves `\mathbfcal` and `\symbfcal`.
+
+## Script letters
+
+`\mathscr`, `\symscr` and direct Unicode Script characters use the converted source's default Lete capitals. The same mapping applies to `\mathbfscr`, `\symbfscr` and Unicode Bold Script.
 
 The lowercase script alphabet uses adapted a–z letterforms from [Playwrite US Trad 1.003](https://github.com/google/fonts/tree/main/ofl/playwriteustrad), copyright 2023 [The Playwrite Project Authors](https://github.com/TypeTogether/Playwrite), SIL Open Font License 1.1 (`PLAYWRITE-OFL.txt`). It includes matching forms for ℯ, ℊ, and ℴ.
 
@@ -22,13 +32,18 @@ The detached dots of `i` and `j` are small, slanted, closed loops with the same 
 
 The centerlines were checked against the Playwrite outlines across all 26 lowercase letters. Short tangent reversals at stem and loop junctions were smoothed before stroking. The generator expands the centerlines with circular end caps and joins at widths of 0.066 and 0.090 em for regular and bold. The generator merges stroke overlaps and saves the outlines and 0.036 em side bearings in `lowercase-script.json`.
 
-The adapters correct the converted source's generic `x_height: 0.45` to the actual upright `x` glyph height (`0.506 em`). This prevents MathJax's surrounding-font height matching from enlarging Lete relative to Lato at the same point size. Both CHTML and SVG use the corrected metric; the original source, outlines, and glyph advances remain unchanged.
+## Other adapter changes
+
+The adapters correct the converted source's generic `x_height: 0.45` to the actual upright `x` glyph height (`0.506 em`). This prevents MathJax's surrounding-font height matching from enlarging Lete relative to Lato at the same point size. Both CHTML and SVG use the corrected metric. The adjustment preserves the original source, outlines, and glyph advances.
 
 Stretchy vertical delimiters use their assembly part widths instead of the normal-size delimiter width. Brace assemblies use private-use copies of the original parts with redundant straight connector stems trimmed (caps: 0.5 em, middle: 1 em); their curves and stroke widths are preserved. This adapts the long OpenType connector pieces to MathJax's assembly layout without covering the middle cusp. Both CHTML fonts and SVG paths are generated from these same corrected assembly records.
 
-Rebuild from the workspace root:
+## Rebuilding
 
-```
+Run from the workspace root. The first two commands regenerate the checked-in alphabet data. For the first command, supply the paths to the two matching font files listed above. The last two commands build the offline adapters and WOFF2 files from the checked-in data.
+
+```sh
+uv run --with fonttools==4.61.1 --with skia-pathops==0.9.2 python scripts/build-lete-calligraphic.py LeteSansMath.otf 'PlaywriteNZ[wght].ttf'
 uv run --with fonttools==4.61.1 --with skia-pathops==0.9.2 python scripts/build-lete-script.py
 node scripts/build-lete.cjs
 uv run --with fonttools==4.61.1 --with brotli==1.2.0 python scripts/build-lete-fonts.py
