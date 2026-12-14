@@ -21,7 +21,7 @@ function fixture(t) {
   write(script, fs.readFileSync(path.resolve(__dirname, 'scripts/copy-assets.cjs')));
   const html = '<!DOCTYPE html><html lang="en"><head></head><body></body></html>';
   for (const name of ['document','formula','block','render','block-svg','render-svg']) write(path.join(source, name + '.html'), html);
-  const extras = ['mathjax-stix2', 'mathjax-lete', 'mathjax-tex'];
+  const extras = ['mathjax-stix2', 'mathjax-lete', 'mathjax-noto', 'mathjax-tex'];
   const common = ['mathjax-newcm', 'mathjax', 'mathjax-bboldx', 'mathjax-mhchem'];
   for (const name of [...extras, ...common]) write(path.join(source, 'vendor', name, 'chtml/font.js'), name);
   write(path.join(source, 'licenses/font.txt'), 'license');
@@ -53,14 +53,14 @@ test('switches an existing legacy full deployment to default fonts and back', t 
 });
 
 test('fresh compact copy protects modified assets and rejects an unrecognized target', t => {
-  const {target, root, ok, run, write} = fixture(t);
+  const {target, root, extras, ok, run, write} = fixture(t);
   const other = path.join(root, 'other');
   write(path.join(other,'user.txt'), 'keep');
   assert.notEqual(run(other).status, 0);
   assert.equal(fs.readFileSync(path.join(other, 'user.txt'), 'utf8'), 'keep');
   assert.notEqual(run(target, '--math-fonts', 'random').status, 0);
   ok(target,'--math-fonts','default');
-  assert.equal(fs.existsSync(path.join(target, 'vendor/mathjax-stix2')), false);
+  for (const name of extras) assert.equal(fs.existsSync(path.join(target, 'vendor', name)), false);
   ok(target);
   const changed = path.join(target,'vendor/mathjax-stix2/chtml/font.js');
   write(changed, 'host customization');

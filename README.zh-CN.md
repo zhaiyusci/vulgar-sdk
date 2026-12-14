@@ -41,7 +41,7 @@ const renderer = await createBlockRenderer(options)
 
 ### 限制数学字体
 
-`features.mathFonts` 有两种取值。完整部署中，省略该项或使用 `'all'` 可选全部 12 款数学字体。`'default'` 仅使用 New Computer Modern，适用于混排、单公式、打印及 SVG。打开使用其他数学字体的旧文件时，原始字体记录会保留。
+`features.mathFonts` 有两种取值。完整部署中，省略该项或使用 `'all'` 可选全部 13 款数学字体，包括 Noto Sans Math（`mathjax-noto`）。`'default'` 仅使用 New Computer Modern，适用于混排、单公式、打印及 SVG。打开使用其他数学字体的旧文件时，原始字体记录会保留。
 
 ```js
 const options = { baseUrl: '/vulgar/', features: { mathFonts: 'default' } }

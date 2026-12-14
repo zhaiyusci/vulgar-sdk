@@ -48,7 +48,7 @@ async function checkBlock(page) {
     editor.loadBlock({bodyFont:'Arial, SimHei',fontSize:18,document:JSON.stringify({version:1,value})});
     const families = name => name.split(',').map(s => s.trim().replace(/["']/g,'')).filter(f => !/^MJX-.*-ZERO$/i.test(f));
     const result = [];
-    for (const mathFont of ['mathjax-newcm','mathjax-lete']) {
+    for (const mathFont of ['mathjax-newcm','mathjax-lete','mathjax-noto']) {
       editor.setStyle({mathFont});
       await editor.settle();
       for (const family of ['Arial, SimHei','Calibri, SimSun']) {
@@ -80,10 +80,11 @@ async function checkBlock(page) {
 }
 
 async function checkFontCycle(page) {
+  assert.equal(await page.locator('#mathFont option[value="mathjax-noto"]').textContent(),'Noto Sans Math');
   const fonts = await page.evaluate(async () => {
     const editor = window.vulgarEditor;
     const ids = Array.from(document.querySelector('#mathFont').options, option => option.value);
-    const value = ['E=mc^2','i\\hbar\\partial_t\\Psi=\\hat{H}\\Psi','\\mathbf{h}\\mathcal{h}\\mathbb{R}\\mathfrak{H}']
+    const value = ['E=mc^2','i\\hbar\\partial_t\\Psi=\\hat{H}\\Psi','\\mathbf{h}\\mathcal{h}\\mathbb{R}\\mathfrak{H}\\mathscr{h}\\mathbfcal{Az}\\mathbfscr{Az}']
       .map((texExpression,i) => ({type:'p',children:[
         {text:''},{type:'inline_equation',id:'cycle'+i,texExpression,children:[{text:''}]},{text:''},
       ]}));
@@ -98,7 +99,7 @@ async function checkFontCycle(page) {
     document.body.append(preview);
     const previous = new Map();
     try {
-      for (const mathFont of [...ids,'mathjax-fira','mathjax-lete','mathjax-newcm']) {
+      for (const mathFont of [...ids,'mathjax-fira','mathjax-lete','mathjax-noto','mathjax-newcm']) {
         editor.setStyle({mathFont});
         const {html} = await editor.exportBlock();
         const {vectorScene} = await editor.exportVectorBlock();
@@ -120,7 +121,7 @@ async function checkFontCycle(page) {
       return previous.size;
     } finally { preview.remove(); }
   });
-  assert.equal(fonts,12);
+  assert.equal(fonts,13);
 }
 
 async function checkFormulaWorkspace(page) {
@@ -242,8 +243,8 @@ async function checkStandaloneFormula(page, origin) {
   await page.waitForFunction(() => window.testFormulaFiles.opened === 1);
 }
 
-async function checkSingle(page) {
-  const result = await page.evaluate(async () => {
+async function checkSingle(page, family) {
+  const result = await page.evaluate(async family => {
     const sdk = await import('/client/index.js');
     const options = {baseUrl:'/assets/'};
     const host = document.createElement('div');
@@ -253,8 +254,9 @@ async function checkSingle(page) {
     const svg = await sdk.createSvgRenderer(options), print = await sdk.createPrintRenderer(options);
     try {
       const current = () => editor.frame.contentWindow.MathJax.startup.output.font.constructor.NAME;
+      const mathFont = 'mathjax-'+family.toLowerCase(), prefix = 'MJX-'+family.toUpperCase()+'-';
       const latex = 'E=mc^2';
-      editor.latex(latex,{mathFont:'mathjax-lete',display:false});
+      editor.latex(latex,{mathFont,display:false});
       await editor.settle();
       const saved = editor.save(), initial = current();
       editor.setMathFont('mathjax-fira');
@@ -265,25 +267,43 @@ async function checkSingle(page) {
       const layout = {widthPt:300};
       const html = await Promise.all([
         editor.print(layout), print.formula({nativeJson:saved},layout),
-        print.formula({latex,mathFont:'mathjax-lete'},layout),
+        print.formula({latex,mathFont},layout),
       ]);
-      const rendered = await Promise.all(['mathjax-newcm','mathjax-lete','mathjax-fira',undefined].map(
+      const rendered = await Promise.all(['mathjax-newcm',mathFont,'mathjax-fira',undefined].map(
         mathFont => svg.formula({latex,mathFont,fontSizePt:18})));
       let invalid = 0;
       try { editor.setMathFont('invalid-font'); } catch { invalid++; }
       try { await svg.formula({latex,mathFont:'invalid-font',fontSizePt:18}); } catch { invalid++; }
-      return {initial,switched,dirty,restored:current(),font:editor.content().mathFont,invalid,
-        printed:html.map(value => value.includes('LETE-V') && value.includes('mjx-container')),
+      const restored = current(), font = editor.content().mathFont;
+      // A tall matrix forces both braces to use the font's assembly parts.
+      const matrix = String.raw`\left\{\begin{matrix}\int_0^1 x^2\,dx\\\sum_{k=1}^{n}k\\\sqrt{\frac{a}{b}}\\\alpha\le\pi\\\mathbb{R}\to\mathcal{A}\end{matrix}\right\}`;
+      editor.latex(matrix,{mathFont,display:true});
+      await editor.settle();
+      const doc = editor.frame.contentDocument, preview = doc.querySelector('#preview');
+      await doc.fonts.ready;
+      const faces = Array.from(doc.fonts).filter(face => face.family.startsWith(prefix) && !face.family.endsWith('-ZERO'));
+      const loaded = faces.some(face => face.status === 'loaded') && !faces.some(face => face.status === 'error');
+      const vector = await svg.formula({latex:matrix,mathFont,display:true,fontSizePt:18,outlineOnly:true});
+      const image = new DOMParser().parseFromString(vector.svg,'image/svg+xml');
+      return {initial,switched,dirty,restored,font,invalid,loaded,
+        missing:preview.querySelectorAll('mjx-utext,mjx-merror').length,
+        assemblies:preview.querySelectorAll('mjx-stretchy-v').length,
+        outlined:image.querySelectorAll('[data-mml-node="mo"]:has(svg path)').length,
+        printed:html.map(value => value.includes(prefix) && value.includes('mjx-container')),
         widths:rendered.map(item => item.widthPt)};
     } finally {
-      editor.dispose(); svg.dispose(); print.dispose();
+      editor.dispose(); svg.dispose(); print.dispose(); host.remove();
     }
-  });
-  assert.equal(result.initial,'MathJaxLete');
+  },family);
+  assert.equal(result.initial,'MathJax'+family);
   assert.equal(result.switched,'MathJaxFira');
   assert.equal(result.dirty,true);
   assert.equal(result.restored,result.initial);
-  assert.equal(result.font,'mathjax-lete');
+  assert.equal(result.font,'mathjax-'+family.toLowerCase());
+  assert.ok(result.loaded, family+' WOFF2 was not loaded');
+  assert.equal(result.missing,0, family+' used fallback text in a math expression');
+  assert.ok(result.assemblies >= 2, family+' did not assemble both CHTML braces');
+  assert.ok(result.outlined >= 2, family+' did not outline both SVG braces');
   assert.equal(result.invalid,2);
   assert.deepEqual(result.printed,[true,true,true]);
   assert.equal(new Set(result.widths).size,3);
@@ -371,6 +391,7 @@ async function checkMathFontPolicy(page) {
         const oldFile = all.save();
         restricted.load(oldFile);
         restricted.setMathFont('mathjax-lete');
+        restricted.setMathFont('mathjax-noto');
         restricted.setMathFont('mathjax-newcm');
         await restricted.settle();
         block.loadBlock({latex,mathFont:'mathjax-fira'});
@@ -467,11 +488,12 @@ async function main() {
     }
     await checkStandaloneFormula(page,origin);
     await page.goto(origin+'/host');
-    await checkSingle(page);
+    await checkSingle(page,'Lete');
+    await checkSingle(page,'Noto');
     await checkRestrictedTags(page);
     await checkMathFontPolicy(page);
     assert.deepEqual(errors,[]);
-    console.log('Passed lazy previews, monospace source, formula colors, chemistry, CJK, all 12 math fonts, saved formulas, print and SVG.');
+    console.log('Passed lazy previews, monospace source, formula colors, chemistry, CJK, all 13 math fonts, saved formulas, print and SVG.');
   } finally {
     if (browser) await browser.close();
     server.closeAllConnections();

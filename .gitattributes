@@ -1,5 +1,6 @@
 * text=auto eol=lf
 *.cmd text eol=crlf
 *.woff2 binary
+*.ttf binary
 
 vendor/lete/veusz-mathjax-lete.js -text

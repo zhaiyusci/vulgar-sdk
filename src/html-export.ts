@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {mathFontOrDefault} from './mathjax-font-assets';
+import {isCustomMathFont,mathFontOrDefault} from './mathjax-font-assets';
 import {equationNumberingEnabled} from './host-features';
 import {paperViewScale} from './block/block-geometry';
 
@@ -319,9 +319,9 @@ html,body{width:auto!important;height:auto!important;max-width:none!important;ma
   // The standard MathJax component supplies its own source/copy menu. Keep the
   // already-rendered output as the initial view while the native runtime loads.
   const font=mathFontOrDefault(clone.dataset.mathFont??clone.querySelector('[data-math-font]')?.getAttribute('data-math-font'));
-  // Standalone reader HTML has no vendor directory. Preserve Lete's embedded
-  // glyphs instead of loading a nonexistent MathJax font package from the CDN.
-  const readerMath=hasMath&&options.mathRuntime!=='none'&&font!=='mathjax-lete';
+  // Standalone reader HTML has no vendor directory, so retain the embedded
+  // glyphs for fonts that are unavailable from the MathJax CDN.
+  const readerMath=hasMath&&options.mathRuntime!=='none'&&!isCustomMathFont(font);
   const mathConfig=readerMath?await(await fetchResource(new URL('mathjax-export-config.js',base).href)).text():'';
   const random=new Uint8Array(16);if(readerMath)view.crypto.getRandomValues(random);
   const nonce=readerMath?Array.from(random,byte=>byte.toString(16).padStart(2,'0')).join(''):'';

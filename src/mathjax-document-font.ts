@@ -65,7 +65,8 @@ async function switchFont(runtime:Runtime,state:FontState,font:MathFont,doc:Docu
     const fontData=module&&Object.values(module).find(value=>typeof value==='function'&&'defaultVariants' in value);
     if(!fontData)throw Error('Could not load math font '+mathFonts[font]);
     installUnicodeFontVariants(fontData);
-    Object.assign(settings,{font:'['+font+']',fontData,fontURL:base+'/chtml/woff2',dynamicPrefix:'['+font+']/'+mode+'/dynamic'});
+    Object.assign(settings,{font:'['+font+']',fontData,dynamicPrefix:'['+font+']/'+mode+'/dynamic'});
+    if(mode==='chtml')settings.fontURL=base+'/chtml/woff2';
     next=startup.getOutputJax();next.setAdaptor(startup.document.adaptor);next.initialize();
   }
   startup.document.outputJax=startup.output=next;

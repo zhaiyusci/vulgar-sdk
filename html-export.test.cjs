@@ -198,6 +198,24 @@ test('canvas pixels are copied and CSS content cannot break out of the exported 
   assert.ok(h.root.querySelector('canvas'));
 });
 
+test('standalone HTML keeps locally adapted math glyphs without loading a CDN reader',async t=>{
+  const {exportRenderedHtml}=await compiled;
+  const h=await view(t,'<span class="inline-formula"><mjx-container><mjx-c>x</mjx-c></mjx-container></span>');
+  const element=h.root.querySelector('.inline-formula');
+  for(const font of ['mathjax-lete','mathjax-noto']){
+    h.root.dataset.mathFont=font;
+    const html=await exportRenderedHtml(h.root,{
+      formulas:[{element,source:'x'}],
+      fetchResource:async url=>{throw Error('Unexpected reader request '+url);},
+    });
+    const doc=output(h.window,html);
+    assert.equal(doc.documentElement.dataset.mathFont,font);
+    assert.equal(doc.querySelector('mjx-container mjx-c').textContent,'x');
+    assert.equal(doc.querySelector('script'),null);
+    assert.doesNotMatch(doc.querySelector('meta[http-equiv]').content,/cdn|script-src/);
+  }
+});
+
 test('exported formulas use native MathJax menus without a custom source dialog or editor placeholders',async t=>{
  const {exportRenderedHtml}=await compiled;
  const h=await view(t,'<p>Text <span class="inline-formula"><mjx-container role="math"><mjx-mrow class="math-region region-r1"><mjx-mspace class="math-boundary boundary-start"></mjx-mspace><mjx-mi>x</mjx-mi><mjx-mrow class="math-placeholder" title="Edit empty slot">□</mjx-mrow><mjx-mspace class="math-caret"></mjx-mspace></mjx-mrow></mjx-container></span></p>');

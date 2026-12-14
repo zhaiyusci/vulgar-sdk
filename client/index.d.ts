@@ -141,7 +141,7 @@ export function mountFormulaEditor(container: HTMLElement, options?: FrameOption
 export function createPrintRenderer(options?: FrameOptions): Promise<PrintRenderer>;
 export function createSvgRenderer(options?: FrameOptions): Promise<SvgRenderer>;
 
-export type MathFont = 'mathjax-newcm' | 'mathjax-asana' | 'mathjax-bonum' | 'mathjax-dejavu' | 'mathjax-fira' | 'mathjax-lete' | 'mathjax-modern' | 'mathjax-pagella' | 'mathjax-schola' | 'mathjax-stix2' | 'mathjax-termes' | 'mathjax-tex';
+export type MathFont = 'mathjax-newcm' | 'mathjax-asana' | 'mathjax-bonum' | 'mathjax-dejavu' | 'mathjax-fira' | 'mathjax-lete' | 'mathjax-modern' | 'mathjax-noto' | 'mathjax-pagella' | 'mathjax-schola' | 'mathjax-stix2' | 'mathjax-termes' | 'mathjax-tex';
 /** Block height is measured from content and padding. Only width is authored. */
 export interface BlockStyle {
   layoutWidthPt:number;

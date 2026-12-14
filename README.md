@@ -79,7 +79,7 @@ LanguageTool spell checking is off by default. To enable it, open Preferences, e
 
 ## Math fonts
 
-Set `features.mathFonts` to `'default'` for New Computer Modern only, or `'all'` (the default) for all 12 math fonts. The policy applies to the editor and typeset output. Editable snapshots retain previously selected fonts. To deploy only the default math font and its required extensions, run `npx vulgar-sdk-assets public/vulgar --math-fonts default`. A compact deployment uses New Computer Modern for all hosts. Use `--math-fonts all` to restore the complete font set.
+Set `features.mathFonts` to `'default'` for New Computer Modern only, or `'all'` (the default) for all 13 math fonts, including Noto Sans Math (`mathjax-noto`). The policy applies to the editor and typeset output. Editable snapshots retain previously selected fonts. To deploy only the default math font and its required extensions, run `npx vulgar-sdk-assets public/vulgar --math-fonts default`. A compact deployment uses New Computer Modern for all hosts. Use `--math-fonts all` to restore the complete font set.
 
 ## Edit and render a content block
 

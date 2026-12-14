@@ -29,6 +29,13 @@ script outlines from Playwrite US Trad by The Playwrite Project Authors
 instructions](vendor/lete/SOURCE.md). The corresponding notices accompany
 the deployed font in the assets directory under vendor/mathjax-lete.
 
+Noto Sans Math 3.000, copyright 2022 The Noto Project Authors and Google
+LLC, is distributed under SIL OFL-1.1. The SDK adds lowercase and bold
+calligraphic letters based on Noto's alternate capitals. The derived
+WOFF2 fonts, SVG outlines and metrics retain that license. See the
+[source and build instructions](vendor/noto/SOURCE.md). The deployed
+font includes `OFL.txt` in `vendor/mathjax-noto`.
+
 ## Other third-party material
 
 The built browser assets include a generated inventory in

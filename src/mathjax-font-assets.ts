@@ -9,6 +9,7 @@ export const mathFonts={
   'mathjax-fira':'Fira Math',
   'mathjax-lete':'Lete Sans Math',
   'mathjax-modern':'Latin Modern',
+  'mathjax-noto':'Noto Sans Math',
   'mathjax-pagella':'TeX Gyre Pagella',
   'mathjax-schola':'TeX Gyre Schola',
   'mathjax-stix2':'STIX Two Math',
@@ -28,9 +29,14 @@ export function mathFontOrDefault(value:unknown):MathFont {
   return typeof value==='string'&&Object.hasOwn(availableMathFonts,value)?value as MathFont:defaultMathFont;
 }
 
+/** These fonts ship with the SDK and have no corresponding MathJax CDN package. */
+export function isCustomMathFont(font:MathFont):boolean {
+  return font==='mathjax-lete'||font==='mathjax-noto';
+}
+
 export function mathFontBase(font:MathFont,document:Document):string {
   if(!Object.hasOwn(mathFonts,font))throw Error('Unsupported math font');
   const entry=Array.from(document.scripts).find(script=>/\/vendor\/mathjax\/tex-(?:chtml|svg)\.js(?:[?#]|$)/.test(script.src));
-  if(!entry&&font==='mathjax-lete')return new URL('vendor/mathjax-lete',document.baseURI).href;
+  if(!entry&&isCustomMathFont(font))return new URL('vendor/'+font,document.baseURI).href;
   return entry?new URL('../'+font,entry.src).href:'https://cdn.jsdelivr.net/npm/@mathjax/'+font+'-font@4.1.3';
 }

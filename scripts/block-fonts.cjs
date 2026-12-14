@@ -20,8 +20,12 @@ function copyBlockFonts(modules, out) {
       },
     });
   }
-  fs.cpSync(path.join(__dirname, '../vendor/lete/runtime'), path.join(out, 'vendor/mathjax-lete'),
-    {recursive: true});
+  for (const name of ['lete', 'noto']) {
+    const source = path.join(__dirname, '../vendor', name);
+    fs.cpSync(path.join(source, 'runtime'), path.join(out, 'vendor', 'mathjax-' + name), {recursive: true});
+    // Keep notice links valid even when the host deploys only the default font.
+    fs.cpSync(path.join(source, 'SOURCE.md'), path.join(out, 'vendor', name, 'SOURCE.md'));
+  }
 }
 
 module.exports = {copyBlockFonts, packages};

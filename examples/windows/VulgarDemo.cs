@@ -198,7 +198,7 @@ internal sealed class VulgarDemo : Form
                             const blockFrame = document.querySelector('#editor iframe');
                             const fontPicker = blockFrame.contentDocument.getElementById('mathFont');
                             const defaultOnly = window.vulgarDemoFeatures.mathFonts === 'default';
-                            if (fontPicker.disabled !== defaultOnly || fontPicker.options.length !== (defaultOnly ? 1 : 12))
+                            if (fontPicker.disabled !== defaultOnly || fontPicker.options.length !== (defaultOnly ? 1 : 13))
                                 throw Error('Unexpected math font choices in the live example.');
                             const editor = blockFrame.contentWindow.vulgarEditor;
                             const count = await editor.measureEquationNumberCount();

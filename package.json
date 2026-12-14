@@ -31,6 +31,8 @@
     "windows",
     "vendor/lete/SOURCE.md",
     "vendor/lete/*.txt",
+    "vendor/noto/SOURCE.md",
+    "vendor/noto/*.txt",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
     "licenses",
