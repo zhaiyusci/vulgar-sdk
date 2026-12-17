@@ -728,6 +728,7 @@ async function main() {
       await checkColumns(page,'\\iWiW');
       if (name === 'block') {
         await checkBlock(page);
+        await checkMathLayout(page,'mathjax-lete',{gap:0.142,rule:0.066,height:2959,floorShift:-0.4});
         await checkMathLayout(page,'mathjax-dinish',{gap:0.19,rule:0.071,height:2826,floorShift:-0.3});
         await checkFontCycle(page);
       } else {

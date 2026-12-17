@@ -1,4 +1,4 @@
-"""Extract Lete overhangs, Chancery capitals and Playwrite NZ lowercase for MathJax."""
+"""Extract Lete operators, Chancery capitals and Playwrite NZ lowercase for MathJax."""
 
 import argparse
 import hashlib
@@ -41,6 +41,22 @@ def overhang(glyph):
 def operators(font, italic):
     glyphs = font.getGlyphSet()
     cmap = font.getBestCmap()
+    variants = font['MATH'].table.MathVariants
+    vertical = dict(zip(variants.VertGlyphCoverage.glyphs, variants.VertGlyphConstruction))
+
+    # The conversion stops at sqrt.size5, well before the 3.8 em stem of
+    # sqrt.bot can fit. Keep the intervening angled radicals from the font.
+    radicals = []
+    for item in vertical[cmap[0x221A]].MathGlyphVariantRecord[6:]:
+        glyph = glyphs[item.VariantGlyph]
+        pen = SVGPathPen(glyphs)
+        glyph.draw(pen)
+        radicals.append(record(pen.getCommands(), glyph.width))
+
+    integrals = {}
+    for char in '∫∬∭∮∯∰∱∲∳⨋⨌⨍⨎⨏⨑⨖':
+        small, large = vertical[cmap[ord(char)]].MathGlyphVariantRecord
+        integrals[char] = [italic.get(item.VariantGlyph, 0) for item in (small, large)]
     # MathJax can put multiple letters in a single mi and omit italic
     # correction between them. Reserve just the ink outside the advance.
     overhangs = {}
@@ -48,7 +64,7 @@ def operators(font, italic):
         if 0x1D400 <= code <= 0x1D7C9 or 0x2100 <= code <= 0x214F:
             if name in italic and (extra := overhang(glyphs[name])):
                 overhangs[chr(code)] = extra
-    return {'overhangs': overhangs}
+    return {'radicals': radicals, 'integrals': integrals, 'overhangs': overhangs}
 
 
 def capitals(font, italic):

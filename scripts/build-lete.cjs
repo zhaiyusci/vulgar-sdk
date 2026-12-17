@@ -7,17 +7,42 @@ const {SvgFontData}=require('@mathjax/src/cjs/output/svg/FontData.js');
 const source=fs.readFileSync(path.join(dir,'veusz-mathjax-lete.js'),'utf8');
 const lowercaseScript=require('../vendor/lete/lowercase-script.json');
 const calligraphic=require('../vendor/lete/calligraphic.json');
-const {overhangs}=require('../vendor/lete/operators.json');
+const {radicals,integrals,overhangs}=require('../vendor/lete/operators.json');
+const vertical=require('../vendor/lete/vertical.json');
+const applyVertical=require('./lete-vertical.cjs');
+const applyHorizontal=require('./lete-horizontal.cjs');
+const mathRuleStyles=require('./math-rule-styles.cjs');
 let Font;
 vm.runInNewContext(source,{__veuszMathjax:{...common,H:common.DIRECTION.Horizontal,V:common.DIRECTION.Vertical,SvgFontData,registerFont:f=>Font=f.FontClass}});
-// MathJax's TeX parser inserts invisible operators after large operators.
-// The converted OpenType tables omit them; they must not become unknown text.
-function completeFont(Font,lowercaseScript,calligraphic,overhangs){
+function completeFont(Font,lowercaseScript,calligraphic,radicals,overhangs){
  // The converted source retains a generic 0.45 ex/em value although its
  // actual upright x is 0.506 em (matching Lato). MathJax's matchFontHeight
  // otherwise enlarges every glyph by about 12.4%. Use the glyph metric in
  // both outputs; do not compensate with CSS or change the saved point size.
- Font.defaultParams={...Font.defaultParams,x_height:Font.defaultChars.normal[0x78][0]};
+ // The CHTML under/over wrappers reserve 0.1 em beyond the limits.
+ // Use that same outer padding in the layout and SVG (formerly 0.2 em).
+ Font.defaultParams={...Font.defaultParams,x_height:Font.defaultChars.normal[0x78][0],big_op_spacing5:0.1};
+ // The bottom assembly piece has a 3.8 em stem and a 2.464 em hook.
+ // Using it just above 2.739 em puts the stem through the bar. Use Lete's
+ // angled outlines until both end pieces fit, sharing the normal WOFF2.
+ const surd=Font.defaultDelimiters[0x221A];
+ const sizes=[...surd.sizes],variants=sizes.map((_,i)=>i),schar=sizes.map(()=>0x221A);
+ for(const [i,glyph] of radicals.entries()){
+  const code=0xF221A+i;
+  Font.defaultChars.normal[code]=glyph;
+  sizes.push(Math.round((glyph[0]+glyph[1])*1000)/1000);
+  variants.push(0);
+  schar.push(code);
+ }
+ // MathJax puts the degree of an assembled root 1.9 em above its foot.
+ // Lower the hook to 1.65 em, keeping the diagonal edges parallel and
+ // the original stem and advance. Leave the source part untouched.
+ const [top,ext,bottom]=surd.stretch,foot=0xF0000+bottom;
+ const hook=structuredClone(Font.defaultChars.normal[bottom]);
+ hook[3].p='32 1621L42 1536L201 1555L674 0L801 0L801 3800L719 3800L719 137L259 1650';
+ Font.defaultChars.normal[foot]=hook;
+ // A fourth entry makes SVG split the extender at a nonexistent middle piece.
+ Font.defaultDelimiters[0x221A]={...surd,sizes,variants,schar,stretch:[top,ext,foot]};
  // OpenType brace parts carry long connector stems. MathJax overlaps whole
  // parts, so those stems otherwise paint across the middle cusp at matrix
  // heights. Make private assembly glyphs by trimming ONLY straight stems;
@@ -48,6 +73,7 @@ function completeFont(Font,lowercaseScript,calligraphic,overhangs){
   });
   Font.defaultDelimiters[code]={...delimiter,HDW:[...delimiter.HDW.slice(0,2),Math.max(delimiter.HDW[2],...widths)]};
  }
+ // MathJax inserts invisible operators after large operators.
  for(const code of [0x200B,0x2060,0x2061,0x2062,0x2063,0x2064])Font.defaultChars.normal[code]=[0,0,0,{p:''}];
  // Keep the accent's absolute position as the advance grows to fit the ink.
  for(const [symbol,extra] of Object.entries(overhangs)){
@@ -55,6 +81,16 @@ function completeFont(Font,lowercaseScript,calligraphic,overhangs){
   glyph[2]=(Math.round(glyph[2]*1000)+extra)/1000;
   glyph[3].sk=(Math.round((glyph[3].sk||0)*2000)-extra)/2000;
  }
+ // TeX's dotless i and j need the same italic outlines as Unicode 𝚤 and 𝚥.
+ for(const name of ['italic','sans-serif-italic','bold-italic']){
+  const source=Font.defaultChars[name==='bold-italic'?'bold':'normal'];
+  for(const [to,from] of [[0x131,0x1D6A4],[0x237,0x1D6A5]]){
+   Font.defaultChars[name][to]=structuredClone(source[from]);
+  }
+ }
+ // The AMS diagonals are absent in Lete. Center a rule on the math axis.
+ Font.defaultChars.normal[0x2571]=[0.68,0.12,0.8,{p:'0 -73L47 -120L800 633L753 680'}];
+ Font.defaultChars.normal[0x2572]=[0.68,0.12,0.8,{p:'0 633L753 -120L800 -73L47 680'}];
  // Keep Unicode Script (including the letterlike e/g/o) and \mathscr
  // together. Only the TeX calligraphic variants select Chancery.
  for(const [variant,lower,weight] of [
@@ -72,11 +108,27 @@ function completeFont(Font,lowercaseScript,calligraphic,overhangs){
   Font.defaultChars[variant]=table;
  }
 }
-completeFont(Font,lowercaseScript,calligraphic,overhangs);
+// OpenType includes the slanted top in the advance. MathJax uses w for
+// the lower limit and w + ic for the full width. Keep WOFF2 advances intact.
+function setIntegralMetrics(chars,integrals){
+ for(const [symbol,[small,large]] of Object.entries(integrals)){
+  const code=symbol.codePointAt(0);
+  for(const variant of ['normal','bold','-smallop','-largeop']){
+   const glyph=chars[variant][code],ic=variant==='-largeop'?large:small;
+   if(!glyph||!ic)continue;
+   glyph[2]=(Math.round(glyph[2]*1000)-ic)/1000;
+   glyph[3].ic=ic/1000;
+  }
+ }
+}
+applyVertical(Font,vertical);
+applyHorizontal(Font);
+completeFont(Font,lowercaseScript,calligraphic,radicals,overhangs);
 const runtime=path.join(dir,'runtime');fs.mkdirSync(path.join(runtime,'chtml/woff2'),{recursive:true});
 const properties={};
 for(const key of ['defaultVariants','defaultCssFonts','defaultParams','defaultSizeVariants','defaultStretchVariants','defaultDelimiters'])properties[key]=Font[key];
 const chars=structuredClone(Font.defaultChars),letters={},styles={},fontFaces={};
+setIntegralMetrics(chars,integrals);
 let index=0;
 for(const [variant,table] of Object.entries(chars)){
  const letter='V'+index++,family='MJX-LETE-'+letter;letters[variant]=letter;
@@ -92,6 +144,9 @@ for(const [variant,table] of Object.entries(chars)){
 const normalStyle=styles['.LETE-'+letters.normal];
 styles['.LETE-N']=normalStyle;
 styles['mjx-container[jax="CHTML"] > mjx-math.LETE-N[breakable] > *']=normalStyle;
+mathRuleStyles(styles,'LETE',Font.defaultParams);
+// The 0.3 em default overlap extends past the left edge of Lete's stem.
+styles['mjx-math.LETE-N mjx-sqrt.mjx-tall > mjx-box']={'padding-left':'0.2em','margin-left':'-0.2em'};
 // CHTML's implicit table alignment uses the default 0.25 em axis. Lete
 // needs the same axis here as its delimiters and the SVG output.
 const axisHeight=Font.defaultParams.axis_height;
@@ -104,7 +159,10 @@ for(const [family,file] of [['MJX-LETE-ZERO','zero'],['MJX-BRK','brk']]){
 fs.writeFileSync(path.join(dir,'glyphs.json'),JSON.stringify({chars:Font.defaultChars,letters}));
 for(const mode of ['chtml','svg']){
  let body;
- if(mode==='svg')body=`let Font; const common=MathJax._.output.common.FontData; const bridge={...common,H:common.DIRECTION.Horizontal,V:common.DIRECTION.Vertical,SvgFontData:MathJax._.output.svg.FontData.SvgFontData,registerFont:f=>Font=f.FontClass};\n`+source.replace('globalThis.__veuszMathjax','bridge')+'\n('+completeFont.toString()+`)(Font,${JSON.stringify(lowercaseScript)},${JSON.stringify(calligraphic)},${JSON.stringify(overhangs)});`;
+ if(mode==='svg')body=`let Font; const common=MathJax._.output.common.FontData; const bridge={...common,H:common.DIRECTION.Horizontal,V:common.DIRECTION.Vertical,SvgFontData:MathJax._.output.svg.FontData.SvgFontData,registerFont:f=>Font=f.FontClass};\n`+source.replace('globalThis.__veuszMathjax','bridge')+
+  `\n(${applyVertical})(Font,${JSON.stringify(vertical)});\n(${applyHorizontal})(Font);`+
+  `\n(${completeFont})(Font,${JSON.stringify(lowercaseScript)},${JSON.stringify(calligraphic)},${JSON.stringify(radicals)},${JSON.stringify(overhangs)});`+
+  `\n(${setIntegralMetrics})(Font.defaultChars,${JSON.stringify(integrals)});`;
  else body=`const Base=MathJax._.output.chtml.FontData.ChtmlFontData;
  class Font extends Base { constructor(options={}) { super(options); this.cssFontPrefix='LETE'; } }
  Font.NAME='MathJaxLete'; Font.OPTIONS={...Base.OPTIONS};

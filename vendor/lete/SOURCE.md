@@ -16,8 +16,6 @@ Tormulaext adds browser CHTML/SVG registration and converts the same cubic outli
 
 The SDK pairs these capitals with the isolated lowercase a–z outlines of [Playwrite NZ 1.004](https://github.com/google/fonts/tree/main/ofl/playwritenz), copyright 2023 [The Playwrite Project Authors](https://github.com/TypeTogether/Playwrite), SIL Open Font License 1.1 (`PLAYWRITE-OFL.txt`). The input is `PlaywriteNZ[wght].ttf` (SHA-256 `e819dc4560827792efac118289439163618c27ef619b399f6b31302ef35f4917`). The generator scales the default weight 400 uniformly to 90% and sets side bearings of 0.036 em. It merges overlapping regular contours on `e`, `m` and `q` so the strokes stay solid under either fill rule. The font's weight axis ends at 400, so the generator expands the ink by 0.012 em on each edge for bold lowercase. Both weights are stored in `calligraphic.json`. The bold table serves `\mathbfcal` and `\symbfcal`.
 
-For slanted mathematical letters, `operators.json` records the amount of ink beyond the advance. The adapters reserve this space while keeping the original accent position.
-
 ## Script letters
 
 `\mathscr`, `\symscr` and direct Unicode Script characters use the converted source's default Lete capitals. The same mapping applies to `\mathbfscr`, `\symbfscr` and Unicode Bold Script.
@@ -34,7 +32,27 @@ The detached dots of `i` and `j` are small, slanted, closed loops with the same 
 
 The centerlines were checked against the Playwrite outlines across all 26 lowercase letters. Short tangent reversals at stem and loop junctions were smoothed before stroking. The generator expands the centerlines with circular end caps and joins at widths of 0.066 and 0.090 em for regular and bold. The generator merges stroke overlaps and saves the outlines and 0.036 em side bearings in `lowercase-script.json`.
 
+## Radicals and integrals
+
+`operators.json` supplies the angled `sqrt.size6`–`sqrt.size15` outlines and integral italic corrections from the same Lete Sans Math 0.63 OpenType file as the capitals. The angled radicals keep the hook near 42% of the total height. Beyond 5.912 em the top and bottom pieces fit without the stem crossing the bar. The assembly uses a single extender region and a private bottom piece whose hook rises 1.65 em, leaving space below the degree that MathJax places at 1.9 em.
+
+For integrals, the adapters split the original advance into a base width and an italic correction. MathJax positions the lower limit next to the base and uses the full advance for spacing. The WOFF2 advances are unchanged.
+
+The SDK uses the OpenType radical clearances of 0.096 em inline and 0.142 em in display style. It shares any larger excess height of a fixed radical between the two ends. The outer padding beyond a large operator's limits matches the 0.1 em used by MathJax CHTML. This keeps space above a sum from being counted twice when sizing a radical.
+
+CHTML reserves the same fractional heights as SVG for fraction rules and radical bars. A separate pseudo-element paints the rule in the current color, with a one-pixel minimum so thin lines remain visible. This prevents rounded CSS border widths from changing the enclosing formula's dimensions. Each fraction carries its own rule thickness, including nested fractions and custom `\genfrac` rules. The small denominator clearance for a subpixel rule is capped by the font's rule factor.
+
+## Delimiters and accents
+
+`vertical.json` contains the remaining fixed sizes and the orientation of one-ended assemblies from the same OpenType MATH table. `scripts/lete-vertical.cjs` maps them to private glyphs used by both adapters. Single and double bars use the original outlines up to 5.912 em. Taller bars use the same short rectangular shaft at the top, middle and bottom so neither end can protrude past the requested height. One-ended arrows and floor and ceiling signs keep just one shaped end.
+
+`scripts/lete-horizontal.cjs` fits the ends of arrows and braces to MathJax's assembly model and supplies continuous rules for overlines and underlines. It also gives standalone combining marks a layout width and extends wide hats and tildes up to 6.4 em. The adapters omit empty middle pieces in both directions so SVG draws the entire extender.
+
+`src/install-math-delimiters.ts` installs the radical spacing and rounding delimiter rules on each Lete output instance. For automatically sized pairs of floor or ceiling signs around asymmetric content, the SDK uses the vertical center of the content. Explicit sizes and mixed pairs keep their original alignment.
+
 ## Other adapter changes
+
+For slanted mathematical letters, `operators.json` records the amount of ink beyond the advance. The adapters reserve this space while keeping the original accent position. They use Lete's mathematical dotless italic forms for `\imath` and `\jmath` and supply axis-centered strokes for the missing AMS diagonals.
 
 The adapters correct the converted source's generic `x_height: 0.45` to the actual upright `x` glyph height (`0.506 em`). This prevents MathJax's surrounding-font height matching from enlarging Lete relative to Lato at the same point size. Both CHTML and SVG use the corrected metric. The adjustment preserves the original source, outlines, and glyph advances.
 
@@ -42,10 +60,11 @@ Stretchy vertical delimiters use their assembly part widths instead of the norma
 
 ## Rebuilding
 
-Run from the workspace root. The first two commands regenerate the checked-in alphabet data. For the first command, supply the paths to the two matching font files listed above. The last two commands build the offline adapters and WOFF2 files from the checked-in data.
+Run from the workspace root. The first three commands regenerate the checked-in alphabet, operator and delimiter data using the matching font files listed above. The last two commands build the offline adapters and WOFF2 files from the checked-in data.
 
 ```sh
 uv run --with fonttools==4.61.1 --with skia-pathops==0.9.2 python scripts/build-lete-calligraphic.py LeteSansMath.otf 'PlaywriteNZ[wght].ttf'
+uv run --with fonttools==4.61.1 python scripts/build-lete-vertical.py LeteSansMath.otf
 uv run --with fonttools==4.61.1 --with skia-pathops==0.9.2 python scripts/build-lete-script.py
 node scripts/build-lete.cjs
 uv run --with fonttools==4.61.1 --with brotli==1.2.0 python scripts/build-lete-fonts.py

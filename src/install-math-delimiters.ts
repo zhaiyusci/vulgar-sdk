@@ -272,16 +272,25 @@ function installDinishSvgOperatorScale(factory:OutputFactory):void {
   });
 }
 
+export function installLeteLayout(output:unknown):void {
+  installMathFontLayout(output,'mathjax-lete');
+}
+
 /** Only patch the selected output's own factory. Other fonts keep TeX spacing. */
 export function installMathFontLayout(output:unknown,font:MathFont):void {
-  if(font!=='mathjax-dinish')return;
-  // Radical clearances from the Noto Sans Math MATH table.
-  const inlineGap=0.089,displayGap=0.190,ruleProperty='--dinish-rule';
+  if(font!=='mathjax-lete' && font!=='mathjax-dinish')return;
+  // RadicalVerticalGap and RadicalDisplayStyleVerticalGap from the MATH
+  // table of the font supplying the radicals. DINish uses Noto Sans Math.
+  const {inlineGap,displayGap,ruleProperty}=font==='mathjax-lete'
+    ? {inlineGap:0.096,displayGap:0.142,ruleProperty:'--lete-rule'}
+    : {inlineGap:0.089,displayGap:0.190,ruleProperty:'--dinish-rule'};
   const {factory,name}=output as {factory:OutputFactory;name:string};
-  installDinishSpacing(factory);
-  if(name==='SVG')installDinishSvgOperatorScale(factory);
+  if(font==='mathjax-dinish'){
+    installDinishSpacing(factory);
+    if(name==='SVG')installDinishSvgOperatorScale(factory);
+  }
   if(name==='CHTML'){
-    installDinishUnderLayout(factory);
+    if(font==='mathjax-dinish')installDinishUnderLayout(factory);
     const FractionBase=factory.getNodeClass('mfrac');
     factory.setNodeClass('mfrac',class extends FractionBase {
       override makeFraction(display:boolean,thickness:number){
