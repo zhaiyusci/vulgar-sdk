@@ -1,22 +1,22 @@
 # Vulgar SDK
 
-Embed a rich document editor or a single-formula editor in a web app. Reflow saved documents at a chosen print width, read the positions of text, images and equations, or render one LaTeX expression to SVG. A separate [C interface](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.6.1/native/README.md) supports Qt and Windows hosts.
+Embed a rich document editor or a single-formula editor in a web app. Reflow saved documents at a chosen print width, read the positions of text, images and equations, or render one LaTeX expression to SVG. A separate [C interface](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.0/native/README.md) supports Qt and Windows hosts.
 
-[中文快速开始](README.zh-CN.md) · [Runnable example](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.6.1/examples/index.html) · [TypeScript API](client/index.d.ts) · [Releases](https://github.com/zhaiyusci/vulgar-sdk/releases)
+[中文快速开始](README.zh-CN.md) · [Runnable example](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.0/examples/index.html) · [TypeScript API](client/index.d.ts) · [Releases](https://github.com/zhaiyusci/vulgar-sdk/releases)
 
-## Vulgar SDK v0.6.1
+## Vulgar SDK v0.7.0
 
-Lete Sans Math (`mathjax-lete`) now distinguishes `\mathcal` from `\mathscr`. Its calligraphic alphabet pairs Lete Chancery capitals with Playwrite NZ lowercase letters. The script alphabet and direct Unicode input keep their previous forms.
+DINish Math SemiCondensed (`mathjax-dinish`) joins the full SDK as its 14th math font. Compact spacing and upright integrals help long expressions fit narrow columns. Circular symbols such as `\otimes` and `\emptyset` stay round.
 
-The full SDK also includes Noto Sans Math (`mathjax-noto`), introduced in v0.6.0. Select either font and try `\mathcal{Algebra} \quad \mathscr{Algebra}`. Use `\mathbfcal{Graph} \quad \mathbfscr{Graph}` to compare the bold forms.
+Lete Sans Math improves radicals, integral limits and scalable delimiters. Noto Sans Math now uses Playwrite CU for `\mathscr`. To compare the two script styles in any of these three fonts, try `\mathcal{Algebra} \quad \mathscr{Algebra}`. Empty text fields in formulas no longer show a stray zero in the editor or SVG exports.
 
-[Windows x64 installer](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.6.1/VulgarDemo-0.6.1-win-x64-Setup.exe) · [Portable ZIP](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.6.1/VulgarDemo-0.6.1-win-x64.zip) · [Browser SDK](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.6.1/vulgar-sdk-0.6.1.tgz)
+[Windows x64 installer](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.0/VulgarDemo-0.7.0-win-x64-Setup.exe) · [Portable ZIP](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.0/VulgarDemo-0.7.0-win-x64.zip) · [Browser SDK](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.0/vulgar-sdk-0.7.0.tgz)
 
-Install Vulgar Demo for your Windows account or extract the entire ZIP and run `VulgarDemo.exe`. Switch between the mixed-content and single-formula editors in the same window. Run `VulgarDemo.exe --no-equation-numbers` to try a host with numbering disabled. The demo uses WebView2 and works offline. It includes an auto-height editor for mixed text and equations, editable `.vblock` files, HTML export, outlined SVG and vector scene export. See the [Windows example](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.6.1/examples/windows/README.md) for requirements.
+Install Vulgar Demo for your Windows account or extract the entire ZIP and run `VulgarDemo.exe`. Switch between the mixed-content and single-formula editors in the same window. Run `VulgarDemo.exe --no-equation-numbers` to try a host with numbering disabled. The demo uses WebView2 and works offline. It includes an auto-height editor for mixed text and equations, editable `.vblock` files, HTML export, outlined SVG and vector scene export. See the [Windows example](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.0/examples/windows/README.md) for requirements.
 
-## Upgrading from v0.5.0 or v0.6.0
+## Upgrading from v0.5.x or v0.6.x
 
-Update the client and deploy the matching assets to a fresh directory. Existing font choices still work. Use the full asset set for Lete Sans Math and Noto Sans Math. The default-only deployment still uses New Computer Modern.
+Update the client and deploy the matching assets to a fresh directory. Existing font choices still work. Use the full asset set for DINish, Lete Sans Math and Noto Sans Math. The default-only deployment still uses New Computer Modern.
 
 ### For hosts upgrading from v0.4.0
 
@@ -26,7 +26,7 @@ Older drawings and attachments appear as placeholders. Native saves preserve the
 
 ## Try the example
 
-Use Node.js 24 or newer and npm to build from source. The initial example opens an editable content block. Drag the right edge to adjust the width, adjust its typography or change the formula numbering. The bottom right of the canvas shows the measured size and zoom level. The HTML and vector exports use an independent offscreen renderer. The [long document example](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.6.1/examples/document.html) is linked from the footer.
+Use Node.js 24 or newer and npm to build from source. The initial example opens an editable content block. Drag the right edge to adjust the width, adjust its typography or change the formula numbering. The bottom right of the canvas shows the measured size and zoom level. The HTML and vector exports use an independent offscreen renderer. The [long document example](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.0/examples/document.html) is linked from the footer.
 
 ```sh
 npm ci
@@ -41,7 +41,7 @@ Open <http://127.0.0.1:4173/>. Set `PORT` to choose another port. The example se
 Install the versioned tarball from GitHub Releases. It includes the ESM client, TypeScript declarations and compiled browser assets. React, Plate and MathJax run inside the SDK frames. Your app does not need to install them separately.
 
 ```sh
-npm install https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.6.1/vulgar-sdk-0.6.1.tgz
+npm install https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.0/vulgar-sdk-0.7.0.tgz
 npx vulgar-sdk-assets public/vulgar
 ```
 
@@ -89,9 +89,9 @@ LanguageTool spell checking is off by default. To enable it, open Preferences, e
 
 Set `features.mathFonts` to `'default'` for New Computer Modern only, or `'all'` (the default) for the full set of math fonts. The policy applies to the editor and typeset output. Editable snapshots retain previously selected fonts. To deploy only the default math font and its required extensions, run `npx vulgar-sdk-assets public/vulgar --math-fonts default`. A compact deployment uses New Computer Modern for all hosts. Use `--math-fonts all` to restore the complete font set.
 
-The full source build offers 14 math fonts. DINish Math SemiCondensed uses DINish for Latin letters, digits and basic operators. Lete supplies the Greek letters and two distinct alphabets for `\mathcal` and `\mathscr`, both at 89% of their original width. Noto Sans Math supplies the remaining symbols, including radicals, integrals and extensible delimiters. Select DINish in the block editor or call `formula.setMathFont('mathjax-dinish')` in the single-formula editor. Try `\mathcal{F}(x)=\alpha x^2+\mathscr{F}(x)-1.25`. The v0.6.1 downloads contain the previous 13 fonts.
+The full SDK offers 14 math fonts. DINish Math SemiCondensed uses DINish for Latin letters, digits and basic operators. Lete supplies the Greek letters and two distinct alphabets for `\mathcal` and `\mathscr`, both at 89% of their original width. Noto Sans Math supplies the remaining symbols, including radicals, integrals and extensible delimiters. Select DINish in the block editor or call `formula.setMathFont('mathjax-dinish')` in the single-formula editor. Try `\mathcal{F}(x)=\alpha x^2+\mathscr{F}(x)-1.25`.
 
-In the current source build, Noto Sans Math uses Playwrite CU for `\mathscr`, `\mathbfscr` and the corresponding Unicode script letters. The SDK selects decorative forms for A, M and N and keeps the default CU forms for all other letters. Try `\mathscr{M}_m \cap \mathscr{N}_n \subseteq \mathscr{A}`. The separate `\mathcal` alphabet keeps its Noto-based forms.
+Noto Sans Math uses Playwrite CU for `\mathscr`, `\mathbfscr` and the corresponding Unicode script letters. The SDK selects decorative forms for A, M and N and keeps the default CU forms for all other letters. Try `\mathscr{M}_m \cap \mathscr{N}_n \subseteq \mathscr{A}`. The separate `\mathcal` alphabet keeps its Noto-based forms.
 
 ## Edit and render a content block
 
@@ -141,7 +141,7 @@ Supply installed font names with `editor.setFontCatalog(names)`. The callback pa
 
 Use `renderer.measureEquationNumberCount(block)` to count preceding blocks without exporting them. Load a block with `equationNumberPending: true` to allow editing while preventing premature saves. Apply the preceding count using `editor.setEquationNumberOffset(offset)`, including zero for the first block. Use `editor.setEquationNumberPending(true, message)` if the host calculation fails. Discard replies for an older session. Call `editor.measureEquationNumberCount()` for the active document.
 
-For a single formula, use `formula.setMathFont('mathjax-lete')` and await `formula.settle()`. SVG requests also accept `mathFont`. The [Windows converter](windows/README.md) turns a complete VectorBlock into a standalone SVG with outlined text. The [native C interface](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.6.1/native/README.md) includes `VN_BLOCK`, HTML export and vector scene export. The optional PowerPoint adapter uses `dist/powerpoint/document.html` and `dist/assets` mounted at `web/vulgar-sdk/` within the add-in. Use the regular mount functions above for other hosts.
+For a single formula, use `formula.setMathFont('mathjax-lete')` and await `formula.settle()`. SVG requests also accept `mathFont`. The [Windows converter](windows/README.md) turns a complete VectorBlock into a standalone SVG with outlined text. The [native C interface](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.0/native/README.md) includes `VN_BLOCK`, HTML export and vector scene export. The optional PowerPoint adapter uses `dist/powerpoint/document.html` and `dist/assets` mounted at `web/vulgar-sdk/` within the add-in. Use the regular mount functions above for other hosts.
 
 ## Read a whole document layout
 
@@ -208,7 +208,7 @@ For a host that requires glyph outlines, use `outlineOnly: true` on `svg.formula
 - `npm test` builds the local pages, type-checks the sources and runs the Node tests.
 - `npx playwright install chromium` followed by `npm run test:browser` exercises the editors, renderers and demo while blocking external requests. Set `BROWSER_CHANNEL=msedge` to use an installed Edge browser.
 - `npm pack` builds a package from the checkout. Pages and local fonts are under `dist/assets/`.
-- [Native build and deployment](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.6.1/native/README.md) covers the optional Qt C ABI and the Poppler dependency for full-page SVG export.
+- [Native build and deployment](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.0/native/README.md) covers the optional Qt C ABI and the Poppler dependency for full-page SVG export.
 
 The browser SDK needs a DOM and same-origin iframe access. Its assets include the MathJax runtime and fonts. Remote images and remote LanguageTool services require a network connection.
 
