@@ -116,7 +116,6 @@ button:focus-visible,select:focus-visible,textarea:focus-visible { outline:2px s
 .math-active-region { background:rgba(36,110,194,.065); box-shadow:0 2px 0 rgba(36,110,194,.45); border-radius:2px; }
 .math-placeholder { outline:1px dashed #9aa9bb; outline-offset:1px; border-radius:1px; min-height:.65em; min-width:.4em; }
 .math-active-region .math-placeholder { outline-color:#5686bc; }
-.text-placeholder>mjx-c { visibility:hidden; }
 .math-caret { position:absolute!important; display:block; width:0; height:0; padding:0; margin:0; border:0; line-height:0; pointer-events:none; }
 .math-caret::after { content:''; position:absolute; left:0; bottom:-.2em; width:1px; height:1em; background:var(--app-link); pointer-events:none; }
 .math-code,.command-menu code,.formula-source-dialog textarea,.latex-import-dialog textarea,#latexSource { color:#246ec2; }

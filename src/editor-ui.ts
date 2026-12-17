@@ -239,9 +239,9 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
       const structureMarker=typeof item==='string' || item.atom?'':` structure-node structure-${item.id}`;
       tex += `\\class{math-item ${marker}${structureMarker}}{${content}}`;
     });
-    // A space has no glyph height: its CSS minimum height grows below the baseline.
-    // Use a hidden text digit so MathJax measures the placeholder in the text font.
-    if (!region.items.length) tex += descriptive?'\\class{math-placeholder text-placeholder}{0}':placeholderTex;
+    // Inside a text command, \phantom measures the digit in the text font
+    // without painting it in either the editor or the exported SVG.
+    if (!region.items.length) tex += placeholderTex;
     // The editable region wrapper separates a leading relation from the
     // ordinary atom that AMS inserts at the start of a right-hand cell.
     if(blockEditor&&parent&&parent.childIndex%2===1&&

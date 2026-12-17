@@ -141,6 +141,25 @@ async function checkEditing(page) {
   assert.ok(Math.abs(await size()-40/3)<.01);
   assert.equal(await page.locator('#plateMount mjx-merror').count(),0);
   console.log('通过旧公式局部字号、跨选区改字号、独立字号与新公式继承检查');
+
+  // Inherited text uses mjx-utext. Only a zero typed by the user should paint.
+  await load({latex:'U_{\\textnormal{}}',bodyFont:'Arial',fontSize:20});
+  const slot = math.locator('.math-placeholder');
+  const digit = math.locator('mjx-msub mjx-utext');
+  assert.ok(await slot.isVisible());
+  assert.ok(await digit.isHidden());
+  const {vectorScene} = await page.evaluate(()=>window.vulgarEditor.exportVectorBlock());
+  assert.doesNotMatch(vectorScene.items.find(item=>item.kind==='svg').svg,/>0<\/text>/);
+  await slot.click();
+  await page.keyboard.insertText('0');
+  await settle();
+  assert.equal(await slot.count(),0);
+  assert.equal(await digit.textContent(),'0');
+  assert.ok(await digit.isVisible());
+  await press('Backspace');
+  await settle();
+  assert.ok(await slot.isVisible());
+  assert.ok(await digit.isHidden());
 }
 
 async function main() {
