@@ -7,11 +7,12 @@ const {SvgFontData}=require('@mathjax/src/cjs/output/svg/FontData.js');
 const source=fs.readFileSync(path.join(dir,'veusz-mathjax-lete.js'),'utf8');
 const lowercaseScript=require('../vendor/lete/lowercase-script.json');
 const calligraphic=require('../vendor/lete/calligraphic.json');
+const {overhangs}=require('../vendor/lete/operators.json');
 let Font;
 vm.runInNewContext(source,{__veuszMathjax:{...common,H:common.DIRECTION.Horizontal,V:common.DIRECTION.Vertical,SvgFontData,registerFont:f=>Font=f.FontClass}});
 // MathJax's TeX parser inserts invisible operators after large operators.
 // The converted OpenType tables omit them; they must not become unknown text.
-function completeFont(Font,lowercaseScript,calligraphic){
+function completeFont(Font,lowercaseScript,calligraphic,overhangs){
  // The converted source retains a generic 0.45 ex/em value although its
  // actual upright x is 0.506 em (matching Lato). MathJax's matchFontHeight
  // otherwise enlarges every glyph by about 12.4%. Use the glyph metric in
@@ -48,6 +49,12 @@ function completeFont(Font,lowercaseScript,calligraphic){
   Font.defaultDelimiters[code]={...delimiter,HDW:[...delimiter.HDW.slice(0,2),Math.max(delimiter.HDW[2],...widths)]};
  }
  for(const code of [0x200B,0x2060,0x2061,0x2062,0x2063,0x2064])Font.defaultChars.normal[code]=[0,0,0,{p:''}];
+ // Keep the accent's absolute position as the advance grows to fit the ink.
+ for(const [symbol,extra] of Object.entries(overhangs)){
+  const glyph=Font.defaultChars.normal[symbol.codePointAt(0)];
+  glyph[2]=(Math.round(glyph[2]*1000)+extra)/1000;
+  glyph[3].sk=(Math.round((glyph[3].sk||0)*2000)-extra)/2000;
+ }
  // Keep Unicode Script (including the letterlike e/g/o) and \mathscr
  // together. Only the TeX calligraphic variants select Chancery.
  for(const [variant,lower,weight] of [
@@ -65,7 +72,7 @@ function completeFont(Font,lowercaseScript,calligraphic){
   Font.defaultChars[variant]=table;
  }
 }
-completeFont(Font,lowercaseScript,calligraphic);
+completeFont(Font,lowercaseScript,calligraphic,overhangs);
 const runtime=path.join(dir,'runtime');fs.mkdirSync(path.join(runtime,'chtml/woff2'),{recursive:true});
 const properties={};
 for(const key of ['defaultVariants','defaultCssFonts','defaultParams','defaultSizeVariants','defaultStretchVariants','defaultDelimiters'])properties[key]=Font[key];
@@ -97,7 +104,7 @@ for(const [family,file] of [['MJX-LETE-ZERO','zero'],['MJX-BRK','brk']]){
 fs.writeFileSync(path.join(dir,'glyphs.json'),JSON.stringify({chars:Font.defaultChars,letters}));
 for(const mode of ['chtml','svg']){
  let body;
- if(mode==='svg')body=`let Font; const common=MathJax._.output.common.FontData; const bridge={...common,H:common.DIRECTION.Horizontal,V:common.DIRECTION.Vertical,SvgFontData:MathJax._.output.svg.FontData.SvgFontData,registerFont:f=>Font=f.FontClass};\n`+source.replace('globalThis.__veuszMathjax','bridge')+'\n('+completeFont.toString()+`)(Font,${JSON.stringify(lowercaseScript)},${JSON.stringify(calligraphic)});`;
+ if(mode==='svg')body=`let Font; const common=MathJax._.output.common.FontData; const bridge={...common,H:common.DIRECTION.Horizontal,V:common.DIRECTION.Vertical,SvgFontData:MathJax._.output.svg.FontData.SvgFontData,registerFont:f=>Font=f.FontClass};\n`+source.replace('globalThis.__veuszMathjax','bridge')+'\n('+completeFont.toString()+`)(Font,${JSON.stringify(lowercaseScript)},${JSON.stringify(calligraphic)},${JSON.stringify(overhangs)});`;
  else body=`const Base=MathJax._.output.chtml.FontData.ChtmlFontData;
  class Font extends Base { constructor(options={}) { super(options); this.cssFontPrefix='LETE'; } }
  Font.NAME='MathJaxLete'; Font.OPTIONS={...Base.OPTIONS};

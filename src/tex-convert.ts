@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {EditorModel,catalog,symbols,type Definition,type MathItem,type MathNode,type Region,type ScriptSlot} from './editor-model';
+import {EditorModel,catalog,symbols,unicodeOperatorBase,type Definition,type MathItem,type MathNode,type Region,type ScriptSlot} from './editor-model';
 import {fontDiagnostic} from './font-diagnostics';
 import {preferredMathCommand} from './letter-variants';
 import {importMath} from './tex-import';
@@ -403,11 +403,11 @@ export function convertMath(source:string):EditorModel {
       if(invalid){items.push(opaque(text.slice(start)));break;}
       if(hasScript&&!value.scriptable){items.push(opaque(text.slice(start,i)));continue;}
       if(value.prefix)items.push(...value.prefix);
-      // A script renderer supplies the base's braces itself. Replace one
-      // explicit group by that same boundary instead of accumulating extra
-      // groups every time exported TeX is converted again.
+      // The script renderer normally supplies its own group. A literal
+      // operator keeps exactly the groups the user wrote, including none.
       const sole=value.items.length===1?value.items[0]:null;
-      const baseItems=sole&&typeof sole!=='string'&&sole.type==='tex-group'?sole.regions[0].items:value.items;
+      const baseItems=sole&&typeof sole!=='string'&&sole.type==='tex-group'&&!unicodeOperatorBase(value.items)
+        ?sole.regions[0].items:value.items;
       if(value.operator){
         if(lower&&value.operator.regions.some(region=>region.slot==='lower')||upper&&value.operator.regions.some(region=>region.slot==='upper')){items.push(opaque(text.slice(start,i)));continue;}
         if(lower){lower.slot='lower';value.operator.regions.push(lower);}

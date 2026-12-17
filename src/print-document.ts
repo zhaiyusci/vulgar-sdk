@@ -5,7 +5,9 @@ import {t} from './i18n';
 import {mathFontBase,mathFontOrDefault} from './document-typography';
 import documentPrintCss from './document-print.css' with {type:'text'};
 import {installUnicodeFonts} from './mathjax-unicode-fonts';
-import {installMathDelimiters} from './install-math-delimiters';
+import {installMathDelimiters,installMathFontLayout} from './install-math-delimiters';
+import {installDinishInput} from './dinish-tex-input';
+import {bindMhchemArrows} from './mathjax-mhchem-arrows';
 import {installUnnumberedTags,mathJaxTags} from './mathjax-unnumbered-tags';
 import {equationNumberingEnabled} from './host-features';
 import {mathJaxExtensionLoads,mathJaxTexPackages,mathJaxDisabledTexPackages,mathJaxRequireOptions} from './mathjax-extension-policy';
@@ -141,6 +143,9 @@ async function typesetPrintMath(frame:HTMLIFrameElement,owner:Document,signal:Ab
           installMathDelimiters(math._);
           if(!equationNumberingEnabled)installUnnumberedTags(math._);
           math.startup.defaultReady();
+          bindMhchemArrows(math.startup.output?.font);
+          installMathFontLayout(math.startup.output,font);
+          if(font==='mathjax-dinish')installDinishInput(math);
         }catch(error){reject(error);}
       },
         pageReady:async()=>{await runtime().startup.defaultPageReady();resolve();}},

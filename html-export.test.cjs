@@ -202,7 +202,7 @@ test('standalone HTML keeps locally adapted math glyphs without loading a CDN re
   const {exportRenderedHtml}=await compiled;
   const h=await view(t,'<span class="inline-formula"><mjx-container><mjx-c>x</mjx-c></mjx-container></span>');
   const element=h.root.querySelector('.inline-formula');
-  for(const font of ['mathjax-lete','mathjax-noto']){
+  for(const font of ['mathjax-dinish','mathjax-lete','mathjax-noto']){
     h.root.dataset.mathFont=font;
     const html=await exportRenderedHtml(h.root,{
       formulas:[{element,source:'x'}],

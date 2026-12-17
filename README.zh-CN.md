@@ -47,7 +47,9 @@ const renderer = await createBlockRenderer(options)
 
 ### 限制数学字体
 
-`features.mathFonts` 有两种取值。完整部署中，省略该项或使用 `'all'` 可选全部 13 款数学字体，包括 Noto Sans Math（`mathjax-noto`）。`'default'` 仅使用 New Computer Modern，适用于混排、单公式、打印及 SVG。打开使用其他数学字体的旧文件时，原始字体记录会保留。
+`features.mathFonts` 有两种取值。完整部署中，省略该项或使用 `'all'` 可选全部数学字体。`'default'` 仅使用 New Computer Modern，适用于混排、单公式、打印及 SVG。打开使用其他数学字体的旧文件时，原始字体记录会保留。
+
+从当前源码构建的完整版提供 14 款数学字体。DINish Math SemiCondensed 的拉丁字母、数字和基础运算符采用 DINish，希腊字母采用 Lete。两套花体 `\mathcal` 和 `\mathscr` 分别沿用 Lete 的对应字形，横向缩至原宽的 89%。根号、积分号、可伸缩括号等其余符号采用 Noto Sans Math。在内容块编辑器里选择 DINish，或在单公式编辑器中调用 `formula.setMathFont('mathjax-dinish')`，输入 `\mathcal{F}(x)=\alpha x^2+\mathscr{F}(x)-1.25` 即可试排。上方链接中的 v0.6.1 发布包仍包含原有 13 款字体。
 
 ```js
 const options = { baseUrl: '/vulgar/', features: { mathFonts: 'default' } }

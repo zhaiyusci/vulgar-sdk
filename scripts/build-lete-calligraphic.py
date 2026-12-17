@@ -1,8 +1,9 @@
-"""Extract Lete Chancery capitals and Playwrite NZ lowercase for MathJax."""
+"""Extract Lete overhangs, Chancery capitals and Playwrite NZ lowercase for MathJax."""
 
 import argparse
 import hashlib
 import json
+from math import ceil
 from pathlib import Path
 from string import ascii_lowercase, ascii_uppercase
 
@@ -31,23 +32,43 @@ def record(commands, width, **options):
     return [round(top) / 1000, -round(bottom) / 1000, round(width) / 1000, options]
 
 
-def capitals(font):
+def overhang(glyph):
+    pen = BoundsPen(None)
+    glyph.draw(pen)
+    return max(0, ceil(pen.bounds[2]) - glyph.width)
+
+
+def operators(font, italic):
+    glyphs = font.getGlyphSet()
+    cmap = font.getBestCmap()
+    # MathJax can put multiple letters in a single mi and omit italic
+    # correction between them. Reserve just the ink outside the advance.
+    overhangs = {}
+    for code, name in cmap.items():
+        if 0x1D400 <= code <= 0x1D7C9 or 0x2100 <= code <= 0x214F:
+            if name in italic and (extra := overhang(glyphs[name])):
+                overhangs[chr(code)] = extra
+    return {'overhangs': overhangs}
+
+
+def capitals(font, italic):
     glyphs = font.getGlyphSet()
     info = font['MATH'].table.MathGlyphInfo
-    corrections = info.MathItalicsCorrectionInfo
     accents = info.MathTopAccentAttachment
-    italic = dict(zip(corrections.Coverage.glyphs, corrections.ItalicsCorrection))
     accent = dict(zip(accents.TopAccentCoverage.glyphs, accents.TopAccentAttachment))
 
     def capital(name):
         glyph = glyphs[name]
         pen = SVGPathPen(glyphs)
         glyph.draw(pen)
-        # MathJax measures the accent offset relative to the advance centre.
-        options = {'sk': (accent[name].Value - glyph.width / 2) / 1000}
-        if name in italic:
-            options['ic'] = italic[name].Value / 1000
-        return record(pen.getCommands(), glyph.width, **options)
+        extra = overhang(glyph)
+        width = glyph.width + extra
+        correction = max(0, italic.get(name, 0) - extra)
+        # MathJax adds 0.75 * ic when positioning an accent.
+        options = {'sk': (accent[name].Value - width / 2 - 0.75 * correction) / 1000}
+        if correction:
+            options['ic'] = correction / 1000
+        return record(pen.getCommands(), width, **options)
 
     return {
         weight: {letter: capital(prefix + letter) for letter in ascii_uppercase}
@@ -71,7 +92,11 @@ def add_lowercase(data, font):
         outline = pathops.Path()
         pen = TransformPen(outline.getPen(glyphSet=glyphs), (SCALE, 0, 0, SCALE, 0, 0))
         glyphs[cmap[ord(letter)]].draw(pen)
-        data['regular'][letter] = lowercase(outline)
+        # Overlapping strokes (especially the central stem of m) can leave
+        # holes with even-odd fill. Keep the original for bold expansion.
+        regular = pathops.Path(outline)
+        regular.simplify(clockwise=True)
+        data['regular'][letter] = lowercase(regular)
 
         # Playwrite NZ ends at weight 400. Expand each edge by 12 units
         # and union with the original ink to match Lete's bold stems.
@@ -90,8 +115,14 @@ if __name__ == '__main__':
         if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
             parser.error(f'Unexpected font {path}. Check the versions in vendor/lete/SOURCE.md')
     with TTFont(args.lete) as font:
-        data = capitals(font)
+        corrections = font['MATH'].table.MathGlyphInfo.MathItalicsCorrectionInfo
+        italic = {name: value.Value for name, value in
+                  zip(corrections.Coverage.glyphs, corrections.ItalicsCorrection)}
+        data = capitals(font, italic)
+        math = operators(font, italic)
     with TTFont(args.playwrite) as font:
         add_lowercase(data, font)
-    output = Path(__file__).resolve().parents[1] / 'vendor/lete/calligraphic.json'
-    output.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8', newline='\n')
+    directory = Path(__file__).resolve().parents[1] / 'vendor/lete'
+    for name, records in [('calligraphic', data), ('operators', math)]:
+        (directory / (name + '.json')).write_text(
+            json.dumps(records, indent=2, ensure_ascii=False) + '\n', encoding='utf-8', newline='\n')

@@ -1,5 +1,6 @@
 import {t,locale,mathLabel,mathRegionLabel} from './i18n';
 import {selectMathFont} from './mathjax-document-font';
+import {dinishScript,joinsDinishBase} from './dinish-tex-input';
 import {mathFontOrDefault} from './document-typography';
 import {registerBlockMathColors} from './block/colors';
 import {fontPresentation} from './font-diagnostics';
@@ -125,6 +126,7 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     return {name:bounds.name,numbered:bounds.numbered!==false,count:bounds.numbered===false?0:equationNumbering(source).count};
   }
   const isChemical=(node:MathNode)=>node.type==='chem-ce'||node.type==='chem-pu';
+  let dinish=false;
   async function validateChemistry():Promise<void>{
     const live=new Set<MathNode>();
     for(const editor of flow?.entries().map(e=>e.model)||[model])for(const node of editor.nodes.values()){
@@ -195,24 +197,47 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     }
     const code=parentType==='source-tex'||parentType==='chem-ce'||parentType==='chem-pu';
     const descriptive=code||parentType==='text-normal'||parentType==='case-text';
-    let tex = '',command=false;
+    let tex = '',command=false,consumed=0;
     region.items.forEach((item, i) => {
+      if(i<consumed)return;
       const child=(r:Region)=>regionTex(r,editor,isEditing);
       // Pending command characters stay code wherever the caret moves. This is
       // only their editing presentation; committing still inserts normal math.
       command=!descriptive&&typeof item==='string'&&(item==='\\'||command&&/^[a-zA-Z]$/.test(item));
-      let content:string;
+      let content:string,marker='item-'+region.id+'-'+i;
       if(typeof item==='string'){
         if(descriptive)content=code&&literalSource?sourceCharacter(item):textNormal(item==='\n'||item==='\r'?'↵':item,true);
         else if(command){
           const glyph=literalSource?sourceCharacter(item):'\\texttt{'+textNormal(item,true)+'}';
           content='\\class{math-code}{'+glyph+'}';
+        }else if(dinish){
+          const next=region.items[i+1],script=dinishScript(item);
+          if(script){
+            // Attach the script to its base and retain a caret target for
+            // each digit, including a pasted multi-digit exponent.
+            let digits='';
+            for(let j=i;j<region.items.length;j++){
+              const token=region.items[j];
+              const part=typeof token==='string' && dinishScript(token);
+              if(!part || part.operator!==script.operator)break;
+              digits+='\\class{math-item item-'+region.id+'-'+j+'}{'+part.digit+'}';
+              consumed=j+1;
+            }
+            tex+=script.operator+'{'+digits+'}';
+            return;
+          }
+          content=texChar(item);
+          if(joinsDinishBase(item,next)){
+            content+=next;
+            marker+=' item-'+region.id+'-'+(i+1);
+            consumed=i+2;
+          }
         }else content=texChar(item);
       }else if(item.type==='source-tex'||item.type==='case-text')content=sourceTex(item,editor,isEditing);
       else if(item.type==='text-normal')content=child(item.regions[0]);
       else content=isChemical(item)?chemicalTex(item,editor,isEditing):structureTex(item,child);
       const structureMarker=typeof item==='string' || item.atom?'':` structure-node structure-${item.id}`;
-      tex += `\\class{math-item item-${region.id}-${i}${structureMarker}}{${content}}`;
+      tex += `\\class{math-item ${marker}${structureMarker}}{${content}}`;
     });
     // A space has no glyph height: its CSS minimum height grows below the baseline.
     // Use a hidden text digit so MathJax measures the placeholder in the text font.
@@ -718,12 +743,14 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
       let rendered;
       do {
         rendered = revision;
-        await validateChemistry();if(disposed)return;
-        if(stage)MathJax.typesetClear([stage]);
-        const edge = (side:string) => `\\class{math-boundary boundary-${side}}{\\vphantom{Xg}\\kern0.15em}`;
         const surface=elements.content.closest<HTMLElement>('.document-zoom-surface');
         const font=mathFontOrDefault(surface?.dataset.mathFont??elements.content.dataset.mathFont??document.documentElement.dataset.mathFont);
         await selectMathFont(font,document);
+        if(dinish!==(font==='mathjax-dinish'))chemicalStates.clear();
+        dinish=font==='mathjax-dinish';
+        await validateChemistry();if(disposed)return;
+        if(stage)MathJax.typesetClear([stage]);
+        const edge = (side:string) => `\\class{math-boundary boundary-${side}}{\\vphantom{Xg}\\kern0.15em}`;
         // MathJax measures inherited mtext runs using the prose family.
         const typographyKey=JSON.stringify([surface?.dataset.typeSizes,font,surface?.style.getPropertyValue('--vn-body-font')]);
         let equationNumber=equationNumberOffset??0;
@@ -827,7 +854,8 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
       const index = itemIndex(itemElement, id), item = region.items[index];
       if (typeof item !== 'string' && item && !item.atom && item.regions.length) return {id: item.regions[0].id, offset: 0};
       const rect = itemElement.getBoundingClientRect();
-      return {id, offset: index + (x > (rect.left + rect.right) / 2 ? 1 : 0)};
+      const count=itemElement.classList.contains('item-'+id+'-'+(index+1))?2:1;
+      return {id, offset: index + (x > (rect.left + rect.right) / 2 ? count : 0)};
     }
     let offset = 0, distance = Infinity;
     region.items.forEach((_, i) => {

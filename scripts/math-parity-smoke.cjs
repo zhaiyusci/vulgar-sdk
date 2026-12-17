@@ -48,7 +48,7 @@ async function checkBlock(page) {
     editor.loadBlock({bodyFont:'Arial, SimHei',fontSize:18,document:JSON.stringify({version:1,value})});
     const families = name => name.split(',').map(s => s.trim().replace(/["']/g,'')).filter(f => !/^MJX-.*-ZERO$/i.test(f));
     const result = [];
-    for (const mathFont of ['mathjax-newcm','mathjax-lete','mathjax-noto']) {
+    for (const mathFont of ['mathjax-newcm','mathjax-dinish','mathjax-lete','mathjax-noto']) {
       editor.setStyle({mathFont});
       await editor.settle();
       for (const family of ['Arial, SimHei','Calibri, SimSun']) {
@@ -79,7 +79,87 @@ async function checkBlock(page) {
   await checkColumns(page,source);
 }
 
+// Editor markup may flatten the original TeX row, so test the mounted
+// equations as well as the bare MathJax conversions for each font.
+async function checkMathLayout(page, mathFont, {gap, rule, height, floorShift}) {
+  const cases = [
+    '\\sqrt{\\sum_{i=1}^4 x_i^2}',
+    '\\genfrac{}{}{0.12em}{}{\\frac{a}{b}}{c}',
+    '\\left\\lfloor\\frac{a}{\\frac{b}{c}}\\right\\rfloor',
+    '\\left\\lceil\\frac{\\frac{b}{c}}{a}\\right\\rceil',
+    '\\left\\lceil\\frac{a}{\\frac{b}{c}}\\right\\rceil',
+    '\\left\\lfloor\\frac{\\frac{b}{c}}{a}\\right\\rfloor',
+  ];
+  const checks = await page.evaluate(async ({formulas, mathFont}) => {
+    const editor = window.vulgarEditor;
+    const value = formulas.map((texExpression, i) => ({
+      type:'equation', id:'layout'+i, texExpression, numbered:false, children:[{text:''}],
+    }));
+    for (const [i, texExpression] of formulas.slice(2).entries()) {
+      value.push({type:'p', children:[
+        {text:''}, {type:'inline_equation', id:'inline'+i, texExpression, children:[{text:''}]}, {text:''},
+      ]});
+    }
+    const rows = [];
+    for (const fontSize of [9, 12, 16, 20, 24, 32, 42, 60, 72]) {
+      editor.loadBlock({mathFont,fontSize,layoutWidthPt:500,document:JSON.stringify({version:1,value})});
+      await editor.settle();
+      const maths = document.querySelectorAll('#plateMount mjx-math');
+      const [root, custom, ...fractions] = maths;
+      const [floor, ceil] = fractions;
+      const offset = node => Array.from(node.querySelectorAll('mjx-mo'), mo => parseFloat(mo.style.verticalAlign));
+      const gap = root.querySelector('mjx-sqrt > mjx-box').style.paddingTop;
+      const limit = getComputedStyle(root.querySelector('mjx-under'));
+      const padding = parseFloat(limit.paddingBottom) / parseFloat(limit.fontSize);
+      const {vectorScene} = await editor.exportVectorBlock();
+      const lineWidths = Array.from(custom.querySelectorAll('mjx-line'), line =>
+        line.getBoundingClientRect().height / parseFloat(getComputedStyle(line).fontSize));
+      const differences = [];
+      const vectors = vectorScene.items.filter(item => item.kind === 'svg').slice(2);
+      if (vectors.length !== 8 || fractions.length !== 8) throw Error('Missing fractions for '+mathFont);
+      const heights = fractions.map((math, i) => {
+        const item = vectors[i];
+        const svg = new DOMParser().parseFromString(item.svg, 'image/svg+xml').documentElement;
+        // Measure the exported outlines at their actual point size. Comparing
+        // just the outer height misses a numerator shifted inside the signs.
+        svg.style.cssText = 'position:fixed;visibility:hidden;left:0;top:0;width:'+item.width+'pt;height:'+item.height+'pt';
+        document.body.append(svg);
+        try {
+          const edges = (parent, selector) => {
+            const y = parent.getBoundingClientRect().top + parseFloat(getComputedStyle(parent).paddingTop);
+            return Array.from(parent.querySelectorAll(selector), el => {
+              const r = el.getBoundingClientRect();
+              return [r.top-y, r.bottom-y];
+            }).sort(([a], [b]) => a-b).flat();
+          };
+          for (const [htmlTag, svgTag, count] of [['mjx-c','use',5], ['mjx-line','rect',2]]) {
+            const preview = edges(math, htmlTag), exported = edges(svg, svgTag);
+            if (preview.length !== 2*count || exported.length !== 2*count) throw Error('Missing fraction elements for '+mathFont);
+            differences.push(...preview.map((y, j) => Math.abs(y-exported[j])));
+          }
+          return svg.viewBox.baseVal.height;
+        } finally { svg.remove(); }
+      });
+      rows.push({fontSize, floor:offset(floor), ceil:offset(ceil), gap, padding, heights, lineWidths,
+        maxDifference: Math.max(...differences)});
+    }
+    return rows;
+  }, {formulas:cases, mathFont});
+  for (const row of checks) {
+    assert.equal(row.gap, gap+'em', mathFont);
+    assert.ok(Math.abs(row.padding - 0.1) < 0.001, JSON.stringify(row));
+    assert.ok(row.floor.length === 2 && row.floor.every(y => y < floorShift), JSON.stringify(row));
+    assert.ok(row.ceil.length === 2 && row.ceil.every(y => y > 0.3), JSON.stringify(row));
+    assert.deepEqual(row.heights.slice(0, 4), Array(4).fill(height), mathFont);
+    assert.ok(row.maxDifference < 0.5, JSON.stringify(row));
+    assert.equal(row.lineWidths.length, 2);
+    assert.ok(Math.abs(row.lineWidths[0] - rule) < 0.002, JSON.stringify(row));
+    assert.ok(Math.abs(row.lineWidths[1] - 0.12) < 0.002, JSON.stringify(row));
+  }
+}
+
 async function checkFontCycle(page) {
+  assert.equal(await page.locator('#mathFont option[value="mathjax-dinish"]').textContent(),'DINish Math SemiCondensed');
   assert.equal(await page.locator('#mathFont option[value="mathjax-noto"]').textContent(),'Noto Sans Math');
   const fonts = await page.evaluate(async () => {
     const editor = window.vulgarEditor;
@@ -99,7 +179,7 @@ async function checkFontCycle(page) {
     document.body.append(preview);
     const previous = new Map();
     try {
-      for (const mathFont of [...ids,'mathjax-fira','mathjax-lete','mathjax-noto','mathjax-newcm']) {
+      for (const mathFont of [...ids,'mathjax-fira','mathjax-dinish','mathjax-lete','mathjax-noto','mathjax-newcm']) {
         editor.setStyle({mathFont});
         const {html} = await editor.exportBlock();
         const {vectorScene} = await editor.exportVectorBlock();
@@ -121,7 +201,7 @@ async function checkFontCycle(page) {
       return previous.size;
     } finally { preview.remove(); }
   });
-  assert.equal(fonts,13);
+  assert.equal(fonts,14);
 }
 
 async function checkFormulaWorkspace(page) {
@@ -255,7 +335,10 @@ async function checkSingle(page, family) {
     try {
       const current = () => editor.frame.contentWindow.MathJax.startup.output.font.constructor.NAME;
       const mathFont = 'mathjax-'+family.toLowerCase(), prefix = 'MJX-'+family.toUpperCase()+'-';
-      const latex = 'E=mc^2';
+      const latex = family === 'Dinish'
+        ? 'A\\otimes B\\ne C^2\\quad{\\textstyle\\int f}\\quad{\\displaystyle\\idotsint_D g}' +
+          '\\quad\\micro\\perthousand\\celsius\\circledS\\boldsymbol{\\alpha}\\quad a\\smile b\\smallsmile c'
+        : 'E=mc^2';
       editor.latex(latex,{mathFont,display:false});
       await editor.settle();
       const saved = editor.save(), initial = current();
@@ -269,6 +352,180 @@ async function checkSingle(page, family) {
         editor.print(layout), print.formula({nativeJson:saved},layout),
         print.formula({latex,mathFont},layout),
       ]);
+      if (family === 'Dinish') {
+        // Check the gaps after the operator and relation in the restored
+        // editor and in both print paths, including the superscript group.
+        const live = editor.frame.contentDocument.querySelector('#preview');
+        for (const root of [live, ...html.map(text => new DOMParser().parseFromString(text, 'text/html'))]) {
+          // Ignore invisible multiplication inserted by semantic enrichment.
+          const glyphs = Array.from(root.querySelectorAll('mjx-c'), c => c.textContent).join('').replaceAll('\u2062','');
+          if (!glyphs.includes('µ‰℃Ⓢ𝜶')) throw Error('Missing DINish unit symbols or bold Greek: '+glyphs);
+          if (root.querySelectorAll('mjx-c.DINISH-DNO').length !== 3) {
+            throw Error('Missing compact DINish operators in preview or print');
+          }
+          for (const family of ['DNO', 'DNV']) {
+            if (!root.querySelector('mjx-c.DINISH-'+family+'.mjx-c2323')) {
+              throw Error('Missing DINish arc form in preview or print: '+family);
+            }
+          }
+          if (root.querySelectorAll('mjx-c.DINISH-DNL').length !== 1 ||
+              root.querySelectorAll('mjx-c.DINISH-DNLD').length !== 2) {
+            throw Error('Missing inline or display integral in preview or print');
+          }
+          // The enriched editor wraps the right side of the relation in
+          // an mrow. Printed TeX can put the gap directly on the msup.
+          const spaces = Array.from(root.querySelectorAll('mjx-mi,mjx-msup,mjx-mrow'), node => node.style.marginLeft);
+          if (!spaces.includes('0.083em') || !spaces.includes('0.139em')) {
+            throw Error('Missing DINish spacing in preview or print: '+JSON.stringify(spaces));
+          }
+          const dots = root.querySelector('.mjx-c22EF')?.closest('mjx-mo');
+          if (dots?.style.marginLeft !== '-0.088em' || dots.nextElementSibling?.style.marginLeft !== '-0.088em') {
+            throw Error('Asymmetric or missing DINish idotsint spacing');
+          }
+        }
+        // The two sizes share a code point and a font file, but using
+        // the same CSS padding for both clips the display integral.
+        const height = cls => live.querySelector('mjx-c.'+cls).getBoundingClientRect().height;
+        if (height('DINISH-DNLD') < 1.9 * height('DINISH-DNL')) {
+          throw Error('DINish display integral clipped by inline CSS');
+        }
+        // Changing formulas replaces the active font faces. Check the
+        // variant while this expression still uses both forms of U+2323.
+        await live.ownerDocument.fonts.ready;
+        const faces = Array.from(live.ownerDocument.fonts);
+        for (const suffix of ['DNO', 'DNL', 'DNV']) {
+          if (!faces.some(face => face.family === prefix+suffix && face.status === 'loaded')) {
+            throw Error('DINish operator font was not loaded: '+suffix);
+          }
+        }
+        const arcWidth = suffix => live.querySelector('mjx-c.mjx-c2323.DINISH-'+suffix).getBoundingClientRect().width;
+        if (Math.abs(arcWidth('DNV') / arcWidth('DNO') - 386 / 520) > 0.01) {
+          throw Error('Incorrect DINish arc widths in preview');
+        }
+        const symbols = await svg.formula({latex,mathFont,fontSizePt:18,outlineOnly:true});
+        const paths = new DOMParser().parseFromString(symbols.svg,'image/svg+xml');
+        const arcs = Array.from(paths.querySelectorAll('path[data-c="2323"]'), p => p.getAttribute('d'));
+        if (new Set(arcs).size !== 2) throw Error('DINish SVG merged the two arc forms');
+        for (const c of 'µ‰℃Ⓢ𝜶') {
+          const code = c.codePointAt(0).toString(16).toUpperCase();
+          if (!paths.querySelector('path[data-c="'+code+'"]')) throw Error('Missing DINish outline for '+c);
+        }
+        // Compare the actual outline and canvas, including the size of
+        // limits, scripts and combining accents in the standalone renderer.
+        const outline = async latex => {
+          const result = await svg.formula({latex,mathFont,display:true,fontSizePt:18,outlineOnly:true});
+          const doc = new DOMParser().parseFromString(result.svg,'image/svg+xml');
+          const paths = Array.from(doc.querySelectorAll('path'), p => p.getAttribute('d'));
+          if (!paths.length) throw Error('Missing DINish outline for '+latex);
+          return JSON.stringify([doc.documentElement.getAttribute('viewBox'),paths]);
+        };
+        for (const [input,expected] of [
+          ['v\u20D7','\\vec{v}'], ['x\u0302','\\hat{x}'], ['A⊊\uFE00B','A\\varsubsetneq B'],
+          ['x²⁰','x^{20}'], ['x₁','x_1'], ['\\bigtimes_{i=1}^n A_i','⨉_{i=1}^n A_i'],
+          ['\\boldsymbol{𝑥_𝑖}','\\boldsymbol{x_i}'], ['\\not\\subseteqq','\\nsubseteqq'],
+          ['\\ring{x}','\\mathring{x}'],
+        ]) {
+          if (await outline(input) !== await outline(expected)) throw Error('DINish mismatch for '+input+' and '+expected);
+        }
+        // A group around the base of a Unicode operator can change its
+        // size or move its limits when an editable formula is serialized.
+        for (const op of '⨉⨝⨞') {
+          const expr = op+'_{i=1}^n A_i';
+          editor.latex(expr,{mathFont,display:true});
+          await editor.settle();
+          editor.load(editor.save());
+          await editor.settle();
+          if (op === '⨉' && !live.querySelector('mjx-munderover')) throw Error('Lost DINish product limits');
+          if (await outline(expr) !== await outline(editor.content().source)) {
+            throw Error('DINish operator changed after saving '+expr);
+          }
+        }
+        // Compare the actual under-accent baselines in local math units.
+        // CSS padding cannot represent the negative height of these glyphs.
+        for (const latex of ['\\underbrace{x+y}_{k}', '\\underparen{AB}']) {
+          editor.latex(latex,{mathFont,display:true});
+          await editor.settle();
+          const web = live.querySelector('mjx-math');
+          const base = web.querySelector('mjx-munder mjx-base mjx-c');
+          const accent = web.querySelector('mjx-under mjx-c');
+          const y = c => c.getBoundingClientRect().top + parseFloat(editor.frame.contentWindow.getComputedStyle(c).paddingTop);
+          const em = parseFloat(editor.frame.contentWindow.getComputedStyle(base).fontSize);
+          const result = await svg.formula({latex,mathFont,display:true,fontSizePt:18,outlineOnly:true});
+          const root = new DOMParser().parseFromString(result.svg,'image/svg+xml').documentElement;
+          document.body.append(root);
+          try {
+            const pathFor = c => root.querySelector('path[data-c="'+c.className.match(/mjx-c([A-F0-9]+)/)[1]+'"]');
+            const baseline = p => root.getScreenCTM().inverse().multiply(p.getScreenCTM()).f/1000;
+            const distance = baseline(pathFor(accent)) - baseline(pathFor(base));
+            if (Math.abs((y(accent)-y(base))/em - distance) > 0.008) throw Error('DINish under-accent drift: '+latex);
+          } finally {
+            root.remove();
+          }
+        }
+        for (const pair of ['⟨⟩','⟪⟫','⟮⟯','⦃⦄','⦅⦆','⦇⦈','⦉⦊','⦋⦌','⦍⦎','⦏⦐','⦑⦒',
+          '⦓⦔','⦕⦖','⦗⦘','⧘⧙','⧚⧛','⧼⧽','⦀⦀','⧸⧹','⟬⟭','❲❳']) {
+          await outline('\\left'+pair[0]+'\\frac{\\widecheck{ABC}}{x}\\right'+pair[1]);
+        }
+        const pasted = 'v\u20D7+x²⁰+A⊊\uFE00B';
+        editor.latex(pasted,{mathFont});
+        await editor.settle();
+        const printed = await print.formula({latex:pasted,mathFont},layout);
+        for (const root of [live,new DOMParser().parseFromString(printed,'text/html')]) {
+          if (root.querySelector('mjx-utext,mjx-merror') || !root.querySelector('mjx-mover') ||
+              !root.querySelector('mjx-msup') || !root.querySelector('mjx-c.mjx-c228A.DINISH-DNV')) {
+            throw Error('Missing DINish Unicode sequence in preview or print: '+root.nodeName);
+          }
+        }
+        editor.load(saved);
+        await editor.settle();
+        // Standalone images clip at the viewBox. Check the actual ink on
+        // both sides of narrow accents, including a negative left edge.
+        for (const latex of ['\\hat{i}', '\\bar{x}', '\\ddddot{x}', '\\widehat{AB}', '\\prime', '\\overline{x}',
+          '\\overset{\\sum}{x}', '\\overset{\\int}{x}', '\\underset{\\prod}{x}']) {
+          for (const outlineOnly of [false,true]) {
+            const result = await svg.formula({latex,mathFont,fontSizePt:18,outlineOnly});
+            const root = new DOMParser().parseFromString(result.svg,'image/svg+xml').documentElement;
+            document.body.append(root);
+            try {
+              const box = root.viewBox.baseVal, ink = root.getBBox();
+              if (Math.abs(result.widthPt - box.width * 0.018) > 0.0001 ||
+                  Math.abs(result.depthPt - Math.max(0,box.y+box.height)*0.018) > 0.0001) {
+                throw Error('Incorrect DINish image metrics for '+latex);
+              }
+              if (/^\\(over|under)set/.test(latex)) {
+                if (ink.y < box.y - 0.5 || ink.y + ink.height > box.y + box.height + 0.5) {
+                  throw Error('Clipped DINish operator in '+latex);
+                }
+              } else if (latex === '\\overline{x}') {
+                // The overline uses a clipped extender wider than the bar.
+                if (box.width !== 457) throw Error('DINish overline incorrectly widened');
+              } else if (ink.width <= 0 || ink.x < box.x-0.1 || ink.x+ink.width > box.x+box.width+0.1) {
+                throw Error('Clipped DINish SVG for '+latex);
+              }
+            } finally {
+              root.remove();
+            }
+          }
+        }
+      }
+      if (family === 'Dinish' || family === 'Noto') {
+        // The shared chemistry extension is initialized with the default
+        // font. An annotated arrow needs the selected font's extenders.
+        const formula = {latex:'\\ce{A <=>[heat][cool] B}',mathFont};
+        editor.latex(formula.latex,{mathFont});
+        await editor.settle();
+        const printed = await print.formula(formula,layout);
+        for (const root of [editor.frame.contentDocument.querySelector('#preview'),
+          new DOMParser().parseFromString(printed,'text/html')]) {
+          if (root.querySelector('mjx-merror') || !root.querySelector('mjx-stretchy-h')) {
+            throw Error('Missing '+family+' chemistry arrow in preview or print');
+          }
+        }
+        const vector = await svg.formula({...formula,fontSizePt:18,outlineOnly:true});
+        if (!vector.svg.includes('<path')) throw Error('Missing chemistry outlines for '+family);
+        editor.load(saved);
+        await editor.settle();
+      }
       const rendered = await Promise.all(['mathjax-newcm',mathFont,'mathjax-fira',undefined].map(
         mathFont => svg.formula({latex,mathFont,fontSizePt:18})));
       let invalid = 0;
@@ -390,6 +647,7 @@ async function checkMathFontPolicy(page) {
         await all.settle();
         const oldFile = all.save();
         restricted.load(oldFile);
+        restricted.setMathFont('mathjax-dinish');
         restricted.setMathFont('mathjax-lete');
         restricted.setMathFont('mathjax-noto');
         restricted.setMathFont('mathjax-newcm');
@@ -470,6 +728,7 @@ async function main() {
       await checkColumns(page,'\\iWiW');
       if (name === 'block') {
         await checkBlock(page);
+        await checkMathLayout(page,'mathjax-dinish',{gap:0.19,rule:0.071,height:2826,floorShift:-0.3});
         await checkFontCycle(page);
       } else {
         await page.evaluate(() => {
@@ -488,12 +747,13 @@ async function main() {
     }
     await checkStandaloneFormula(page,origin);
     await page.goto(origin+'/host');
+    await checkSingle(page,'Dinish');
     await checkSingle(page,'Lete');
     await checkSingle(page,'Noto');
     await checkRestrictedTags(page);
     await checkMathFontPolicy(page);
     assert.deepEqual(errors,[]);
-    console.log('Passed lazy previews, monospace source, formula colors, chemistry, CJK, all 13 math fonts, saved formulas, print and SVG.');
+    console.log('Passed lazy previews, monospace source, formula colors, chemistry, CJK, all 14 math fonts, saved formulas, print and SVG.');
   } finally {
     if (browser) await browser.close();
     server.closeAllConnections();

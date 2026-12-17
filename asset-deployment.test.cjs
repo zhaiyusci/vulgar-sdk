@@ -21,7 +21,7 @@ function fixture(t) {
   write(script, fs.readFileSync(path.resolve(__dirname, 'scripts/copy-assets.cjs')));
   const html = '<!DOCTYPE html><html lang="en"><head></head><body></body></html>';
   for (const name of ['document','formula','block','render','block-svg','render-svg']) write(path.join(source, name + '.html'), html);
-  const extras = ['mathjax-stix2', 'mathjax-lete', 'mathjax-noto', 'mathjax-tex'];
+  const extras = ['mathjax-stix2', 'mathjax-dinish', 'mathjax-lete', 'mathjax-noto', 'mathjax-tex'];
   const common = ['mathjax-newcm', 'mathjax', 'mathjax-bboldx', 'mathjax-mhchem'];
   for (const name of [...extras, ...common]) write(path.join(source, 'vendor', name, 'chtml/font.js'), name);
   write(path.join(source, 'licenses/font.txt'), 'license');

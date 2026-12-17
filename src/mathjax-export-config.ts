@@ -1,5 +1,6 @@
 import {installUnicodeFonts} from './mathjax-unicode-fonts';
 import {installMathDelimiters} from './install-math-delimiters';
+import {bindMhchemArrows} from './mathjax-mhchem-arrows';
 import {installUnnumberedTags,mathJaxTags} from './mathjax-unnumbered-tags';
 import {mathFontBase,mathFontOrDefault} from './document-typography';
 import {mathJaxExtensionLoads,mathJaxTexPackages,mathJaxDisabledTexPackages,mathJaxRequireOptions} from './mathjax-extension-policy';
@@ -30,6 +31,7 @@ const configuration={
       installMathDelimiters(MathJax._);
       if(!equationNumberingEnabled)installUnnumberedTags(MathJax._);
       MathJax.startup.defaultReady();
+      bindMhchemArrows(MathJax.startup.output?.font);
     },
     pageReady:async()=>{
       await MathJax.startup.defaultPageReady();

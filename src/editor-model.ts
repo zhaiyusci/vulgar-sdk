@@ -379,6 +379,15 @@ export interface FontWarning {region:string;index:number;message:string}
   function texChar(ch:string):string {
     return ({'\\':'\\backslash ', '{':'\\{', '}':'\\}', '$':'\\$', '%':'\\%', '#':'\\#', '&':'\\&', '_':'\\_ ', '^':'\\unicode{x005E}', '~':'\\unicode{x007E}', ' ':'\\ ', '\n':'\\ ', '\r':''})[ch] ?? ch;
   }
+  // An extra TeX group moves ⨉'s limits to the side and suppresses the
+  // large form of ⨝ and ⨞. Keep explicit groups, but never synthesize
+  // one around these single operators in either preview or export.
+  export function unicodeOperatorBase(items:MathItem[]):boolean {
+    if(items.length!==1)return false;
+    const base=items[0];
+    return typeof base==='string'?/^[⨉⨝⨞]$/u.test(base):
+      base.type==='tex-group'&&unicodeOperatorBase(base.regions[0].items);
+  }
   function structureTex(node:MathNode, renderRegion:(r:Region)=>string):string {
     if(node.atom){const def=symbolDefinitions.get(node.type)!;return renderRegion===latex?(def.exportTex??def.tex!):def.tex!;}
     const raw=definitions.get(node.type);
@@ -396,9 +405,11 @@ export interface FontWarning {region:string;index:number;message:string}
     const definition=definitions.get(node.type);
     if(node.texOptions!==undefined&&definition?.texOptionsKind)return definition.command+node.texOptions+r.map(value=>'{'+value+'}').join('');
     if(renderRegion===latex&&definition?.exportRender)return definition.exportRender(r);
-    if(renderRegion===latex&&['power','subscript','sup'].includes(node.type)&&node.regions[0]?.items.length===1){
+    if(['power','subscript','sup'].includes(node.type)&&node.regions[0]?.items.length===1){
       const base=node.regions[0].items[0];
-      if(typeof base!=='string'&&(automaticFences[base.type]||(base.atom?symbolDefinitions.get(base.type):definitions.get(base.type))?.ungroupScriptBase))
+      const ungroupExport=renderRegion===latex&&typeof base!=='string'&&
+        (automaticFences[base.type]||(base.atom?symbolDefinitions.get(base.type):definitions.get(base.type))?.ungroupScriptBase);
+      if(ungroupExport||unicodeOperatorBase(node.regions[0].items))
         return r[0]+(node.type==='power'?`^{${r[1]}}`:node.type==='subscript'?`_{${r[1]}}`:`_{${r[1]}}^{${r[2]}}`);
     }
     if(definition?.operator){

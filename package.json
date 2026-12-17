@@ -29,6 +29,8 @@
     "dist/assets",
     "dist/powerpoint",
     "windows",
+    "vendor/dinish/SOURCE.md",
+    "vendor/dinish/*.txt",
     "vendor/lete/SOURCE.md",
     "vendor/lete/*.txt",
     "vendor/noto/SOURCE.md",

@@ -6,6 +6,7 @@ export const mathFonts={
   'mathjax-asana':'Asana Math',
   'mathjax-bonum':'TeX Gyre Bonum',
   'mathjax-dejavu':'TeX Gyre DejaVu',
+  'mathjax-dinish':'DINish Math SemiCondensed',
   'mathjax-fira':'Fira Math',
   'mathjax-lete':'Lete Sans Math',
   'mathjax-modern':'Latin Modern',
@@ -31,7 +32,7 @@ export function mathFontOrDefault(value:unknown):MathFont {
 
 /** These fonts ship with the SDK and have no corresponding MathJax CDN package. */
 export function isCustomMathFont(font:MathFont):boolean {
-  return font==='mathjax-lete'||font==='mathjax-noto';
+  return font==='mathjax-dinish'||font==='mathjax-lete'||font==='mathjax-noto';
 }
 
 export function mathFontBase(font:MathFont,document:Document):string {

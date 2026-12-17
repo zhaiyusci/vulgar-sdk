@@ -87,7 +87,9 @@ LanguageTool spell checking is off by default. To enable it, open Preferences, e
 
 ## Math fonts
 
-Set `features.mathFonts` to `'default'` for New Computer Modern only, or `'all'` (the default) for all 13 math fonts, including Noto Sans Math (`mathjax-noto`). The policy applies to the editor and typeset output. Editable snapshots retain previously selected fonts. To deploy only the default math font and its required extensions, run `npx vulgar-sdk-assets public/vulgar --math-fonts default`. A compact deployment uses New Computer Modern for all hosts. Use `--math-fonts all` to restore the complete font set.
+Set `features.mathFonts` to `'default'` for New Computer Modern only, or `'all'` (the default) for the full set of math fonts. The policy applies to the editor and typeset output. Editable snapshots retain previously selected fonts. To deploy only the default math font and its required extensions, run `npx vulgar-sdk-assets public/vulgar --math-fonts default`. A compact deployment uses New Computer Modern for all hosts. Use `--math-fonts all` to restore the complete font set.
+
+The full source build offers 14 math fonts. DINish Math SemiCondensed uses DINish for Latin letters, digits and basic operators. Lete supplies the Greek letters and two distinct alphabets for `\mathcal` and `\mathscr`, both at 89% of their original width. Noto Sans Math supplies the remaining symbols, including radicals, integrals and extensible delimiters. Select DINish in the block editor or call `formula.setMathFont('mathjax-dinish')` in the single-formula editor. Try `\mathcal{F}(x)=\alpha x^2+\mathscr{F}(x)-1.25`. The v0.6.1 downloads contain the previous 13 fonts.
 
 ## Edit and render a content block
 

@@ -29,6 +29,23 @@ outlines from Playwrite NZ and Playwrite US Trad by The Playwrite Project Author
 instructions](vendor/lete/SOURCE.md). The corresponding notices accompany
 the deployed font in the assets directory under vendor/mathjax-lete.
 
+DINish Math SemiCondensed uses DINish 4.007, copyright 2021–2024 The
+DINish Project Authors, for Latin letters, digits and basic operators.
+It incorporates Greek letters and adapted calligraphic and script letters
+from the SDK's Lete and Playwrite fonts, and includes the Noto Sans Math
+web fonts described below. Its compact operators, variants and vertical
+delimiters adapt DINish, Lete and Noto Sans Math outlines. The two small
+arcs, alternate proportional sign and four text symbols come from STIX
+Two Math, copyright 2001–2021 The STIX Fonts Project Authors. Additional
+text symbols use Noto Sans, copyright 2015 Google LLC and 2018 The Noto
+Project Authors, and Lato, copyright 2011–2015 tyPoland Lukasz Dziedzic.
+The font data and derived outlines retain
+SIL OFL-1.1. See [sources and build instructions](vendor/dinish/SOURCE.md).
+The deployed `vendor/mathjax-dinish` directory includes `OFL.txt`,
+`LETE-OFL.txt`, `NOTO-OFL.txt`, `PLAYWRITE-OFL.txt`, `STIX-OFL.txt`,
+`NOTO-SANS-OFL.txt`, `LATO-OFL.txt`, and the Veusz
+adapter's `UPSTREAM-LICENSE.txt` and `UPSTREAM-NOTICE.txt`.
+
 Noto Sans Math 3.000, copyright 2022 The Noto Project Authors and Google
 LLC, is distributed under SIL OFL-1.1. The SDK adds lowercase and bold
 calligraphic letters based on Noto's alternate capitals. The derived

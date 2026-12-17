@@ -4,8 +4,12 @@
 import {mathFontBase,mathFontOrDefault,mathFonts,type MathFont} from './mathjax-font-assets';
 import type {OutputFont} from './mathjax-font-types';
 import {installUnicodeFontVariants} from './mathjax-unicode-fonts';
+import {installMathFontLayout} from './install-math-delimiters';
+import {installDinishInput} from './dinish-tex-input';
+import {bindMhchemArrows,type MhchemFont} from './mathjax-mhchem-arrows';
 
 interface Output {
+  font:MhchemFont;
   chtmlStyles?:HTMLStyleElement|null;
   setAdaptor(adaptor:unknown):void;
   initialize():void;
@@ -68,11 +72,14 @@ async function switchFont(runtime:Runtime,state:FontState,font:MathFont,doc:Docu
     Object.assign(settings,{font:'['+font+']',fontData,dynamicPrefix:'['+font+']/'+mode+'/dynamic'});
     if(mode==='chtml')settings.fontURL=base+'/chtml/woff2';
     next=startup.getOutputJax();next.setAdaptor(startup.document.adaptor);next.initialize();
+    installMathFontLayout(next,font);
+    if(font==='mathjax-dinish')installDinishInput(runtime);
   }
   startup.document.outputJax=startup.output=next;
   settings.font='['+font+']';
   if(!state.outputs.has(font)){
     for(const name of ['mathjax-bboldx','mathjax-mhchem'])runtime._.output.fonts[name]?.[mode]?.install();
+    bindMhchemArrows(next.font);
     state.outputs.set(font,next);
   }
   state.current=font;

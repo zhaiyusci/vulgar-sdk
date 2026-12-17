@@ -1,4 +1,4 @@
-import {EditorModel,catalog,symbols,type MathItem,type Region,type MathNode,type ScriptSlot} from './editor-model';
+import {EditorModel,catalog,symbols,unicodeOperatorBase,type MathItem,type Region,type MathNode,type ScriptSlot} from './editor-model';
 
 /** Remove an explicit, matched math wrapper, without changing the source inside it. */
 export function normalizeMathSource(source:string):{source:string;display:boolean}|null {
@@ -135,7 +135,10 @@ export function importMath(source:string):EditorModel|null {
   const atom=():ParsedAtom=>{
     skip();const ch=i<source.length?String.fromCodePoint(source.codePointAt(i)!):'';i+=ch.length;if(!ch)return fail();
     if(ch==='\\')return readControl();
-    if(ch==='{')return {items:sequence('}'),group:true,scriptable:true};
+    if(ch==='{'){
+      const body=sequence('}');
+      return {items:unicodeOperatorBase(body)?[node('tex-group',[body])]:body,group:true,scriptable:true};
+    }
     if(/[{}_^%#$&~']/.test(ch))return fail();
     return {items:[ch],scriptable:true};
   };

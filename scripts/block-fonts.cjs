@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 const fs = require('node:fs');
 const path = require('node:path');
+const {copyDinishFont} = require('./dinish-font.cjs');
 
 // NewCM and STIX Two are already copied by the base runtime.
 const packages = ['asana', 'bonum', 'dejavu', 'fira', 'modern', 'pagella', 'schola', 'termes', 'tex']
@@ -20,6 +21,7 @@ function copyBlockFonts(modules, out) {
       },
     });
   }
+  copyDinishFont(out);
   for (const name of ['lete', 'noto']) {
     const source = path.join(__dirname, '../vendor', name);
     fs.cpSync(path.join(source, 'runtime'), path.join(out, 'vendor', 'mathjax-' + name), {recursive: true});

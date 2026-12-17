@@ -3,7 +3,7 @@ interface MathJaxRuntime {
   startup:{
     defaultReady():void;defaultPageReady():Promise<void>;
     input?:{parseOptions?:{tags?:{allCounter:number}}}[];
-    output?:{unknownCache?:Map<string,unknown>};
+    output?:{unknownCache?:Map<string,unknown>;font?:import('./mathjax-mhchem-arrows').MhchemFont};
   };
   typesetClear(elements:HTMLElement[]):void;
   texReset(start?:number):void;

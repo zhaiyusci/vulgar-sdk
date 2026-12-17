@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import type {MathFont} from './mathjax-font-assets';
+
 interface DelimiterInternals {
   input:{tex:{
     MapHandler:{MapHandler:{getMap(name:string):{lookup(name:string):unknown;add(name:string,token:unknown):void}}};
@@ -16,5 +18,381 @@ export function installMathDelimiters(internals:unknown):void {
   const delimiters=MapHandler.MapHandler.getMap('delimiter');
   for(const [name,character] of [['\\llbracket','⟦'],['\\rrbracket','⟧'],['\\lBrack','⟦'],['\\rBrack','⟧'],['⟦','⟦'],['⟧','⟧']]){
     if(!delimiters.lookup(name))delimiters.add(name,new Token.Token(name,character,null));
+  }
+}
+
+interface Operator {
+  node:{
+    attributes:{get(key:string):unknown;isSet(key:string):boolean};
+    parent:{childNodes:{getText?():string}[]};
+  };
+  font:{params:{axis_height:number;rule_thickness:number}};
+  stretch:{sizes?:number[]};
+  getText():string;
+  getStretchedVariant(size:number[],exact?:boolean):void;
+  getCenterOffset(box?:unknown):number;
+}
+interface Dimensions {h:number;d:number}
+interface Root {
+  node:{attributes:{get(key:string):unknown}};
+  font:{params:{surd_height:number}};
+  base:number;
+  childNodes:{getOuterBBox():Dimensions}[];
+  surd:Operator;
+  surdH:number;
+  getStretchedSurd():void;
+  getPQ(box:Dimensions):number[];
+}
+interface Fraction {
+  dom:HTMLElement[];
+  makeFraction(display:boolean,thickness:number):void;
+}
+interface SpacingNode {
+  kind:string;
+  attributes:{get(key:string):unknown};
+  parent:{childNodes:SpacingNode[]};
+  childNodes:SpacingNode[];
+  coreMO():SpacingNode;
+  getText?():string;
+  texSpacing():string;
+}
+interface SpacedNode {
+  node:SpacingNode;
+  font:{getChar(variant:string,code:number):[number,number,number,{ic?:number}]};
+  bbox:{L:number};
+  getTeXSpacing(isTop:boolean,hasSpacing:boolean):void;
+}
+interface LimitBox {w:number;rscale:number}
+interface Limits {getDeltaW(boxes:LimitBox[],delta:number[]):number[]}
+type Nodes={mo:Operator;msqrt:Root;mroot:Root;mfrac:Fraction;munder:Limits;mover:Limits;munderover:Limits};
+type Wrapper<K extends string>=new(...args:never[])=>SpacedNode & (K extends keyof Nodes ? Nodes[K] : unknown);
+interface OutputFactory {
+  getKinds():string[];
+  getNodeClass<K extends string>(kind:K):Wrapper<K>;
+  setNodeClass<K extends string>(kind:K,wrapper:Wrapper<K>):void;
+}
+
+// AMS expands \idotsint into \int\cdots\int, with any scripts on the last
+// integral. Match just that sequence, leaving ordinary ellipses alone.
+function dottedIntegral(row:SpacingNode[],i:number):boolean {
+  if(row[i]?.getText?.()!=='∫' || row[i+1]?.getText?.()!=='⋯')return false;
+  // Semantic enrichment can group the final integral with its integrand.
+  // Only inspect the first child so an explicit space stops the match.
+  const tail=row[i+2];
+  const last=tail?.kind==='mrow'?tail.childNodes[0]:tail;
+  return last?.coreMO().getText?.()==='∫';
+}
+
+// \idotsint\limits expands to \!\!\mathop{\,\,\int\cdots\int}. The
+// leading kerns cancel for the visible integral, but the inner pair also
+// counts toward the width used for centering the limits.
+const AMS_THIN_KERN=0.167;
+function dottedLimits(node:SpacingNode):boolean {
+  const body=node.coreMO().childNodes;
+  if(body.length!==5 || !dottedIntegral(body,2))return false;
+  const row=node.parent.childNodes, i=row.indexOf(node);
+  const kern=(n:SpacingNode,w:number)=>n?.kind==='mspace' && n.attributes.get('width')===w+'em';
+  return kern(body[0],AMS_THIN_KERN) && kern(body[1],AMS_THIN_KERN) &&
+    kern(row[i-1],-AMS_THIN_KERN) && kern(row[i-2],-AMS_THIN_KERN);
+}
+
+function dinishThinSpace({node,font,bbox}:SpacedNode):number {
+  if(node.attributes.get('scriptlevel'))return bbox.L;
+  const row=node.parent.childNodes, i=row.indexOf(node), previous=row[i-1];
+  if(!previous)return bbox.L;
+  if(dottedIntegral(row,i-1) || dottedIntegral(row,i-2)){
+    // Match the stem-to-dot distance to the stem pitch in \iint. The
+    // integral's full advance includes the correction for the top hook.
+    const variant=node.attributes.get('displaystyle')?'-largeop':'-smallop';
+    const advance=(code:number)=>{
+      const [,,w,{ic=0}]=font.getChar(variant,code);
+      return w+ic;
+    };
+    const width=advance(0x222B), pitch=advance(0x222C)-width;
+    // The outer dots in Noto's \cdots have the bearings of \cdot.
+    return pitch-width/2-font.getChar('normal',0x22C5)[2]/2;
+  }
+  // AMS can insert invisible function application after \limits. Semantic
+  // enrichment can instead group the operators before invisible times.
+  let operator:SpacingNode|undefined=previous;
+  if(/^[\u2061\u2062]$/.test(previous.getText?.()??'')){
+    operator=row[i-2];
+    if(operator?.kind==='mrow')operator=operator.childNodes.at(-1);
+    if(!operator)return bbox.L;
+    const body=operator.coreMO().childNodes;
+    if(dottedIntegral(body,body.length-3))return 1.5/18;
+  }
+  return /^[∫∬∭∮∯∰∱∲∳⨌]$/.test(operator.coreMO().getText?.()??'')?1.5/18:bbox.L;
+}
+
+// An explicit mathvariant (notably \boldsymbol) normally takes precedence
+// over the AMS variantForm flag. Keep both dimensions for DINish. Where
+// \not appends U+0338 to a relation with a native alternate, use that
+// outline in both outputs and leave the source MathML intact.
+function installDinishVariants(factory:OutputFactory):void {
+  const negated=new Map(Object.entries({'⩽':'⪇','⩾':'⪈','≦':'≰','≧':'≱','⫅':'⊈','⫆':'⊉'}));
+  type Token=SpacedNode & {
+    node:{getProperty(name:string):unknown;getText():string};
+    variant:string;getVariant():void;remapChars(chars:number[]):number[];
+  };
+  for(const kind of ['mo','mi']){
+    const Base=factory.getNodeClass(kind) as new(...args:never[])=>Token;
+    factory.setNodeClass(kind,class extends Base {
+      override getVariant(){
+        super.getVariant();
+        const text=this.node.getText();
+        if(!this.node.getProperty('variantForm') && !(text.endsWith('\u0338') && negated.has(text.slice(0,-1))))return;
+        this.variant=this.variant.includes('bold')?'-dinish-bold-variant':'-tex-variant';
+      }
+      override remapChars(chars:number[]){
+        // The TeX parser creates two text children. Semantic enrichment
+        // can coalesce them into one before wrapping the token.
+        const text=this.node.getText();
+        if(text.endsWith('\u0338')){
+          const glyph=negated.get(text.slice(0,-1));
+          if(glyph)return chars[0]===0x338?[]:[glyph.codePointAt(0)!];
+        }
+        return super.remapChars(chars);
+      }
+    });
+  }
+  // Noto's combining slash is a spacing outline. In a negated token,
+  // center it over the preceding glyph and consume no additional advance.
+  type Glyph=ReturnType<SpacedNode['font']['getChar']>;
+  type Text=SpacedNode & {
+    node:{getText():string};parent:{variant:string;node:{getText():string}};
+    getVariantChar(variant:string,code:number):Glyph;
+    placeChar(n:number,x:number,y:number,parent:unknown,variant:string,buffer:boolean):number;
+    toCHTML(parents:unknown[]):void;
+    adaptor:{childNodes(node:unknown):unknown[];getAttribute(node:unknown,key:string):string;
+      setStyle(node:unknown,key:string,value:string):void};
+  };
+  const TextBase=factory.getNodeClass('text') as new(...args:never[])=>Text;
+  factory.setNodeClass('text',class extends TextBase {
+    override getVariantChar(variant:string,code:number):Glyph {
+      const glyph=super.getVariantChar(variant,code);
+      if(code!==0x338 || this.parent.node.getText().length<2)return glyph;
+      return [glyph[0],glyph[1],0,glyph[3]];
+    }
+    override placeChar(n:number,x:number,y:number,parent:unknown,variant:string,buffer:boolean){
+      if(n===0x338){
+        const text=this.parent.node.getText();
+        if(text.length>1){
+          const width=(code:number)=>this.font.getChar(variant,code)[2];
+          x-=(width(text.codePointAt(0)!)+width(n))/2;
+        }
+      }
+      return super.placeChar(n,x,y,parent,variant,buffer);
+    }
+    override toCHTML(parents:unknown[]){
+      super.toCHTML(parents);
+      const text=this.parent.node.getText();
+      if(text.length<2 || !this.node.getText().endsWith('\u0338'))return;
+      const mark=this.adaptor.childNodes(parents[0]).at(-1);
+      if(!mark || !this.adaptor.getAttribute(mark,'class')?.includes('mjx-c338'))return;
+      const width=(code:number)=>this.font.getChar(this.parent.variant,code)[2];
+      const base=width(text.codePointAt(0)!),slash=width(0x338);
+      this.adaptor.setStyle(mark,'margin-left',-(base+slash)/2+'em');
+      this.adaptor.setStyle(mark,'margin-right',(base-slash)/2+'em');
+    }
+  });
+}
+
+function installDinishSpacing(factory:OutputFactory):void {
+  installDinishVariants(factory);
+  installDinishCalligraphicLayout(factory);
+  for(const kind of ['munder','mover','munderover'] as const){
+    const Base=factory.getNodeClass(kind);
+    factory.setNodeClass(kind,class extends Base {
+      override getDeltaW(boxes:LimitBox[],delta:number[]){
+        if(!dottedLimits(this.node))return super.getDeltaW(boxes,delta);
+        // Align against the visible operator, then undo the outer negative
+        // kern for both limits. This also protects wide limits from clipping.
+        const [base,...limits]=boxes, kern=2*AMS_THIN_KERN;
+        const offsets=super.getDeltaW([{...base,w:base.w-kern},...limits],delta);
+        return offsets.map((x,i)=>i?x+kern*base.rscale:x);
+      }
+    });
+  }
+  // MathJax stores each automatic gap on the node to its right. That can
+  // be a letter, fraction or entire group as well as the operator itself.
+  for(const kind of factory.getKinds()){
+    const Base=factory.getNodeClass(kind);
+    factory.setNodeClass(kind,class extends Base {
+      override getTeXSpacing(isTop:boolean,hasSpacing:boolean){
+        super.getTeXSpacing(isTop,hasSpacing);
+        if(hasSpacing || !this.bbox.L)return;
+        // Preserve TeX's classification of unary signs and script levels.
+        // 18 mu = 1 em. Set the layout box before line breaking or painting.
+        const space=this.node.texSpacing();
+        if(space==='thinmathspace')this.bbox.L=dinishThinSpace(this);
+        if(space==='mediummathspace'){
+          // MathJax classifies the two-codepoint spellings of these
+          // relations as binary. Match the single-token AMS equivalents.
+          const row=this.node.parent.childNodes;
+          const setRelation=(n:SpacingNode)=>/^[⫅⫆]\u0338$/.test(n?.coreMO().getText?.()??'');
+          this.bbox.L=(setRelation(this.node) || setRelation(row[row.indexOf(this.node)-1])?2.5:1.5)/18;
+        }
+        if(space==='thickmathspace')this.bbox.L=2.5/18;
+      }
+    });
+  }
+}
+
+// MathJax 4.1's SVG mo wrapper sets the script scale, then replaces it
+// with a translation when centering the operator. Restore the scale on
+// the group before its parent positions it. Both the glyph and its local
+// center offset are in the smaller coordinate system.
+function installDinishSvgOperatorScale(factory:OutputFactory):void {
+  type SvgOperator=SpacedNode & Operator & {
+    dom:unknown[];
+    bbox:{rscale:number};
+    adaptor:{
+      getAttribute(el:unknown,name:string):string|null;
+      setAttribute(el:unknown,name:string,value:string):void;
+    };
+    fixed(value:number,precision:number):string;
+    toSVG(parents:unknown[]):void;
+  };
+  const Base=factory.getNodeClass('mo') as new(...args:never[])=>SvgOperator;
+  factory.setNodeClass('mo',class extends Base {
+    override toSVG(parents:unknown[]){
+      super.toSVG(parents);
+      const {rscale}=this.bbox;
+      if(rscale===1)return;
+      for(const el of this.dom){
+        if(!el)continue;
+        const transform=this.adaptor.getAttribute(el,'transform');
+        if(transform && /^translate\([^)]+\)$/.test(transform)){
+          const scale=this.fixed(rscale/1000,3);
+          this.adaptor.setAttribute(el,'transform',`scale(${scale}) ${transform}`);
+        }
+      }
+    }
+  });
+}
+
+/** Only patch the selected output's own factory. Other fonts keep TeX spacing. */
+export function installMathFontLayout(output:unknown,font:MathFont):void {
+  if(font!=='mathjax-dinish')return;
+  // Radical clearances from the Noto Sans Math MATH table.
+  const inlineGap=0.089,displayGap=0.190,ruleProperty='--dinish-rule';
+  const {factory,name}=output as {factory:OutputFactory;name:string};
+  installDinishSpacing(factory);
+  if(name==='SVG')installDinishSvgOperatorScale(factory);
+  if(name==='CHTML'){
+    installDinishUnderLayout(factory);
+    const FractionBase=factory.getNodeClass('mfrac');
+    factory.setNodeClass('mfrac',class extends FractionBase {
+      override makeFraction(display:boolean,thickness:number){
+        super.makeFraction(display,thickness);
+        // Each nested fraction can specify its own rule via \genfrac.
+        this.dom[0].style?.setProperty(ruleProperty,thickness+'em');
+      }
+    });
+  }
+  for(const kind of ['msqrt','mroot'] as const){
+    const RootBase=factory.getNodeClass(kind);
+    factory.setNodeClass(kind,class extends RootBase {
+      private get clearance(){return this.node.attributes.get('displaystyle')?displayGap:inlineGap;}
+
+      override getStretchedSurd(){
+        const {h,d}=this.childNodes[this.base].getOuterBBox();
+        this.surdH=h+d+this.font.params.surd_height+this.clearance;
+        this.surd.getStretchedVariant([this.surdH-d,d],true);
+      }
+
+      override getPQ(box:Dimensions){
+        // Split surplus height only when the foot would extend farther
+        // below the contents than the clearance above them.
+        const extra=box.h+box.d-this.surdH;
+        const gap=Math.max(this.clearance,(this.clearance+extra)/2);
+        return [super.getPQ(box)[0],gap];
+      }
+    });
+  }
+  const Base=factory.getNodeClass('mo');
+  factory.setNodeClass('mo',class extends Base {
+    private roundingShift=0;
+
+    private isRoundingPair(){
+      if(!/^[⌊⌋⌈⌉]$/.test(this.getText()))return false;
+      // Editable TeX groups can replace an mrow with an inferred row
+      // without the parser's open and close properties.
+      const row=this.node.parent.childNodes;
+      const open=row[0]?.getText?.(),close=row.at(-1)?.getText?.();
+      return (open==='⌊' && close==='⌋') || (open==='⌈' && close==='⌉');
+    }
+
+    override getStretchedVariant(size:number[],exact=false){
+      this.roundingShift=0;
+      const {attributes}=this.node;
+      const [h,d]=size;
+      if(size.length!==2 || exact || !this.isRoundingPair() || !attributes.get('symmetric') ||
+        attributes.isSet('minsize') || attributes.isSet('maxsize') || h+d<=(this.stretch.sizes?.[0]??0)){
+        return super.getStretchedVariant(size,exact);
+      }
+      // A nested fraction can extend much farther on one side of the
+      // fraction bar. Size to its full height, then center on its box.
+      // Allow for the horizontal foot using this font's rule thickness.
+      const {axis_height:axis,rule_thickness:rule}=this.font.params;
+      const shift=(h-d)/2-axis;
+      if(Math.abs(shift)<=rule)return super.getStretchedVariant(size,exact);
+      this.roundingShift=shift;
+      const half=(h+d+3*rule)/2;
+      super.getStretchedVariant([half+axis,half-axis],true);
+    }
+
+    override getCenterOffset(box?:unknown){
+      return super.getCenterOffset(box)+this.roundingShift;
+    }
+  });
+}
+
+// The editor wraps each letter separately. A multi-letter TeX identifier
+// shares one text node, where MathJax normally keeps only the last italic
+// correction. Match the editor and CHTML's per-letter padding when measuring
+// the group and placing SVG paths. Leave single-letter accent anchors intact.
+function installDinishCalligraphicLayout(factory:OutputFactory):void {
+  type Glyph=ReturnType<SpacedNode['font']['getChar']>;
+  type Text=SpacedNode & {node:{getText():string};getVariantChar(variant:string,code:number):Glyph};
+  const Base=factory.getNodeClass('text') as new(...args:never[])=>Text;
+  factory.setNodeClass('text',class extends Base {
+    override getVariantChar(variant:string,code:number):Glyph {
+      const glyph=super.getVariantChar(variant,code);
+      if(variant!=='-tex-calligraphic' && variant!=='-tex-bold-calligraphic')return glyph;
+      const [h,d,w,options]=glyph;
+      if(!options.ic || /^.$/u.test(this.node.getText()))return glyph;
+      return [h,d,w+options.ic,{...options,ic:0}];
+    }
+  });
+}
+
+// CHTML clamps negative glyph padding to zero. A brace or arc below
+// the baseline loses its negative height that way, and an operator above
+// the baseline can also lose its negative depth. Restore both in the
+// space between the rows. A block margin also works for nested accents
+// where MathJax has already reduced the inter-row padding to zero.
+function installDinishUnderLayout(factory:OutputFactory):void {
+  type Box=Dimensions & {rscale:number};
+  type Under=SpacedNode & Limits & {
+    baseChild:{getOuterBBox():Box};
+    adjustUnderDepth(under:unknown,box:Box):void;
+    em(value:number):string;
+    html(tag:string,attrs:{style:Record<string,string>},children:unknown[]):unknown;
+    adaptor:{childNodes(parent:unknown):unknown[];append(parent:unknown,child:unknown):void};
+  };
+  for(const kind of ['munder','munderover'] as const){
+    const Base=factory.getNodeClass(kind) as new(...args:never[])=>Under;
+    factory.setNodeClass(kind,class extends Base {
+      override adjustUnderDepth(under:unknown,box:Box){
+        super.adjustUnderDepth(under,box);
+        if(box.h>=0 || !this.node.attributes.get('accentunder'))return;
+        const base=this.baseChild.getOuterBBox();
+        const gap=box.h*box.rscale+Math.min(0,base.d*base.rscale);
+        const block=this.html('mjx-block',{style:{'margin-top':this.em(gap)}},this.adaptor.childNodes(under));
+        this.adaptor.append(under,block);
+      }
+    });
   }
 }
