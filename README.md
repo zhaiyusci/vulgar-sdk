@@ -91,6 +91,8 @@ Set `features.mathFonts` to `'default'` for New Computer Modern only, or `'all'`
 
 The full source build offers 14 math fonts. DINish Math SemiCondensed uses DINish for Latin letters, digits and basic operators. Lete supplies the Greek letters and two distinct alphabets for `\mathcal` and `\mathscr`, both at 89% of their original width. Noto Sans Math supplies the remaining symbols, including radicals, integrals and extensible delimiters. Select DINish in the block editor or call `formula.setMathFont('mathjax-dinish')` in the single-formula editor. Try `\mathcal{F}(x)=\alpha x^2+\mathscr{F}(x)-1.25`. The v0.6.1 downloads contain the previous 13 fonts.
 
+In the current source build, Noto Sans Math uses Playwrite CU for `\mathscr`, `\mathbfscr` and the corresponding Unicode script letters. The SDK selects decorative forms for A, M and N and keeps the default CU forms for all other letters. Try `\mathscr{M}_m \cap \mathscr{N}_n \subseteq \mathscr{A}`. The separate `\mathcal` alphabet keeps its Noto-based forms.
+
 ## Edit and render a content block
 
 To disable equation numbering for a host, pass `features: { equationNumbering: false }` in the options for each editor and renderer. The setting applies to that instance, including imported formulas and typeset output. Editable snapshots can retain their original numbering settings. Numbering is enabled by default.

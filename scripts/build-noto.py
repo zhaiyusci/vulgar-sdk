@@ -1,11 +1,12 @@
-"""Build both MathJax adapters from the pinned Noto Sans Math OpenType font."""
+"""Build both MathJax adapters from Noto Sans Math and Playwrite CU."""
 # SPDX-License-Identifier: GPL-3.0-or-later
 import hashlib
 import json
 import shutil
 import unicodedata
+from math import radians, tan
 from pathlib import Path
-from string import ascii_uppercase
+from string import ascii_lowercase, ascii_uppercase
 
 import pathops
 from fontTools import subset
@@ -18,9 +19,16 @@ from noto_chancery import lowercase
 
 ROOT = Path(__file__).resolve().parents[1] / 'vendor' / 'noto'
 SOURCE = ROOT / 'NotoSansMath-Regular.ttf'
+PLAYWRITE = ROOT / 'PlaywriteCU-Regular.ttf'
 OUT = ROOT / 'runtime'
 WEB = OUT / 'chtml' / 'woff2'
 SHA256 = '3f495fe933c06786e4d5f6d86b8ee70b6753a68ee3b9d87528726de0f6e2c47d'
+PLAYWRITE_SHA256 = '82231b3bedef542e98004950e67878a91581578f326583d576c4d60c813976c6'
+
+# The regular alphabet includes letterlike symbols outside the math block.
+# In particular, script l is U+1D4C1, distinct from \ell (U+2113).
+SCRIPT = '𝒜ℬ𝒞𝒟ℰℱ𝒢ℋℐ𝒥𝒦ℒℳ𝒩𝒪𝒫𝒬ℛ𝒮𝒯𝒰𝒱𝒲𝒳𝒴𝒵𝒶𝒷𝒸𝒹ℯ𝒻ℊ𝒽𝒾𝒿𝓀𝓁𝓂𝓃ℴ𝓅𝓆𝓇𝓈𝓉𝓊𝓋𝓌𝓍𝓎𝓏'
+BOLD_RADIUS = 12
 
 
 def parameters(font):
@@ -97,34 +105,70 @@ def arrow_parts(font, name, cut):
         yield part
 
 
+def expand(outline, radius):
+    edge = pathops.Path(outline)
+    edge.stroke(2 * radius, pathops.LineCap.ROUND_CAP, pathops.LineJoin.ROUND_JOIN, 4)
+    edge.convertConicsToQuads(0.2)
+    return pathops.op(outline, edge, pathops.PathOp.UNION, clockwise=True)
+
+
+def set_outline(font, name, outline, advance):
+    pen = TTGlyphPen(None)
+    outline.draw(pen)
+    glyph = pen.glyph()
+    glyph.recalcBounds(font['glyf'])
+    font['glyf'][name] = glyph
+    font['hmtx'][name] = (advance, glyph.xMin)
+
+
+def replace_script(font, playwrite, cmap, ic, top):
+    """Use isolated CU letters for the Unicode Script and Bold Script slots."""
+    glyphs = playwrite.getGlyphSet()
+    source = playwrite.getBestCmap()
+    bearing = 36
+    slope = tan(radians(18))  # CU slant, used to center accents above the ink
+    for i, (letter, char) in enumerate(zip(ascii_uppercase + ascii_lowercase, SCRIPT, strict=True)):
+        # Select three decorative capitals individually. A global ss20 also
+        # changes other capitals; lowercase keeps the original CU forms.
+        name = letter + '.dec' if letter in 'AMN' else source[ord(letter)]
+        ink = pathops.Path()
+        glyphs[name].draw(ink.getPen(glyphSet=glyphs))
+        ink.simplify(clockwise=True)
+        scale = 0.65 if letter.isupper() else 0.92
+        if letter.isupper():
+            ink = expand(ink, 9 / scale)
+        left, _, right, _ = ink.bounds
+        advance = round((right - left) * scale) + 2 * bearing
+        ink = ink.transform(scale, 0, 0, scale, bearing - left * scale, 0)
+        # Project the midpoint of the upright letter to the top of its slant.
+        x0, _, x1, height = ink.transform(1, 0, -slope, 1, 0, 0).bounds
+        anchor = round((x0 + x1) / 2 + height * slope)
+        for code, radius in [(ord(char), 0), (0x1D4D0 + i, BOLD_RADIUS)]:
+            target = cmap[code]
+            outline = ink
+            if radius:
+                outline = expand(ink, radius).transform(1, 0, 0, 1, radius, 0)
+            set_outline(font, target, outline, advance + 2 * radius)
+            # The full ink width is already included in the new advance.
+            ic.pop(target, None)
+            top[target] = anchor + radius
+
+
 def complete_calligraphic(font, cal, cmap, encode, ic, top):
     """Supplement Noto's ss01 capitals without replacing Unicode Script."""
-    glyf = font['glyf']
     metrics = font['hmtx']
     bold = {}
 
-    def add(name, outline, advance):
-        pen = TTGlyphPen(None)
-        outline.draw(pen)
-        glyph = pen.glyph()
-        glyph.recalcBounds(glyf)
-        glyf[name] = glyph
-        metrics[name] = (advance, glyph.xMin)
-        return encode(name)
-
     # Expand both cases by the same amount. Keep side bearings, italic
     # corrections and top accent attachments relative to the ink.
-    radius = 12
+    radius = BOLD_RADIUS
 
     def add_bold(code, outline):
         base = cmap[cal[code]]
         name = base + '.bold'
-        edge = pathops.Path(outline)
-        edge.stroke(2 * radius, pathops.LineCap.ROUND_CAP, pathops.LineJoin.ROUND_JOIN, 4)
-        edge.convertConicsToQuads(0.2)
-        ink = pathops.op(outline, edge, pathops.PathOp.UNION, clockwise=True)
-        ink = ink.transform(1, 0, 0, 1, radius, 0)
-        bold[code] = add(name, ink, metrics[base][0] + 2 * radius)
+        ink = expand(outline, radius).transform(1, 0, 0, 1, radius, 0)
+        set_outline(font, name, ink, metrics[base][0] + 2 * radius)
+        bold[code] = encode(name)
         if base in ic:
             ic[name] = ic[base]
         top[name] = top[base] + radius
@@ -139,7 +183,8 @@ def complete_calligraphic(font, cal, cmap, encode, ic, top):
     outlines = {}
     for letter, ink, advance, correction, anchor in lowercase():
         name = 'cal.' + letter
-        cal[ord(letter)] = add(name, ink, advance)
+        set_outline(font, name, ink, advance)
+        cal[ord(letter)] = encode(name)
         if correction:
             ic[name] = correction
         top[name] = anchor
@@ -149,7 +194,7 @@ def complete_calligraphic(font, cal, cmap, encode, ic, top):
     return bold
 
 
-def font_data(font):
+def font_data(font, playwrite):
     # Use one shared cmap for both outputs. Give unencoded sizes and assembly
     # pieces private slots so the browser can select them without shaping.
     cmap = dict(font.getBestCmap())
@@ -160,19 +205,6 @@ def font_data(font):
     ic = {g: v.Value for g, v in zip(italics.Coverage.glyphs, italics.ItalicsCorrection)}
     accents = info.MathTopAccentAttachment
     top = {g: v.Value for g, v in zip(accents.TopAccentCoverage.glyphs, accents.TopAccentAttachment)}
-    # MathJax frames standalone SVGs from the advance box. Include the left
-    # flourish of script letters (notably j) in that box in both outputs.
-    for code, name in cmap.items():
-        if code != 0x210A and not 0x1D49C <= code <= 0x1D503:
-            continue
-        glyph = font['glyf'][name]
-        if glyph.xMin < 0:
-            shift = -glyph.xMin
-            glyph.coordinates.translate((shift, 0))
-            glyph.recalcBounds(font['glyf'])
-            font['hmtx'][name] = (font['hmtx'][name][0] + shift, 0)
-            if name in top:
-                top[name] += shift
     glyphs = font.getGlyphSet()
     chars, delimiters, large, cal = {}, {}, {}, {}
 
@@ -215,7 +247,7 @@ def font_data(font):
                 font['hmtx'][name] = (glyph.xMax + bearing, bearing)
 
     # Noto's first stylistic set contains alternate calligraphic capitals.
-    # Use them for \mathcal and leave the Unicode script alphabet intact.
+    # Encode them separately before replacing the Unicode Script letters.
     gsub = font['GSUB'].table
     ss01 = next(r.Feature for r in gsub.FeatureList.FeatureRecord if r.FeatureTag == 'ss01')
     for index in ss01.LookupListIndex:
@@ -267,6 +299,7 @@ def font_data(font):
         parts = [encode(g) for g in arrow_parts(font, name, cut)]
         delimiters[code] = {'dir': 'h', 'sizes': [width / 1000], 'stretch': parts}
     bold_cal = complete_calligraphic(font, cal, cmap, encode, ic, top)
+    replace_script(font, playwrite, cmap, ic, top)
     font.setGlyphOrder(font['glyf'].glyphOrder)
 
     for code, name in cmap.items():
@@ -311,7 +344,7 @@ def font_data(font):
                       params=parameters(font))
 
 
-def write_fonts(font, cmap):
+def write_fonts(font, cmap, playwrite_copyright):
     # MathJax does its own shaping. Keep only the outlines selected above.
     for table in ('MATH', 'GDEF', 'GSUB', 'GPOS'):
         del font[table]
@@ -343,7 +376,7 @@ def write_fonts(font, cmap):
             builder.setupPost()
         builder.setupNameTable({'familyName': family, 'fullName': family, 'styleName': 'Regular',
                                 'psName': family.replace(' ', '-'), 'uniqueFontIdentifier': family,
-                                'copyright': copyright,
+                                'copyright': copyright + '\n' + playwrite_copyright if width is None else copyright,
                                 'licenseDescription': font['name'].getDebugName(13),
                                 'licenseInfoURL': 'https://openfontlicense.org'})
         builder.font['head'].created = builder.font['head'].modified = timestamp
@@ -355,10 +388,13 @@ def write_fonts(font, cmap):
 def build():
     if hashlib.sha256(SOURCE.read_bytes()).hexdigest() != SHA256:
         raise ValueError('Check Noto Sans Math version and metrics before rebuilding.')
+    if hashlib.sha256(PLAYWRITE.read_bytes()).hexdigest() != PLAYWRITE_SHA256:
+        raise ValueError('Expected the pinned Playwrite CU 1.004 regular font.')
     WEB.mkdir(parents=True, exist_ok=True)
     font = TTFont(SOURCE, recalcTimestamp=False)
-    cmap, data = font_data(font)
-    write_fonts(font, cmap)
+    with TTFont(PLAYWRITE) as playwrite:
+        cmap, data = font_data(font, playwrite)
+        write_fonts(font, cmap, playwrite['name'].getDebugName(0))
     adapter = Path(__file__).with_name('noto-adapter.js').read_text(encoding='utf-8')
     for mode in ('svg', 'chtml'):
         if mode == 'chtml':
@@ -367,7 +403,7 @@ def build():
         payload = json.dumps(data, separators=(',', ':'))
         js = adapter.replace('/*FONT_DATA*/null', payload).replace('/*OUTPUT*/null', json.dumps(mode))
         (OUT / (mode + '.js')).write_text(js, encoding='utf-8', newline='\n')
-    for name in ('SOURCE.md', 'OFL.txt'):
+    for name in ('SOURCE.md', 'OFL.txt', 'PLAYWRITE-OFL.txt'):
         shutil.copyfile(ROOT / name, OUT / name)
     print(f"Generated {len(cmap)} Noto entries and {len(data['delimiters'])} delimiters.")
 

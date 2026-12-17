@@ -51,6 +51,8 @@ const renderer = await createBlockRenderer(options)
 
 从当前源码构建的完整版提供 14 款数学字体。DINish Math SemiCondensed 的拉丁字母、数字和基础运算符采用 DINish，希腊字母采用 Lete。两套花体 `\mathcal` 和 `\mathscr` 分别沿用 Lete 的对应字形，横向缩至原宽的 89%。根号、积分号、可伸缩括号等其余符号采用 Noto Sans Math。在内容块编辑器里选择 DINish，或在单公式编辑器中调用 `formula.setMathFont('mathjax-dinish')`，输入 `\mathcal{F}(x)=\alpha x^2+\mathscr{F}(x)-1.25` 即可试排。上方链接中的 v0.6.1 发布包仍包含原有 13 款字体。
 
+当前源码中，Noto Sans Math 的 `\mathscr`、`\mathbfscr` 和对应的 Unicode 花体字母采用 Playwrite CU。大写 A、M、N 换用装饰字形，其余字母沿用 CU 的默认字形。可输入 `\mathscr{M}_m \cap \mathscr{N}_n \subseteq \mathscr{A}` 试排。`\mathcal` 保留基于 Noto 设计的字形。
+
 ```js
 const options = { baseUrl: '/vulgar/', features: { mathFonts: 'default' } }
 ```

@@ -47,11 +47,13 @@ The deployed `vendor/mathjax-dinish` directory includes `OFL.txt`,
 adapter's `UPSTREAM-LICENSE.txt` and `UPSTREAM-NOTICE.txt`.
 
 Noto Sans Math 3.000, copyright 2022 The Noto Project Authors and Google
-LLC, is distributed under SIL OFL-1.1. The SDK adds lowercase and bold
-calligraphic letters based on Noto's alternate capitals. The derived
-WOFF2 fonts, SVG outlines and metrics retain that license. See the
-[source and build instructions](vendor/noto/SOURCE.md). The deployed
-font includes `OFL.txt` in `vendor/mathjax-noto`.
+LLC, and Playwrite CU 1.004, copyright 2023 The Playwrite Project Authors,
+are licensed under SIL OFL-1.1. The SDK adds lowercase and bold calligraphic
+letters based on Noto's alternate capitals and adapts Playwrite CU for
+the regular and bold script alphabets. The derived WOFF2 fonts, SVG
+outlines and metrics retain that license. See the [sources and build
+instructions](vendor/noto/SOURCE.md). The deployed font includes `OFL.txt`
+and `PLAYWRITE-OFL.txt` in `vendor/mathjax-noto`.
 
 ## Other third-party material
 

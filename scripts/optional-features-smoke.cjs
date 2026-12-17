@@ -60,6 +60,10 @@ const fixture={
 
 function checkDistribution(){
   const root=path.join(__dirname,'../dist/assets');
+  for(const font of ['lete','noto']){
+    const license=fs.readFileSync(path.join(__dirname,'../vendor',font,'PLAYWRITE-OFL.txt'),'utf8');
+    assert.equal(fs.readFileSync(path.join(root,'vendor','mathjax-'+font,'PLAYWRITE-OFL.txt'),'utf8'),license);
+  }
   // Build-generated inventory of packages that actually contributed to the published runtime.
   const notices=fs.readFileSync(path.join(root,'licenses/bundled-packages.txt'),'utf8');
   assert.doesNotMatch(notices,/^(?:@excalidraw\/[^@\s]+|@mermaid-js\/[^@\s]+|@platejs\/excalidraw|mermaid|citeproc|@retorquere\/bibtex-parser|@slate-yjs\/core|@platejs\/yjs|yjs|y-protocols|react-player|react-lite-youtube-embed)@\d/m);

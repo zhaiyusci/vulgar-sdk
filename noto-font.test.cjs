@@ -54,7 +54,7 @@ test('Noto respects its math axis, accent anchors, integral advance and script o
     assert.ok(Math.abs(w / 2 + sk + font.skewIcFactor * ic - 0.481) < 0.0001);
     const integral = font.getChar('-largeop', 0x222B);
     assert.equal(integral[2] + integral[3].ic, 1.052);
-    assert.equal(font.getChar('normal', 0x1D4BF)[2], 0.600); // script j including its tail
+    assert.equal(font.getChar('normal', 0x1D4BF)[2], 0.739); // script j including its tail
   }
 });
 
@@ -116,6 +116,56 @@ test('Noto regular and bold use different outlines for each calligraphic and scr
         return svg.getChar(variant, slot)[3].p;
       };
       assert.notEqual(outline(regular), outline(bold), 'Shared weights for ' + regular + ' ' + letter);
+    }
+  }
+});
+
+function letterMetrics(font, variant, letter) {
+  const slot = font.getChar(variant, letter.codePointAt(0))[3].smp;
+  return font.getChar(variant, slot);
+}
+
+test('Noto calligraphic lowercase follows the text x-height and preserves ascenders and descenders', () => {
+  for (const font of [svg, chtml]) {
+    const regular = letter => letterMetrics(font, '-tex-calligraphic', letter);
+    for (const letter of 'mnox') {
+      assert.equal(regular(letter)[0], font.params.x_height, letter);
+      const boldHeight = letterMetrics(font, '-tex-bold-calligraphic', letter)[0];
+      assert.ok(Math.abs(boldHeight - font.params.x_height - 0.012) <= 0.003, letter);
+    }
+    assert.equal(regular('m')[2], 0.921);
+    assert.equal(regular('h')[0], 0.721);
+    assert.equal(regular('g')[1], 0.220);
+  }
+});
+
+test('Noto Script uses decorative CU A, M and N, with default CU letters elsewhere', () => {
+  for (const font of [svg, chtml]) {
+    const glyph = letter => letterMetrics(font, 'script', letter);
+    const advances = {A: 0.820, M: 1.163, N: 1.107, F: 0.833, m: 0.958, n: 0.666, x: 0.620};
+    for (const [letter, width] of Object.entries(advances)) {
+      assert.equal(glyph(letter)[2], width, letter);
+    }
+    for (const letter of 'amngx') assert.equal(glyph(letter)[0], 0.477, letter);
+    assert.equal(glyph('h')[0], 1.043);
+    assert.equal(glyph('f')[1], 0.581);
+    assert.equal(glyph('g')[1], 0.583);
+    assert.notEqual(glyph('l')[2], font.getChar('normal', 0x2113)[2]); // \ell
+  }
+});
+
+test('Noto bold Script expands the same CU shapes, retaining side bearings and accent alignment', () => {
+  for (const letter of letters) {
+    const normal = letterMetrics(svg, 'script', letter);
+    const bold = letterMetrics(svg, 'bold-script', letter);
+    assert.equal(Math.round((bold[2] - normal[2]) * 1000), 24, letter);
+    for (const i of [0, 1]) {
+      assert.ok(Math.abs(bold[i] - normal[i] - 0.012) <= 0.002, letter);
+    }
+    assert.equal(bold[3].sk, normal[3].sk, letter);
+    for (const [, , w, {ic, sk}] of [normal, bold]) {
+      assert.equal(ic ?? 0, 0, letter);
+      assert.ok(sk > 0 && sk < w / 2, letter);
     }
   }
 });
