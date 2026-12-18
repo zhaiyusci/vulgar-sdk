@@ -1,20 +1,20 @@
 # Vulgar SDK
 
-Embed a rich document editor or a single-formula editor in a web app. Reflow saved documents at a chosen print width, read the positions of text, images and equations, or render one LaTeX expression to SVG. A separate [C interface](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.1/native/README.md) supports Qt and Windows hosts.
+Embed a rich document editor or a single-formula editor in a web app. Reflow saved documents at a chosen print width, read the positions of text, images and equations, or render one LaTeX expression to SVG. A separate [C interface](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.2/native/README.md) supports Qt and Windows hosts.
 
-[中文快速开始](README.zh-CN.md) · [Runnable example](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.1/examples/index.html) · [TypeScript API](client/index.d.ts) · [Releases](https://github.com/zhaiyusci/vulgar-sdk/releases)
+[中文快速开始](README.zh-CN.md) · [Runnable example](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.2/examples/index.html) · [TypeScript API](client/index.d.ts) · [Releases](https://github.com/zhaiyusci/vulgar-sdk/releases)
 
-## Vulgar SDK v0.7.1
+## Vulgar SDK v0.7.2
 
-DINish Math SemiCondensed (`mathjax-dinish`) now distinguishes capital `I` from lowercase `l` and the digit `1` with short top and bottom bars. The change covers upright, italic, bold and bold italic letters.
+Inline formulas in vector exports now follow the text baseline and keep their proportions. A short expression such as `C_1'` matches the same term at the end of a longer formula, even when the longer formula contains a tall exponent.
 
-Prime marks in DINish use dedicated superscript glyphs. Try `f'(x)`, `g''(x)` and `I_1'` in either editor. The marks align with direct Unicode input such as `f′(x)`, including inside roots and denominators. Saved formulas retain the spacing of consecutive primes.
+In DINish Math SemiCondensed (`mathjax-dinish`), adding a subscript to `C'` keeps the prime at the same height. The editor and SVG output also agree on the space after scripts.
 
-[Windows x64 installer](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.1/VulgarDemo-0.7.1-win-x64-Setup.exe) · [Portable ZIP](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.1/VulgarDemo-0.7.1-win-x64.zip) · [Browser SDK](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.1/vulgar-sdk-0.7.1.tgz)
+[Windows x64 installer](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.2/VulgarDemo-0.7.2-win-x64-Setup.exe) · [Portable ZIP](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.2/VulgarDemo-0.7.2-win-x64.zip) · [Browser SDK](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.2/vulgar-sdk-0.7.2.tgz)
 
-Install Vulgar Demo for your Windows account or extract the entire ZIP and run `VulgarDemo.exe`. Switch between the mixed-content and single-formula editors in the same window. Run `VulgarDemo.exe --no-equation-numbers` to try a host with numbering disabled. The demo uses WebView2 and works offline. It includes an auto-height editor for mixed text and equations, editable `.vblock` files, HTML export, outlined SVG and vector scene export. See the [Windows example](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.1/examples/windows/README.md) for requirements.
+Install Vulgar Demo for your Windows account or extract the entire ZIP and run `VulgarDemo.exe`. Switch between the mixed-content and single-formula editors in the same window. Run `VulgarDemo.exe --no-equation-numbers` to try a host with numbering disabled. The demo uses WebView2 and works offline. It includes an auto-height editor for mixed text and equations, editable `.vblock` files, HTML export, outlined SVG and vector scene export. See the [Windows example](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.2/examples/windows/README.md) for requirements.
 
-## Upgrading from v0.5.x, v0.6.x or v0.7.0
+## Upgrading from v0.5.x through v0.7.1
 
 Update the client and deploy the matching assets to a fresh directory. Existing font choices still work. Use the full asset set for DINish, Lete Sans Math and Noto Sans Math. The default-only deployment still uses New Computer Modern.
 
@@ -26,7 +26,7 @@ Older drawings and attachments appear as placeholders. Native saves preserve the
 
 ## Try the example
 
-Use Node.js 24 or newer and npm to build from source. The initial example opens an editable content block. Drag the right edge to adjust the width, adjust its typography or change the formula numbering. The bottom right of the canvas shows the measured size and zoom level. The HTML and vector exports use an independent offscreen renderer. The [long document example](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.1/examples/document.html) is linked from the footer.
+Use Node.js 24 or newer and npm to build from source. The initial example opens an editable content block. Drag the right edge to adjust the width, adjust its typography or change the formula numbering. The bottom right of the canvas shows the measured size and zoom level. The HTML and vector exports use an independent offscreen renderer. The [long document example](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.2/examples/document.html) is linked from the footer.
 
 ```sh
 npm ci
@@ -41,7 +41,7 @@ Open <http://127.0.0.1:4173/>. Set `PORT` to choose another port. The example se
 Install the versioned tarball from GitHub Releases. It includes the ESM client, TypeScript declarations and compiled browser assets. React, Plate and MathJax run inside the SDK frames. Your app does not need to install them separately.
 
 ```sh
-npm install https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.1/vulgar-sdk-0.7.1.tgz
+npm install https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.2/vulgar-sdk-0.7.2.tgz
 npx vulgar-sdk-assets public/vulgar
 ```
 
@@ -141,7 +141,7 @@ Supply installed font names with `editor.setFontCatalog(names)`. The callback pa
 
 Use `renderer.measureEquationNumberCount(block)` to count preceding blocks without exporting them. Load a block with `equationNumberPending: true` to allow editing while preventing premature saves. Apply the preceding count using `editor.setEquationNumberOffset(offset)`, including zero for the first block. Use `editor.setEquationNumberPending(true, message)` if the host calculation fails. Discard replies for an older session. Call `editor.measureEquationNumberCount()` for the active document.
 
-For a single formula, use `formula.setMathFont('mathjax-lete')` and await `formula.settle()`. SVG requests also accept `mathFont`. The [Windows converter](windows/README.md) turns a complete VectorBlock into a standalone SVG with outlined text. The [native C interface](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.1/native/README.md) includes `VN_BLOCK`, HTML export and vector scene export. The optional PowerPoint adapter uses `dist/powerpoint/document.html` and `dist/assets` mounted at `web/vulgar-sdk/` within the add-in. Use the regular mount functions above for other hosts.
+For a single formula, use `formula.setMathFont('mathjax-lete')` and await `formula.settle()`. SVG requests also accept `mathFont`. The [Windows converter](windows/README.md) turns a complete VectorBlock into a standalone SVG with outlined text. The [native C interface](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.2/native/README.md) includes `VN_BLOCK`, HTML export and vector scene export. The optional PowerPoint adapter uses `dist/powerpoint/document.html` and `dist/assets` mounted at `web/vulgar-sdk/` within the add-in. Use the regular mount functions above for other hosts.
 
 ## Read a whole document layout
 
@@ -208,7 +208,7 @@ For a host that requires glyph outlines, use `outlineOnly: true` on `svg.formula
 - `npm test` builds the local pages, type-checks the sources and runs the Node tests.
 - `npx playwright install chromium` followed by `npm run test:browser` exercises the editors, renderers and demo while blocking external requests. Set `BROWSER_CHANNEL=msedge` to use an installed Edge browser.
 - `npm pack` builds a package from the checkout. Pages and local fonts are under `dist/assets/`.
-- [Native build and deployment](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.1/native/README.md) covers the optional Qt C ABI and the Poppler dependency for full-page SVG export.
+- [Native build and deployment](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.2/native/README.md) covers the optional Qt C ABI and the Poppler dependency for full-page SVG export.
 
 The browser SDK needs a DOM and same-origin iframe access. Its assets include the MathJax runtime and fonts. Remote images and remote LanguageTool services require a network connection.
 
