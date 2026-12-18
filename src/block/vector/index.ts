@@ -8,7 +8,8 @@ import {layoutOfficeLists} from '../list-layout';
 export interface BlockVectorBox {x:number;y:number;width:number;height:number}
 export interface BlockVectorSvg extends BlockVectorBox {kind:'svg';svg:string}
 export interface BlockVectorRect extends BlockVectorBox {kind:'rect';color:string}
-/** For text y is the alphabetic baseline. For rectangles and formulas it is the top edge. */
+/** For text y is the alphabetic baseline. For rectangles and formulas it is the top edge.
+ * Position each item at its own x. Justified spacing can be a gap between items. */
 export interface BlockVectorText extends BlockVectorBox {
   kind:'text';text:string;color:string;fontFamily:string;fontSize:number;
   fontWeight:number;fontStyle:string;direction:'ltr'|'rtl';
@@ -30,6 +31,8 @@ const paintedRect=(rect:DOMRect)=>rect.width>0&&rect.height>0;
 const px=(value:string)=>parseFloat(value)||0;
 const horizontalSpace=/[\t\n\f\r ]/;
 const blank=/^[\t\n\f\r \u00a0\u00ad\u200b]*$/u;
+const ideographic=/[\p{Ideographic}\p{scx=Hira}\p{scx=Kana}\uFF01-\uFF60]/u;
+const graphemes=new Intl.Segmenter(undefined,{granularity:'grapheme'});
 
 function counterText(type:string,n:number):string {
   if(type==='decimal'||type==='decimal-leading-zero'){
@@ -203,8 +206,9 @@ export async function captureBlockVectorScene(layout:LiveDocumentLayout,widthPt:
     }
     const preserve=/^(pre|pre-wrap|break-spaces)$/.test(style.whiteSpace)||style.whiteSpaceCollapse==='preserve';
     const breaks=preserve?/[\t\n\r]+/g:style.whiteSpace==='pre-line'?/[\n\r]+/g:/$/g;
-    function emit(start:number,end:number,rects:DOMRect[]){
-      if(!rects.length||blank.test(data.slice(start,end)))return;
+    const justified=style.textAlign==='justify'||style.textAlignLast==='justify';
+    const partVisible=(start:number,end:number)=>rects(start,end).length>0;
+    function visibleText(start:number,end:number){
       // A normal HTML text node may contain spaces suppressed by layout next
       // to a styled span or at the edge of a wrapped line.
       if(!preserve){
@@ -219,14 +223,59 @@ export async function captureBlockVectorScene(layout:LiveDocumentLayout,widthPt:
       }
       if(style.textTransform==='uppercase')text=text.toLocaleUpperCase();
       else if(style.textTransform==='lowercase')text=text.toLocaleLowerCase();
-      let {left,right,top,bottom}=rects[0];
-      for(const rect of rects){
+      return text;
+    }
+    function bounds(parts:DOMRect[]){
+      let {left,right,top,bottom}=parts[0];
+      for(const rect of parts){
         left=Math.min(left,rect.left);right=Math.max(right,rect.right);
         top=Math.min(top,rect.top);bottom=Math.max(bottom,rect.bottom);
       }
-      const rect=box({x:left,y:top,width:right-left,height:bottom-top});
+      return box({x:left,y:top,width:right-left,height:bottom-top});
+    }
+    function justifiedText(run:string,start:number,y:number){
+      // Outliners fit each item to its width. Leave expanded spaces between
+      // items, keeping shaping and ligatures within each word intact.
+      function paint(from:number,to:number,afterWord=false){
+        if(from===to||blank.test(run.slice(from,to)))return;
+        const parts=rects(start+from,start+to);
+        if(!parts.length)return;
+        const rect=bounds(parts);
+        const text=visibleText(start+from,start+to);
+        if(ideographic.test(text)){
+          // Chromium includes inter-character justification in an ideograph's
+          // range. Use its natural advance, even for a single full-width mark.
+          const width=paintContext.measureText(text).width*point;
+          if(width>0&&width<rect.width){
+            // After a Latin word the gap before the glyph is in this range
+            // too. At line end that's the only gap, otherwise there are two.
+            if(afterWord)rect.x+=(rect.width-width)/(to===run.length?1:2);
+            rect.width=width;
+          }
+        }
+        textItem(text,rect,style,y);
+      }
+      if(ideographic.test(run))
+        paintContext.font=`${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      let first=0;
+      for(const {segment,index} of graphemes.segment(run)){
+        const space=/^\s/u.test(segment);
+        if(!space&&!ideographic.test(segment))continue;
+        paint(first,index);
+        const end=index+segment.length;
+        if(!space)paint(index,end,first<index);
+        first=end;
+      }
+      paint(first,run.length);
+    }
+    function emit(start:number,end:number,parts:DOMRect[]){
+      const run=data.slice(start,end);
+      if(!parts.length||blank.test(run))return;
+      const rect=bounds(parts);
       const y=rect.y+baseline(style);
-      textItem(text,rect,style,y);
+      if(justified&&(/\s/u.test(run)||ideographic.test(run)))justifiedText(run,start,y);
+      else textItem(visibleText(start,end),rect,style,y);
+      // Decorations still span the entire run, including the expanded gaps.
       for(const decoration of decorations){
         const size=px(decoration.fontSize)*point;
         const height=(px(decoration.textDecorationThickness)*point)||Math.max(0.5,size/16);
@@ -238,13 +287,11 @@ export async function captureBlockVectorScene(layout:LiveDocumentLayout,widthPt:
         if(line.includes('overline'))rectangle({...rect,height},fill);
       }
     }
-    const partVisible=(start:number,end:number)=>rects(start,end).length>0;
     function wrap(start:number,end:number){
       const whole=rects(start,end);
       if(singleRun(whole)){emit(start,end,whole);return;}
-      // Search offsets on grapheme boundaries. The fast path needs one range
-      // query per node, and wrapped runs don't need a query for each character.
-      const offsets=Array.from(new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(data.slice(start,end)),
+      // Find line breaks on grapheme boundaries without probing every character.
+      const offsets=Array.from(graphemes.segment(data.slice(start,end)),
         segment=>start+segment.index);
       offsets.push(end);
       const last=offsets.length-1;

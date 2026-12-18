@@ -172,7 +172,8 @@ export type BlockSource=Partial<BlockStyle>&BlockContext&{
 export interface BlockVectorBox {x:number;y:number;width:number;height:number}
 export interface BlockVectorSvg extends BlockVectorBox {kind:'svg';svg:string}
 export interface BlockVectorRect extends BlockVectorBox {kind:'rect';color:string}
-/** For text y is the alphabetic baseline. For rectangles and formulas it is the top edge. */
+/** For text y is the alphabetic baseline. For rectangles and formulas it is the top edge.
+ * Position each item at its own x. Justified spacing can be a gap between items. */
 export interface BlockVectorText extends BlockVectorBox {
   kind:'text';text:string;color:string;fontFamily:string;fontSize:number;
   fontWeight:number;fontStyle:string;direction:'ltr'|'rtl';

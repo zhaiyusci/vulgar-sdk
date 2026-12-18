@@ -148,6 +148,86 @@ async function checkRenderer(page, saved) {
   assert.deepEqual(await labels(wide), ['', '(9)', '(10)']);
 }
 
+async function checkJustifiedText(page) {
+  const {scene, words, underline, gap} = await page.evaluate(async () => {
+    const editor = window.vulgarEditor;
+    const formula = texExpression => ({type: 'inline_equation', id: texExpression, texExpression, children: [{text: ''}]});
+    editor.loadBlock({layoutWidthPt: 240, paddingPt: 0, fontSize: 18, bodyFont: 'Arial',
+      document: JSON.stringify({version: 1, value: [{type: 'p', align: 'justify', children: [
+        {text: 'We choose ', underline: true}, formula('r'), {text: ', so '}, formula('U(r)'),
+        {text: ' consequently becomes small at large separations.'},
+      ]}]})});
+    await editor.settle();
+    const root = document.getElementById('plateMount');
+    const origin = root.getBoundingClientRect();
+    const range = document.createRange();
+    function measure(node, start, end) {
+      range.setStart(node, start);
+      range.setEnd(node, end);
+      const rect = range.getBoundingClientRect();
+      return {x: (rect.left - origin.left) * 0.75, top: (rect.top - origin.top) * 0.75, width: rect.width * 0.75};
+    }
+    const leaves = Array.from(root.querySelectorAll('[data-slate-string]'), leaf => leaf.firstChild);
+    const words = leaves.flatMap(node => Array.from(node.data.matchAll(/\S+/g), match =>
+      ({text: match[0], ...measure(node, match.index, match.index + match[0].length)})));
+    const underline = measure(leaves[0], 0, leaves[0].length);
+    const gap = measure(leaves[0], 2, 3).width;
+    return {scene: (await editor.exportVectorBlock()).vectorScene, words, underline, gap};
+  });
+  assert.ok(gap > 8, 'Fixture must expand the space after We');
+  assert.ok(words.at(-1).top > words[0].top, 'Expected a wrapped paragraph');
+  const text = scene.items.filter(item => item.kind === 'text');
+  assert.deepEqual(text.map(item => item.text), words.map(word => word.text));
+  words.forEach((word, i) => {
+    assert.ok(Math.abs(text[i].x - word.x) < 0.03, word.text + ' position');
+    assert.ok(Math.abs(text[i].width - word.width) < 0.03, word.text + ' advance');
+    assert.ok(Math.abs(text[i].y - text[0].y - (word.top - words[0].top)) < 0.03, word.text + ' line');
+  });
+  assert.ok(scene.items.some(item => item.kind === 'rect' && item.y > text[0].y &&
+    Math.abs(item.x - underline.x) < 0.03 && Math.abs(item.width - underline.width) < 0.03),
+    'Underline must span the expanded spaces');
+  await page.locator('#documentZoomDock select').selectOption('90');
+  const zoomed = await page.evaluate(() => window.vulgarEditor.exportVectorBlock());
+  checkGeometry(zoomed.vectorScene, scene);
+  const rendered = await page.evaluate(async () => {
+    const {createBlockRenderer} = await import('/client/index.js');
+    const renderer = await createBlockRenderer({baseUrl: '/assets/', locale: 'en'});
+    try {
+      return await renderer.renderVector(window.vulgarEditor.saveBlock());
+    } finally {
+      renderer.dispose();
+    }
+  });
+  checkGeometry(rendered.vectorScene, scene);
+  await page.locator('#documentZoomDock select').selectOption('100');
+}
+
+async function checkIdeographSpacing(page) {
+  const {items, natural, step} = await page.evaluate(async () => {
+    const editor = window.vulgarEditor;
+    const paragraph = {type: 'p', align: 'justify', children: [{text: '中ABC文字，文字之间的距离'}]};
+    editor.loadBlock({layoutWidthPt: 122.25, paddingPt: 0, fontSize: 18, bodyFont: 'Arial, SimSun',
+      document: JSON.stringify({version: 1, value: [paragraph]})});
+    await editor.settle();
+    const leaf = document.querySelector('#plateMount [data-slate-string]');
+    const range = document.createRange();
+    range.setStart(leaf.firstChild, 0);
+    range.setEnd(leaf.firstChild, 1);
+    const step = range.getBoundingClientRect().width * 0.75;
+    const canvas = document.createElement('canvas').getContext('2d');
+    canvas.font = '24px ' + getComputedStyle(leaf).fontFamily;
+    const {vectorScene} = await editor.exportVectorBlock();
+    const items = vectorScene.items.filter(item => item.kind === 'text');
+    return {items, natural: items.map(item => canvas.measureText(item.text).width * 0.75), step};
+  });
+  assert.deepEqual(items.slice(0, 4).map(item => item.text), ['中', 'ABC', '文', '字']);
+  const gap = step - natural[0];
+  assert.ok(gap > 0.1, 'Fixture must expand ideographic spacing');
+  assert.ok(Math.abs(items[1].x - step) < 0.03);
+  assert.ok(Math.abs(items[2].x - (items[1].x + items[1].width + gap)) < 0.05);
+  items.forEach((item, i) => assert.ok(Math.abs(item.width - natural[i]) < 0.03, item.text + ' natural width'));
+}
+
 async function checkInlineBaselines(page) {
   const results = await page.evaluate(async () => {
     const editor = window.vulgarEditor;
@@ -212,9 +292,11 @@ async function main() {
     await page.waitForFunction(() => window.vulgarEditor?.exportVectorBlock);
     const saved = await checkEditor(page);
     await checkRenderer(page, saved);
+    await checkJustifiedText(page);
+    await checkIdeographSpacing(page);
     await checkInlineBaselines(page);
     assert.deepEqual(errors, []);
-    console.log('Passed block vector checks for mixed layout, colors, numbering, zoom, fonts and off-screen rendering.');
+    console.log('Passed block vector checks for mixed layout, justification, colors, numbering, zoom, fonts and off-screen rendering.');
   } finally {
     try { await browser?.close(); } finally { server.close(); }
   }
