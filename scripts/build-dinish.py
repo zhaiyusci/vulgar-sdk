@@ -62,12 +62,39 @@ def slots(letter, bold, italic):
             yield 'normal', 0x1D6A4 + DOTLESS.index(letter)
 
 
+def barred_i(tee):
+    """Make a capital I from the matching DINish T in each weight and slant."""
+    # The pinned DINish T has one eight-point contour. Retain the stroke
+    # weight and end angles, cutting each arm to half its original length.
+    (foot, _), (x1, y), (left, _), (cap, height), _, (right, _), (x2, _), _ = tee.coordinates
+    arm = round(((x1 - left) + (right - x2)) / 4)
+    tilt = cap - left
+    lean = x1 - foot + tilt
+    width = x2 - x1 + 2 * arm
+    # Keep 45 units per side when upright. The slant can use that space,
+    # leaving a small margin even at the two outermost corners.
+    advance = width + max(90, lean + 16)
+    start = (advance - width + lean) // 2
+    end = start + width
+    top = [(start + arm - tilt, y), (start - tilt, y), (start, height),
+           (end, height), (end - tilt, y), (end - arm - tilt, y)]
+    # A half turn preserves the italic angle and makes one closed contour.
+    pen = TTGlyphPen(None)
+    pen.moveTo(top[0])
+    for point in top[1:]:
+        pen.lineTo(point)
+    for x, v in top:
+        pen.lineTo((advance - x, height - v))
+    pen.closePath()
+    return pen.glyph(), advance
+
+
 def outline(font, glyphs, name, slant, following=None):
     # Round once, before deriving both web and SVG contours. MathJax paths
     # use y-up coordinates in a 1000-unit em.
     scale = UPM / font['head'].unitsPerEm
     recording = DecomposingRecordingPen(glyphs)
-    glyphs[name].draw(recording)
+    glyphs['T' if name == 'I' else name].draw(recording)
     pen = TTGlyphPen(None)
     recording.replay(TransformPen(pen, (scale, 0, 0, scale, 0, 0)))
     advance = round(font['hmtx'][name][0] * scale)
@@ -77,6 +104,8 @@ def outline(font, glyphs, name, slant, following=None):
         tail.draw(TransformPen(pen, (1, 0, 0, 1, advance, 0)), None)
         advance += width
     glyph = pen.glyph()
+    if name == 'I':
+        glyph, advance = barred_i(glyph)
     glyph.recalcBounds(None)
     # Keep overhanging left strokes (especially italic j) inside the SVG
     # frame. Include the right side even in a multi-letter identifier,

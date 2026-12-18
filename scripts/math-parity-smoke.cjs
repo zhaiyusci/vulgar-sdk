@@ -423,6 +423,7 @@ async function checkSingle(page, family) {
           ['v\u20D7','\\vec{v}'], ['x\u0302','\\hat{x}'], ['A⊊\uFE00B','A\\varsubsetneq B'],
           ['x²⁰','x^{20}'], ['x₁','x_1'], ['\\bigtimes_{i=1}^n A_i','⨉_{i=1}^n A_i'],
           ['\\boldsymbol{𝑥_𝑖}','\\boldsymbol{x_i}'], ['\\not\\subseteqq','\\nsubseteqq'],
+          ["f'(x)",'f^{\\prime}(x)'],
           ['\\ring{x}','\\mathring{x}'],
         ]) {
           if (await outline(input) !== await outline(expected)) throw Error('DINish mismatch for '+input+' and '+expected);
@@ -465,6 +466,21 @@ async function checkSingle(page, family) {
         for (const pair of ['⟨⟩','⟪⟫','⟮⟯','⦃⦄','⦅⦆','⦇⦈','⦉⦊','⦋⦌','⦍⦎','⦏⦐','⦑⦒',
           '⦓⦔','⦕⦖','⦗⦘','⧘⧙','⧚⧛','⧼⧽','⦀⦀','⧸⧹','⟬⟭','❲❳']) {
           await outline('\\left'+pair[0]+'\\frac{\\widecheck{ABC}}{x}\\right'+pair[1]);
+        }
+        // The editor splits a double prime into two editable \prime nodes.
+        // The baseline Unicode character and the raised ones share U+2032.
+        editor.latex("f′+g''",{mathFont,display:true});
+        await editor.settle();
+        const primes = editor.save();
+        editor.load(primes);
+        await editor.settle();
+        const primePrint = await print.formula({nativeJson:primes},layout);
+        for (const root of [live,new DOMParser().parseFromString(primePrint,'text/html')]) {
+          const marks = root.querySelectorAll('.mjx-c2032.DINISH-DNV');
+          if (!root.querySelector('.mjx-c2032.DINISH-N') || marks.length !== 2 ||
+              marks[1].closest('mjx-mi')?.style.marginLeft !== '-0.082em') {
+            throw Error('Incorrect DINish prime position or spacing in preview or print');
+          }
         }
         const pasted = 'v\u20D7+x²⁰+A⊊\uFE00B';
         editor.latex(pasted,{mathFont});

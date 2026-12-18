@@ -106,6 +106,28 @@ test('DINish typesets Latin letters and digits with matching CHTML and SVG varia
   }
 });
 
+test('DINish distinguishes barred I from the curved l and flagged 1 in all four Latin faces', () => {
+  for (const variant of ['normal', 'italic', 'bold', 'bold-italic']) {
+    const [cap, lower, one] = [...'Il1'].map(ch => checkGlyph(variant, ch.codePointAt(0)));
+    const [height, depth, width, options] = svg.getChar(variant, cap.resolved);
+    assert.deepEqual([height, depth], [0.69, 0]);
+    // Both horizontal strokes must be wide enough to read at small sizes.
+    // The italic stem shifts the top bar and its accent together.
+    const top = /(\d+)[V ]690H(\d+)/;
+    const [, left, right] = cap.outline.match(top).map(Number);
+    const [, end, start] = cap.outline.match(/(\d+)[V ]0H(\d+)/).map(Number);
+    assert.ok(right - left >= 250 && right - left === end - start, variant);
+    assert.ok(start > 0 && right < width * 1000, variant);
+    assert.ok(Math.abs((left + right) / 2 - anchor(width, options) * 1000) <= 2, variant);
+    for (const other of [lower, one]) {
+      const [, x1, x2] = other.outline.match(top).map(Number);
+      assert.ok(x2 - x1 < 150, variant);
+    }
+    assert.match(lower.outline, /Q/);
+    assert.doesNotMatch(one.outline, /Q/);
+  }
+});
+
 test('DINish maps sans-serif Unicode ranges to its Latin and digit outlines', () => {
   for (const [variant, first, text] of [
     ['normal', 0x1D5A0, letters], ['bold', 0x1D5D4, letters],

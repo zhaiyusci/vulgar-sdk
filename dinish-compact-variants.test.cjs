@@ -35,6 +35,46 @@ function renderer(mode, Renderer) {
 const html = renderer('chtml', CHTML), svg = renderer('svg', SVG);
 const attr = (node, name) => adaptor.getAttribute(node, name);
 
+test('DINish raises only the script forms of primes, including explicit and bold primes', () => {
+  function check(tex, ch, variant, family) {
+    const code = ch.codePointAt(0);
+    const [h, d, w, {p}] = svg.outputJax.font.getChar(variant, code);
+    const glyph = html.outputJax.font.getChar(variant, code);
+    assert.deepEqual(Array.from(glyph).slice(0, 3), [h, d, w], tex);
+    const path = adaptor.tags(svg.convert(tex, {display: true}), 'path').at(-1);
+    assert.equal(attr(path, 'd'), 'M' + p + 'Z', tex);
+    const mark = adaptor.tags(html.convert(tex, {display: true}), 'mjx-c').at(-1);
+    assert.ok(attr(mark, 'class').split(' ').includes('DINISH-' + family), tex);
+    return [h, d];
+  }
+  for (const ch of '′″‴⁗‵‶‷') {
+    const [h, d] = check('x' + ch, ch, 'normal', 'N');
+    const [top, depth] = check('x^{' + ch + '}', ch, '-tex-variant', 'DNV');
+    // TeX applies a 0.390 em rise and a 70.7% script scale. Match the
+    // actual ink of the Unicode mark at both ends, not just its height.
+    assert.ok(Math.abs(0.39 + 0.707 * top - h) < 0.004, ch);
+    assert.ok(Math.abs(0.39 - 0.707 * depth + d) < 0.004, ch);
+  }
+  for (const tex of ["x'", 'x^\\prime', 'x^{\\prime}']) check(tex, '′', '-tex-variant', 'DNV');
+  for (const tex of ['\\prime', 'x\\prime', 'x^{y′}', 'x_{\\prime}']) check(tex, '′', 'normal', 'N');
+  check('\\boldsymbol{x\'}', '′', '-dinish-bold-variant', 'DNBV');
+  check('x^{\\backprime}', '‵', '-tex-variant', 'DNV');
+});
+
+test('DINish retains prime spacing after editing, even in cramped formulas', () => {
+  const render = tex => svg.convert(tex, {display: true});
+  const viewBox = tex => attr(adaptor.tags(render(tex), 'svg')[0], 'viewBox');
+  for (let n = 2; n <= 4; n++) {
+    const raw = 'g' + "'".repeat(n) + '(t)';
+    const edited = '{g}^{' + '\\prime '.repeat(n) + '}(t)';
+    assert.equal(viewBox(edited), viewBox(raw), raw);
+  }
+  for (const [tex, shift] of [["\\sqrt{I'}", 390], ["\\sqrt{x_i'}", 390], ['\\sqrt{x^2}', 280]]) {
+    const shifts = adaptor.tags(render(tex), 'g').map(node => attr(node, 'transform'));
+    assert.ok(shifts.some(t => t?.includes(',' + shift + ') scale(0.707)')), tex);
+  }
+});
+
 // Approved C proof. Each triple gives height, depth and advance in 1000 units/em.
 const pairs = [
   ['∖', 'setminus', 'smallsetminus', [512, -44, 279], [389, -167, 296]],

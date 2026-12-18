@@ -14,7 +14,11 @@ the outlines and metrics for both CHTML and SVG. No system fonts are needed.
   DINish supplies Latin letters, digits, the period and comma, and the
   eight operators `+ − × ÷ = ± < >`. The width axis is 90 for letters
   and 95 for digits, punctuation and operators. Regular and bold weights
-  are 490 and 700. Italic letters use a −10° slant. DNR also includes
+  are 490 and 700. Italic letters use a −10° slant.
+  To distinguish `I` from `l` and `1`, the four Latin faces use a capital I
+  with two short bars derived from the matching DINish T. Each arm is
+  half as long as on the T. Lowercase l keeps its curved foot and the
+  digit 1 keeps its angled flag. DNR also includes
   the micro sign `µ` (width 90), per mille sign `‰` (width 95) and a
   single `℃` glyph made from the DINish degree sign and upright C.
   The Greek letter `μ` retains its separate mapping.
@@ -114,7 +118,7 @@ The two diagonals have heights of 0.468 and 0.222 em. The four
 the same vertical positions for the curved body and the lower rule,
 so the longer negation stroke leaves the body aligned with its neighbor.
 
-DNV holds 27 variants, including the nine above. DINish supplies the
+DNV holds 34 variants, including the nine above. DINish supplies the
 barred h and centered dot. Noto's U+FE00 forms also give the vertical
 negations of `≨ ≩` and the slashed zero for `\varnothing`. Plain `∅` and
 `\emptyset` retain their circular outline. DNBO and DNBV hold bold
@@ -122,6 +126,14 @@ outlines made by expanding the strokes of the base and alternate signs
 separately. This keeps both forms distinct inside `\boldsymbol`.
 For composite negations the SDK selects an existing negated glyph when
 available or centers the combining stroke over the base at zero advance.
+
+For superscript primes (`f'`, `f^{\prime}`), DNV uses Noto's OpenType
+`ssty1` outlines for U+2032–U+2037 and U+2057. The builder adjusts Noto's
+60% script size to MathJax's 70.7%. After the 0.390 em rise, the ink
+spans approximately 0.454–0.712 em, matching the ordinary Unicode prime
+in `f′`. Standalone marks keep their original position. Separate editable
+primes share the spacing of the corresponding double, triple or quadruple
+prime. Prime-only superscripts retain their height in roots and denominators.
 
 DNT holds 43 visible textcomp symbols. Sixteen come directly from DINish,
 and the copyleft sign reflects its copyright glyph. The remaining 26

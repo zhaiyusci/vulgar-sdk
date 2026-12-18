@@ -167,6 +167,17 @@ def compact_pairs(data, noto):
         else:
             advance = REFERENCE[ch][2]
         variants[ord(ch)] = record(shape, advance)
+    # An ordinary prime already sits at cap height. Use Noto's lower ssty1
+    # outlines when MathJax will raise the mark as a superscript. Compensate
+    # for MathJax's 70.7% script size versus Noto's 60%.
+    scale = noto['MATH'].table.MathConstants.ScriptPercentScaleDown / 100 / 0.707
+    for ch in '′″‴⁗‵‶‷':
+        name = noto.getBestCmap()[ord(ch)] + '.ssty1'
+        shape = outline(noto, name)
+        # MathJax already leaves 0.033 em before the script. Another 10
+        # script units bring the left bearing to 0.040 em at text size.
+        shape = shape.transform(scale, 0, 0, scale, 10 - shape.bounds[0] * scale, 0)
+        variants[ord(ch)] = record(shape, round(shape.bounds[2]) + 10)
     return normal, variants
 
 

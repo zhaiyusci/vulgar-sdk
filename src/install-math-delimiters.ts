@@ -50,7 +50,7 @@ interface Fraction {
 interface SpacingNode {
   kind:string;
   attributes:{get(key:string):unknown};
-  parent:{childNodes:SpacingNode[]};
+  parent:SpacingNode;
   childNodes:SpacingNode[];
   coreMO():SpacingNode;
   getText?():string;
@@ -125,6 +125,28 @@ function dinishThinSpace({node,font,bbox}:SpacedNode):number {
   return /^[∫∬∭∮∯∰∱∲∳⨌]$/.test(operator.coreMO().getText?.()??'')?1.5/18:bbox.L;
 }
 
+const primeMarks=/^[′″‴⁗‵‶‷]+$/;
+const primeGroups=new Set(['mrow','inferredMrow','TeXAtom','mstyle','mpadded']);
+function onlyPrimes(node:SpacingNode):boolean {
+  if(primeGroups.has(node.kind))return !!node.childNodes.length && node.childNodes.every(onlyPrimes);
+  return primeMarks.test(node.getText?.()??'');
+}
+
+// Only a leading mark in a superscript needs a lower glyph. In x^{y′},
+// for example, the prime belongs to the y and stays at its normal height.
+function startsSuperscript(node:SpacingNode):boolean {
+  while(primeGroups.has(node.parent?.kind)){
+    for(const sibling of node.parent.childNodes){
+      if(sibling===node)break;
+      if(!onlyPrimes(sibling))return false;
+    }
+    node=node.parent;
+  }
+  const parent=node.parent;
+  return (parent?.kind==='msup' && parent.childNodes[1]===node) ||
+    (parent?.kind==='msubsup' && parent.childNodes[2]===node);
+}
+
 // An explicit mathvariant (notably \boldsymbol) normally takes precedence
 // over the AMS variantForm flag. Keep both dimensions for DINish. Where
 // \not appends U+0338 to a relation with a native alternate, use that
@@ -141,8 +163,28 @@ function installDinishVariants(factory:OutputFactory):void {
       override getVariant(){
         super.getVariant();
         const text=this.node.getText();
-        if(!this.node.getProperty('variantForm') && !(text.endsWith('\u0338') && negated.has(text.slice(0,-1))))return;
+        // TeX gives both standalone \prime and the apostrophe in f' the
+        // variantForm flag. Keep unraised primes in the ordinary font.
+        if(primeMarks.test(text)){
+          if(!startsSuperscript(this.node)){
+            this.variant=this.variant.includes('bold')?'bold':'normal';
+            return;
+          }
+        }else if(!this.node.getProperty('variantForm') && !(text.endsWith('\u0338') && negated.has(text.slice(0,-1)))){
+          return;
+        }
         this.variant=this.variant.includes('bold')?'-dinish-bold-variant':'-tex-variant';
+      }
+      override getTeXSpacing(isTop:boolean,hasSpacing:boolean){
+        super.getTeXSpacing(isTop,hasSpacing);
+        // The editor keeps separate caret targets for \prime\prime. Match
+        // the pitch of the single double/triple/quadruple glyph used by TeX.
+        if(hasSpacing || this.node.getText()!=='′' || !this.variant.endsWith('-variant'))return;
+        const row=this.node.parent.childNodes;
+        if(row.length<2 || row.length>4 || row[0]===this.node || !row.every(n=>n.getText?.()==='′'))return;
+        const compound='′″‴⁗'.charCodeAt(row.length-1);
+        const width=(code:number)=>this.font.getChar(this.variant,code)[2];
+        this.bbox.L=(width(compound)-row.length*width(0x2032))/(row.length-1);
       }
       override remapChars(chars:number[]){
         // The TeX parser creates two text children. Semantic enrichment
@@ -201,6 +243,18 @@ function installDinishVariants(factory:OutputFactory):void {
 function installDinishSpacing(factory:OutputFactory):void {
   installDinishVariants(factory);
   installDinishCalligraphicLayout(factory);
+  // In radicals and denominators, ordinary exponents sit lower. A prime
+  // alone still needs to line up with the top of the letter it modifies.
+  type Sup=SpacedNode & {getU():number;scriptChild:SpacedNode;font:{params:{sup2:number}}};
+  for(const kind of ['msup','msubsup']){
+    const Base=factory.getNodeClass(kind) as new(...args:never[])=>Sup;
+    factory.setNodeClass(kind,class extends Base {
+      override getU(){
+        const shift=super.getU(),min=this.font.params.sup2;
+        return shift<min && onlyPrimes(this.scriptChild.node)?min:shift;
+      }
+    });
+  }
   for(const kind of ['munder','mover','munderover'] as const){
     const Base=factory.getNodeClass(kind);
     factory.setNodeClass(kind,class extends Base {
