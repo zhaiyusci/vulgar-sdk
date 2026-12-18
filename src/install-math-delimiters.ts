@@ -344,7 +344,10 @@ export function installMathFontLayout(output:unknown,font:MathFont):void {
     if(name==='SVG')installDinishSvgOperatorScale(factory);
   }
   if(name==='CHTML'){
-    if(font==='mathjax-dinish')installDinishUnderLayout(factory);
+    if(font==='mathjax-dinish'){
+      installDinishScriptLayout(factory);
+      installDinishUnderLayout(factory);
+    }
     const FractionBase=factory.getNodeClass('mfrac');
     factory.setNodeClass('mfrac',class extends FractionBase {
       override makeFraction(display:boolean,thickness:number){
@@ -427,6 +430,25 @@ function installDinishCalligraphicLayout(factory:OutputFactory):void {
       const [h,d,w,options]=glyph;
       if(!options.ic || /^.$/u.test(this.node.getText()))return glyph;
       return [h,d,w+options.ic,{...options,ic:0}];
+    }
+  });
+}
+
+// A prime above a subscript has negative depth. CSS clamps its padding
+// to zero, so the script stack would count the same gap twice. Adjust
+// only the CHTML spacer, preserving MathJax's cached baseline shifts.
+function installDinishScriptLayout(factory:OutputFactory):void {
+  type Box=Dimensions & {rscale:number};
+  type Scripts=SpacedNode & {
+    subChild:{getOuterBBox():Box};
+    supChild:{getOuterBBox():Box};
+    getUVQ(sub?:Box,sup?:Box):number[];
+  };
+  const Base=factory.getNodeClass('msubsup') as new(...args:never[])=>Scripts;
+  factory.setNodeClass('msubsup',class extends Base {
+    override getUVQ(sub=this.subChild.getOuterBBox(),sup=this.supChild.getOuterBBox()){
+      const [u,v,gap]=super.getUVQ(sub,sup);
+      return [u,v,gap+Math.min(0,sup.d)*sup.rscale+Math.min(0,sub.h)*sub.rscale];
     }
   });
 }

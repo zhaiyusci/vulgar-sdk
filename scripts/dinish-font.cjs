@@ -89,6 +89,8 @@ function installAlphabets(Font, tables, gaps, families, ruleStyles) {
   }
   if (!ruleStyles) return;
   ruleStyles(Font.defaultStyles, 'DINISH', Font.defaultParams);
+  // MathJax's default CHTML padding assumes a 0.05em script space.
+  Font.defaultStyles['mjx-math.DINISH-N mjx-script'] = {'padding-right': Font.defaultParams.scriptspace + 'em'};
   for (const suffix of families) {
     const name = 'MJX-DINISH-' + suffix;
     Font.defaultStyles['.DINISH-' + suffix] = {'font-family': 'MJX-DINISH-ZERO, ' + name};

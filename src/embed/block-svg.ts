@@ -57,7 +57,8 @@ async function renderFormula(stage:HTMLElement,request:BlockFormulaRequest):Prom
   // MathJax's full-width display output uses CSS-pixel top-level coordinates,
   // with percentage-width nested viewports for the body and equation labels.
   // Resolve those viewports while connected to the actual measured layout.
-  if(!svg.hasAttribute('viewBox')){
+  const nativeBox=svg.hasAttribute('viewBox');
+  if(!nativeBox){
     const {width:svgWidth,height}=svg.getBoundingClientRect();
     for(const child of svg.querySelectorAll<SVGSVGElement>('svg[data-table],svg[data-labels]')){
       child.setAttribute('width',String(child.width.baseVal.value));
@@ -90,7 +91,8 @@ async function renderFormula(stage:HTMLElement,request:BlockFormulaRequest):Prom
   const unit=Math.min(svg.width.baseVal.value/bounds.width,svg.height.baseVal.value/bounds.height);
   if(!Number.isFinite(unit)||unit<=0||bounds.width<=0||bounds.height<=0)throw Error('Invalid block formula SVG dimensions.');
   for(const attr of ['width','height','style','role','focusable'])svg.removeAttribute(attr);
-  return {svg:new XMLSerializer().serializeToString(svg),width:bounds.width*unit,height:bounds.height*unit};
+  const inlineBox=nativeBox&&!display?{y:bounds.y,width:bounds.width,height:bounds.height}:undefined;
+  return {svg:new XMLSerializer().serializeToString(svg),width:bounds.width*unit,height:bounds.height*unit,inlineBox};
 }
 
 Object.assign(window,{renderBlockFormulas});

@@ -148,6 +148,50 @@ async function checkRenderer(page, saved) {
   assert.deepEqual(await labels(wide), ['', '(9)', '(10)']);
 }
 
+async function checkInlineBaselines(page) {
+  const results = await page.evaluate(async () => {
+    const editor = window.vulgarEditor;
+    const formula = (id, texExpression) => ({type: 'inline_equation', id, texExpression, children: [{text: ''}]});
+    const documentJson = JSON.stringify({version: 1, value: [{type: 'p', children: [
+      {text: 'If '}, formula('long', "C_1=NP(2\\pi\\tau m)^{D/2} C_1'"),
+      {text: ', and '}, formula('short', "C_1'"), {text: ' or '}, formula('prime', "C'"), {text: '.'},
+    ]}]});
+    const rows = [];
+    for (const mathFont of ['mathjax-dinish', 'mathjax-noto']) {
+      editor.loadBlock({layoutWidthPt: 720, paddingPt: 10, fontSize: 18, mathFontSize: 24,
+        bodyFont: 'Arial', mathFont, document: documentJson});
+      await editor.settle();
+      const {vectorScene: {items}} = await editor.exportVectorBlock();
+      const text = items.find(item => item.text?.includes('and'));
+      const live = document.querySelectorAll('#plateMount .inline-formula mjx-math');
+      const metrics = items.filter(item => item.kind === 'svg').map((item, i) => {
+        const svg = new DOMParser().parseFromString(item.svg, 'image/svg+xml').documentElement;
+        const {y, width, height} = svg.viewBox.baseVal;
+        const em = parseFloat(getComputedStyle(live[i]).fontSize) * 0.75;
+        return {baseline: item.y - y * item.height / height, em,
+          horizontal: item.width * 1000 / width, vertical: item.height * 1000 / height,
+          advance: live[i].getBoundingClientRect().width * 0.75, width: item.width,
+          prime: live[i].querySelector('.mjx-c2032')?.getBoundingClientRect().top};
+      });
+      rows.push({mathFont, baseline: text.y, metrics});
+    }
+    return rows;
+  });
+  for (const {mathFont, baseline, metrics} of results) {
+    assert.equal(metrics.length, 3);
+    for (const item of metrics) {
+      assert.ok(Math.abs(item.baseline - baseline) < 0.03, mathFont + ' inline baseline');
+      assert.ok(Math.abs(item.horizontal - item.em) < 0.01, mathFont + ' horizontal scale');
+      assert.ok(Math.abs(item.vertical - item.em) < 0.01, mathFont + ' vertical scale');
+    }
+    if (mathFont === 'mathjax-dinish') {
+      const [, stacked, single] = metrics;
+      assert.ok(Math.abs(stacked.prime - single.prime) < 0.1, 'A subscript must not lift the prime');
+      assert.ok(Math.abs(stacked.advance - stacked.width) < 0.05, 'DINish script advance');
+    }
+  }
+}
+
 async function main() {
   const server = createDemoServer();
   let browser;
@@ -168,6 +212,7 @@ async function main() {
     await page.waitForFunction(() => window.vulgarEditor?.exportVectorBlock);
     const saved = await checkEditor(page);
     await checkRenderer(page, saved);
+    await checkInlineBaselines(page);
     assert.deepEqual(errors, []);
     console.log('Passed block vector checks for mixed layout, colors, numbering, zoom, fonts and off-screen rendering.');
   } finally {
