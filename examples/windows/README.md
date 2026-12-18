@@ -6,6 +6,8 @@
 
 在内容块的同一行插入 `NP(2\pi\tau m)^{D/2} C_1'` 和 `C_1'` 两个行内公式，中间输入正文 “and”。导出 SVG 后，两处 `C` 应该等高，且与正文基线对齐。
 
+将一段正文设为两端对齐，在两个行内公式之间输入 “so”，再调整内容块宽度，让这个词出现在段落的非末行。导出 SVG 后，对照编辑器检查 “so” 的字宽、两侧间距与整段换行。
+
 在单公式模式中选择 DINish Math SemiCondensed、Lete Sans Math 或 Noto Sans Math，输入 `\mathcal{Algebra} \quad \mathscr{Algebra}` 对比两套花体。输入 `\mathbfcal{Graph} \quad \mathbfscr{Graph}` 可对比粗体。
 
 窗口顶部可以切换「内容块」和「单公式」。单公式示例以 `E=mc^2` 打开，可以编辑并保存为 `.vulgar-math`，下次通过「打开」继续编辑。运行 `VulgarDemo.exe --formula` 可直接进入单公式模式。
