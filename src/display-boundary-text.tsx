@@ -20,9 +20,11 @@ export function DisplayBoundaryText({attributes,children,text}:RenderTextProps){
       const after=previous?.matches('.math-block-node');
       const formula=after?previous:next?.matches('.math-block-node')?next:null;
       if(!formula){setPosition(undefined);return;}
-      const edge=formula.querySelector(after?'.boundary-end':'.boundary-start');
+      // Anchor to the actual first/last line. Inserting phantom letters and
+      // kerns into the TeX to locate these points changes the line breaks.
       const math=formula.querySelector('mjx-math');
-      const target=edge||math||formula;
+      const rows=math?.querySelectorAll('.math-region:not(.math-region .math-region)');
+      const target=rows?.length?rows[after?rows.length-1:0]:math||formula;
       const box=target.getBoundingClientRect();
       const container=element.offsetParent as HTMLElement|null;
       if(!container)return;

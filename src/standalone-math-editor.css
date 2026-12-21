@@ -48,7 +48,9 @@ button:focus-visible,select:focus-visible,textarea:focus-visible { outline:2px s
 .formula-canvas { display:flex; flex-direction:column; min-width:0; min-height:0; background:var(--formula-workspace); }
 #preview { display:flex; position:relative; flex:1; min-height:0; min-width:0; padding:20px; overflow:auto; }
 .formula-sheet {
-  flex:none; width:min(100%,var(--vn-embed-width,720pt)); margin:auto; padding:24px;
+  --sheet-padding:24px;
+  flex:none; width:min(100%,calc(var(--vn-embed-width,720pt) + 2 * var(--sheet-padding)));
+  margin:auto; padding:var(--sheet-padding);
   background:var(--app-surface); outline:1px solid #b9c5d5; box-shadow:0 1px 3px #17355119;
 }
 #textFlow {
@@ -111,7 +113,7 @@ button:focus-visible,select:focus-visible,textarea:focus-visible { outline:2px s
 .inline-formula.display-formula { display:block; max-width:none; margin:.25em 0; text-align:center; overflow-x:auto; overflow-y:hidden; padding:.15em 0; }
 .inline-formula.flow-selected { background:var(--app-hover); outline:1px solid var(--app-hover-border); }
 .inline-formula mjx-root { position:relative; z-index:1; }
-.math-region,.math-item,.math-boundary { cursor:text; }
+.math-region,.math-item { cursor:text; }
 .math-selected { background:rgba(36,110,194,.2); }
 .math-active-region { background:rgba(36,110,194,.065); box-shadow:0 2px 0 rgba(36,110,194,.45); border-radius:2px; }
 .math-placeholder { outline:1px dashed #9aa9bb; outline-offset:1px; border-radius:1px; min-height:.65em; min-width:.4em; }
@@ -203,7 +205,7 @@ button:focus-visible,select:focus-visible,textarea:focus-visible { outline:2px s
   .formula-workspace.math-panel-hidden { grid-template-rows:minmax(0,1fr); }
   #mathPanel { border-left:0; border-top:1px solid #dbe3eb; }
   #preview { padding:12px; }
-  .formula-sheet { padding:16px; }
+  .formula-sheet { --sheet-padding:16px; }
   .formula-file-name { max-width:180px; }
 }
 @media(pointer:coarse) { .structure-card.compact-card { width:36px; height:36px; } }

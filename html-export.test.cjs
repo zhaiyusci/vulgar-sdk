@@ -230,6 +230,6 @@ test('exported formulas use native MathJax menus without a custom source dialog 
  assert.equal(doc.querySelectorAll('script').length,2);assert.equal(doc.querySelector('script').textContent.includes('notExecuted()'),false);
  const nonce=doc.querySelector('script').getAttribute('nonce');assert.match(nonce,/^[a-f0-9]{32}$/);assert.ok(doc.querySelector('meta[http-equiv]').content.includes("script-src 'nonce-"+nonce+"'"));
  assert.match(doc.querySelector('script[src]').src,/mathjax@4\.1\.3\/tex-chtml\.js$/);
- assert.equal(doc.querySelector('dialog,[data-reader-source],[data-formula-source],[contenteditable],.math-placeholder,.math-boundary,.math-caret'),null);
+ assert.equal(doc.querySelectorAll('dialog,[data-reader-source],[data-formula-source],[contenteditable],.math-placeholder,.math-boundary,.math-caret').length,0);
  assert.doesNotMatch(doc.querySelector('main').textContent,/□/);assert.equal(h.root.outerHTML,before);
 });

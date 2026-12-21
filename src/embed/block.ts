@@ -280,7 +280,12 @@ if(renderer){
     },
     async print(layout:PrintLayout,options?:PrintRenderOptions){
       checkReady();
-      return session.print(layout,{...options,textColor:options?.textColor??style.color});
+      return session.print(layout,{
+        ...options,
+        textColor:options?.textColor??style.color,
+        lineSpacing:options?.lineSpacing??style.lineSpacing,
+        paragraphSpacing:options?.paragraphSpacing??'compact',
+      });
     },
     isDirty:()=>!!invalid||styleKey(style)!==baseline||session.isDirty(),
     text:(text:string)=>loadBlock({...context,...style,equationNumberPending:!!numberingWait,document:JSON.stringify({version:1,value:[{type:'p',children:[{text}]}]})}),

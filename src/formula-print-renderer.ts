@@ -11,6 +11,8 @@ export function renderFormulaPrintHtml(document:Document,{source,display,numbere
   const intrinsic=!!standaloneMathEnvironmentBounds(source),block=display||intrinsic;
   const root=document.createElement('div'),formula=document.createElement('span');
   root.className='document-zoom-surface';
+  // The single-formula sheet centres both inline and display math.
+  root.style.textAlign='center';
   if(mathFont)root.dataset.mathFont=mathFont;
   formula.className=block?'inline-formula display-formula':'inline-formula';
   root.append(formula);

@@ -4,7 +4,7 @@
 import {mathFontBase,mathFontOrDefault,mathFonts,type MathFont} from './mathjax-font-assets';
 import type {OutputFont} from './mathjax-font-types';
 import {installUnicodeFontVariants} from './mathjax-unicode-fonts';
-import {installMathFontLayout} from './install-math-delimiters';
+import {installMathLayout} from './mathjax-layout';
 import {installDinishInput} from './dinish-tex-input';
 import {bindMhchemArrows,type MhchemFont} from './mathjax-mhchem-arrows';
 
@@ -72,7 +72,7 @@ async function switchFont(runtime:Runtime,state:FontState,font:MathFont,doc:Docu
     Object.assign(settings,{font:'['+font+']',fontData,dynamicPrefix:'['+font+']/'+mode+'/dynamic'});
     if(mode==='chtml')settings.fontURL=base+'/chtml/woff2';
     next=startup.getOutputJax();next.setAdaptor(startup.document.adaptor);next.initialize();
-    installMathFontLayout(next,font);
+    installMathLayout(next,font);
     if(font==='mathjax-dinish')installDinishInput(runtime);
   }
   startup.document.outputJax=startup.output=next;

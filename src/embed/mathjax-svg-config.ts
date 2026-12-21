@@ -1,4 +1,5 @@
 import {installUnicodeFonts} from '../mathjax-unicode-fonts';
+import {installMathLayout,mathLinebreaks} from '../mathjax-layout';
 import {installMathDelimiters} from '../install-math-delimiters';
 import {bindMhchemArrows} from '../mathjax-mhchem-arrows';
 import {installUnnumberedTags,mathJaxTags} from '../mathjax-unnumbered-tags';
@@ -9,7 +10,7 @@ const local=(name:string)=>new URL('vendor/'+name,document.baseURI).href;
 const block=location.pathname.endsWith('/block-svg.html');
 const configuration={
   output:{font:'[mathjax-newcm]',fontExtensions:[local('mathjax-bboldx')],linebreaks:{inline:false},
-    ...(block?{unknownFamily:'Times New Roman, SimSun, serif',mtextInheritFont:true}:{})},
+    ...(block?{...mathLinebreaks(),unknownFamily:'Times New Roman, SimSun, serif',mtextInheritFont:true}:{})},
   svg:{fontCache:block?'local':'none',dynamicPrefix:'[mathjax-newcm]/svg/dynamic'},
   loader:{paths:{
     'mathjax-newcm':local('mathjax-newcm'),
@@ -26,6 +27,7 @@ const configuration={
       installMathDelimiters(MathJax._);
       if(!equationNumberingEnabled)installUnnumberedTags(MathJax._);
       MathJax.startup.defaultReady();
+      if(block)installMathLayout(MathJax.startup.output,'mathjax-newcm');
       bindMhchemArrows(MathJax.startup.output?.font);
     },
     pageReady:()=>MathJax.startup.defaultPageReady(),

@@ -9,6 +9,8 @@ export interface RenderedFormula {
   readonly firstNumber:number;
   readonly containerWidthPx:number;
   readonly mathFont:string;
+  /** Per-formula text advances for the block SVG renderer, in math ems. */
+  readonly textMetrics?:MathJaxTextMetrics;
 }
 /** The only document operations the formula component can invoke. */
 export interface MathDocumentAdapter {

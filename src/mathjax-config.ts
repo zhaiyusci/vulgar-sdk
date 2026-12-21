@@ -1,5 +1,6 @@
 import {installUnicodeFonts} from './mathjax-unicode-fonts';
-import {installMathDelimiters,installMathFontLayout} from './install-math-delimiters';
+import {installMathLayout,mathLinebreaks} from './mathjax-layout';
+import {installMathDelimiters} from './install-math-delimiters';
 import {bindMhchemArrows} from './mathjax-mhchem-arrows';
 import {installUnnumberedTags,mathJaxTags} from './mathjax-unnumbered-tags';
 import {equationNumberingEnabled} from './host-features';
@@ -9,7 +10,7 @@ import {mathJaxExtensionLoads,mathJaxTexPackages,mathJaxDisabledTexPackages,math
 applyColorScheme(readColorScheme());
 const enabledLetterFonts=['bboldx'];
 window.MathJax={
-  output:{fontExtensions:enabledLetterFonts.map(name=>'https://cdn.jsdelivr.net/npm/@mathjax/mathjax-'+name+'-font-extension@4.1.3')},
+  output:{...mathLinebreaks(),fontExtensions:enabledLetterFonts.map(name=>'https://cdn.jsdelivr.net/npm/@mathjax/mathjax-'+name+'-font-extension@4.1.3')},
   options:{enableMenu:false,enableSpeech:false,enableBraille:false,enableExplorer:false,enableExplorerHelp:false,renderActions:{explorable:[],attachSpeech:[]}},
   loader:{paths:Object.fromEntries(['bboldx'].map(name=>['mathjax-'+name+'-extension','https://cdn.jsdelivr.net/npm/@mathjax/mathjax-'+name+'-font-extension@4.1.3'])),load:mathJaxExtensionLoads},
   tex:{packages:{'[+]':mathJaxTexPackages,'[-]':mathJaxDisabledTexPackages},require:mathJaxRequireOptions,textmacros:{packages:{'[+]':['textcomp']}},tags:mathJaxTags('cases',equationNumberingEnabled),mathStyle:'TeX',mathStyleGreekLC:true,mathStyleMathAlphabets:true},
@@ -19,7 +20,7 @@ window.MathJax={
     if(!equationNumberingEnabled)installUnnumberedTags(MathJax._);
     MathJax.startup.defaultReady();
     bindMhchemArrows(MathJax.startup.output?.font);
-    installMathFontLayout(MathJax.startup.output,'mathjax-newcm');
+    installMathLayout(MathJax.startup.output,'mathjax-newcm');
   },pageReady:()=>MathJax.startup.defaultPageReady().then(()=>{
     window.ready=true;
     window.dispatchEvent(new Event('mathjax-ready'));

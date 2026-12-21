@@ -151,7 +151,8 @@ export async function cloneExportContent(root:HTMLElement,options:HtmlExportOpti
   // A blank paragraph owns its line break and font-size wrapper. Empty
   // insertion points beside a display formula belong to the editing UI.
   for(const leaf of clone.querySelectorAll('[data-empty-text="true"]')){
-    if(!block||leaf.previousElementSibling?.matches('.math-block-node')||leaf.nextElementSibling?.matches('.math-block-node'))leaf.remove();
+    if(leaf.previousElementSibling?.matches('.math-block-node')||leaf.nextElementSibling?.matches('.math-block-node')||
+      (!block&&!leaf.querySelector('br')))leaf.remove();
     else leaf.removeAttribute('data-empty-text');
   }
   clone.querySelectorAll(editOnly).forEach(element=>element.remove());

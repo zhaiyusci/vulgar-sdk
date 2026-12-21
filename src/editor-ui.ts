@@ -277,6 +277,9 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     layout.disabled=!formula.isConnected||!!intrinsic;layout.value=intrinsic||flow?.isDisplay(formula)?'display':'inline';
     layout.title=intrinsic?t('This environment defines its own display layout and numbering.'):'';
       if(defaultSource)defaultSource.button.disabled=!formula.isConnected||!!flow?.readOnly;
+    scheduleRender();
+  }
+  function scheduleRender(){
     revision++;
     if (!scheduled) {
       scheduled = true;
@@ -681,8 +684,9 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     for(const element of decorated)element.classList.remove('math-active-region','math-selected');
     decorated=[];
     if(!editing||disposed){caret.hidden=true;return;}
-    const region=formula.querySelector<HTMLElement>('.region-'+model.cursor.region);
-    if(region){region.classList.add('math-active-region');decorated.push(region);}
+    for(const region of formula.querySelectorAll<HTMLElement>('.region-'+model.cursor.region)){
+      region.classList.add('math-active-region');decorated.push(region);
+    }
     const [start,end]=model.range;
     for(let index=start;index<end;index++){
       const item=formula.querySelector<HTMLElement>(`.item-${model.cursor.region}-${index}`);
@@ -692,10 +696,13 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
   }
   function positionCaret(){
     if(!editing||disposed||!formula.isConnected){caret.hidden=true;return;}
-    const region=formula.querySelector<HTMLElement>('.region-'+model.cursor.region);
-    if(!region){caret.hidden=true;return;}
     const next=formula.querySelector<HTMLElement>(`.item-${model.cursor.region}-${model.cursor.offset}`);
     const previous=model.cursor.offset?formula.querySelector<HTMLElement>(`.item-${model.cursor.region}-${model.cursor.offset-1}`):null;
+    // MathJax repeats the region wrapper on each line. Probe the baseline
+    // of the fragment containing the insertion point, including at the end.
+    const selector='.region-'+model.cursor.region;
+    const region=(next??previous)?.closest<HTMLElement>(selector)??formula.querySelector<HTMLElement>(selector);
+    if(!region){caret.hidden=true;return;}
     const empty=region.querySelector<HTMLElement>('.math-placeholder');
     const reference=next??previous??empty??region,rect=reference.getBoundingClientRect();
     const number=(value:string)=>Number.parseFloat(value)||0;
@@ -733,6 +740,23 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     // Exports share the in-flight repaint rather than snapshotting stale math.
     return rendering??=renderCurrent().finally(()=>{rendering=undefined;});
   }
+  function formulaWidth(element:HTMLElement):number{
+    // Read the containing line's content width in unzoomed CSS pixels.
+    // The editor surface also includes page gutters, list markers and padding.
+    for(let parent=element.parentElement;parent;parent=parent.parentElement){
+      const style=window.getComputedStyle(parent);
+      if(style.display!=='inline'&&style.display!=='contents'){
+        let width=parseFloat(style.width);
+        if(style.boxSizing==='border-box'){
+          width-=parseFloat(style.paddingLeft)+parseFloat(style.paddingRight)+
+            parseFloat(style.borderLeftWidth)+parseFloat(style.borderRightWidth);
+        }
+        if(width>0)return width;
+      }
+      if(parent===elements.content)break;
+    }
+    return elements.content.clientWidth;
+  }
   async function renderCurrent() {
     let stage:HTMLDivElement|undefined;
     try {
@@ -757,7 +781,6 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
         await validateChemistry(definitions);if(disposed)return;
         definitions.clear();
         if(stage)MathJax.typesetClear([stage]);
-        const edge = (side:string) => `\\class{math-boundary boundary-${side}}{\\vphantom{Xg}\\kern0.15em}`;
         // MathJax measures inherited mtext runs using the prose family.
         const typographyKey=JSON.stringify([surface?.dataset.typeSizes,font,surface?.style.getPropertyValue('--vn-body-font')]);
         let equationNumber=equationNumberOffset??0;
@@ -769,28 +792,31 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
           const estimatedCount=numbered?intrinsic?.count??1:0;
           const label=entry.element.dataset.texLabel;
           const content=regionTex(entry.model.root,entry.model,editing&&entry.model===model);
-          // Display boundaries locate the prose caret next to a centered equation.
-          // Inline formulas use their existing box for hit testing.
-          const expression=display&&!intrinsic&&!blockEditor?edge('start')+content+edge('end'):content;
-          const source=(intrinsic?'\\[':display?`\\begin{${environment}}`:'\\(')+expression+(intrinsic?'\\]':display?`\\end{${environment}}`:'\\)');
-          const width=elements.content.clientWidth;
-          const cacheKey=typographyKey+(label||'')+`${firstNumber}:${width}:`+source;
+          const source=(intrinsic?'\\[':display?`\\begin{${environment}}`:'\\(')+content+(intrinsic?'\\]':display?`\\end{${environment}}`:'\\)');
+          const width=formulaWidth(entry.element),entryStyle=window.getComputedStyle(entry.element);
+          // A standalone sheet without a host-specified page width supports
+          // horizontal scrolling. The viewport alone is not a print measure.
+          const scrollInline=!display&&elements.content.closest('.formula-sheet')&&
+            !document.documentElement.style.getPropertyValue('--vn-embed-width');
+          const measure=scrollInline?'max-content':width+'px';
+          const cacheKey=typographyKey+(label||'')+`${firstNumber}:${measure}:${entryStyle.fontSize}:${entryStyle.fontFamily}:`+source;
           const cached=renderedSources.get(entry.element);
           if(cached?.key===cacheKey&&!definitions.active){equationNumber+=cached.count;continue;}
           if(!stage){
             stage=document.createElement('div');activeStage=stage;stage.id=idFor('renderStage');stage.className='math-render-stage';stage.setAttribute('aria-hidden','true');
             document.body.append(stage);
           }
-          MathJax.typesetClear([stage]);const entryStyle=window.getComputedStyle(entry.element);
+          MathJax.typesetClear([stage]);
           stage.style.fontSize=entryStyle.fontSize;stage.style.fontFamily=entryStyle.fontFamily;
-          stage.style.width=display?width+'px':'auto';stage.textContent=source;
+          stage.style.width=measure;stage.textContent=source;
           // Let MathJax generate the tag, seeded by this equation's document order.
           // Cursor redraws must not increment numbering; moved equations invalidate the cache.
           if(display)MathJax.texReset(firstNumber);
           // MathJax 4 caches explicit-font advances by family and character,
-          // without the size/scale used when measuring them. Re-measure code
-          // together so previous sizes cannot give punctuation a different width.
-          if(literalSource&&source.includes('math-code'))MathJax.startup.output?.unknownCache?.clear();
+          // without the size/scale used when measuring them. Isolate block
+          // labels and inherited text as well as literal source characters.
+          const metrics=MathJax.startup?.output?.unknownCache;
+          if(blockEditor||literalSource&&source.includes('math-code'))metrics?.clear();
           await MathJax.typesetPromise([stage]);if(disposed)return;
           if(rendered!==revision)break;
           const failed=stage.querySelector('mjx-merror');
@@ -804,7 +830,9 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
           }
           equationNumber+=count;
           MathJax.typesetClear([entry.element]);entry.element.replaceChildren(...stage.childNodes);
-          renderedSources.set(entry.element,{key:definitions.active?null:cacheKey,count,formula:{source,display,firstNumber,containerWidthPx:width,mathFont:font}});
+          renderedSources.set(entry.element,{key:definitions.active?null:cacheKey,count,
+            formula:{source,display,firstNumber,containerWidthPx:width,mathFont:font,
+              ...(blockEditor&&metrics?.size?{textMetrics:new Map(metrics)}:{})}});
         }
       } while (rendered !== revision);
       flow?.updateEquationNumbers?.();
@@ -842,16 +870,25 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     const prefix = 'item-' + id + '-';
     return Number([...element.classList].find(c => c.startsWith(prefix))?.slice(prefix.length));
   }
-  function hit(target:Element, x:number) {
-    if(formula.contains(target)&&!formula.classList.contains('display-formula')){
+  function hit(target:Element, x:number, y:number) {
+    if(!formula.contains(target))return null;
+    const rows=formula.querySelectorAll<HTMLElement>('.region-'+model.root.id);
+    if(rows.length<=1&&!formula.classList.contains('display-formula')){
       const box=formula.getBoundingClientRect();
       const edgeWidth=Math.min(2,box.width/4);
       if(edgeWidth>0&&x>=box.left&&x<=box.left+edgeWidth)return {id:model.root.id,offset:0};
       if(edgeWidth>0&&x<=box.right&&x>=box.right-edgeWidth)return {id:model.root.id,offset:model.root.items.length};
     }
-    const boundary=target.closest('.math-boundary');
-    if(boundary && formula.contains(boundary))return {id:model.root.id,offset:boundary.classList.contains('boundary-start')?0:model.root.items.length};
-    const regionElement = target.closest('.math-region');
+    let regionElement = target.closest('.math-region');
+    if(!regionElement&&(rows.length>1||formula.classList.contains('display-formula'))){
+      // The short last line and centred displays can leave blank space
+      // inside the formula. Resolve it on the nearest visual line.
+      let distance=Infinity;
+      for(const row of rows){
+        const rect=row.getBoundingClientRect(),dy=Math.max(rect.top-y,y-rect.bottom,0);
+        if(dy<distance){regionElement=row;distance=dy;}
+      }
+    }
     if (!regionElement || !formula.contains(regionElement)) return null;
     const id = regionId(regionElement), region = model.regions.get(id); if (!region) return null;
     const owner=model.parents.get(id)?.node;
@@ -881,7 +918,7 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     if(eventElement(event).closest('mjx-labels')){event.preventDefault();event.stopPropagation();document.dispatchEvent(new CustomEvent('edit-tex-label',{detail:target.dataset.mathId}));return;}
     if(event.button!==0){event.preventDefault();return;}
     if(target!==formula||!editing)flow?.enter(target,'end');
-    const point = hit(eventElement(event), event.clientX) || {id:model.root.id,offset:model.root.items.length};
+    const point = hit(eventElement(event), event.clientX, event.clientY) || {id:model.root.id,offset:model.root.items.length};
     event.preventDefault(); event.stopPropagation();
     const anchor = event.shiftKey && editing && model.cursor.region === point.id ? model.cursor.anchor : point.offset;
     begin(point.id, point.offset, anchor);
@@ -891,7 +928,7 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
   listen(preview,'pointermove', event => {
     if (!drag || Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 3) return;
     const target = document.elementFromPoint(event.clientX, event.clientY); if (!target) return;
-    const point = hit(target, event.clientX);
+    const point = hit(target, event.clientX, event.clientY);
     if (point?.id === drag.id) { model.setCursor(point.id, point.offset, drag.anchor); update(); }
   });
   listen(preview,'pointerup', () => { drag = null; });
@@ -1108,7 +1145,17 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
   });
   listen(window,'resize',()=>{positionInput();update();});
   if(blockEditor)listen(window,'office-view-zoom',positionInput);
-  const resizeObserver=new window.ResizeObserver(positionInput);resizeObserver.observe(preview);
+  let lastWidth:number|undefined;
+  const resizeObserver=new window.ResizeObserver(entries=>{
+    positionInput();
+    for(const entry of entries){
+      if(!flow||entry.target!==elements.content)continue;
+      const width=entry.contentRect.width;
+      if(lastWidth!==undefined&&width!==lastWidth)scheduleRender();
+      lastWidth=width;
+    }
+  });
+  resizeObserver.observe(preview);
   const notifyLoadFailure=()=>{if(!disposed)error.textContent=t('MathJax 加载失败，请检查网络连接。');};
   listen(window,'mathjax-ready',()=>render());
   const startupTimer=window.setTimeout(() => { if (!disposed&&!window.ready) error.textContent = t('MathJax 尚未就绪，请检查网络连接。'); }, 10000);
@@ -1133,12 +1180,17 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
       });
       await render();
       if(lastRenderFailure!==undefined)throw lastRenderFailure;
+      // The first paint after a font change can still use fallback metrics.
+      // settle() must expose the final baseline to screenshot/layout callers.
+      await document.fonts?.ready;
+      positionInput();
     }
   };
   function connect(adapter:MathDocumentAdapter):void {
     if(disposed)throw Error('The formula editor is no longer mounted.');
     if(flow&&flow!==adapter)throw Error('The formula editor is already connected.');
     flow=adapter;
+    resizeObserver.observe(elements.content);
     const initial=flow.entries()[0];if(initial){formula=initial.element;formula.id=formulaId;model=initial.model;}
     update();
   }

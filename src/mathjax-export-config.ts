@@ -1,5 +1,6 @@
 import {installUnicodeFonts} from './mathjax-unicode-fonts';
-import {installMathDelimiters,installMathFontLayout} from './install-math-delimiters';
+import {installMathDelimiters} from './install-math-delimiters';
+import {installMathLayout,mathLinebreaks,typesetAtLineWidth} from './mathjax-layout';
 import {installDinishInput} from './dinish-tex-input';
 import {bindMhchemArrows} from './mathjax-mhchem-arrows';
 import {installUnnumberedTags,mathJaxTags} from './mathjax-unnumbered-tags';
@@ -13,7 +14,7 @@ const font=mathFontOrDefault(document.querySelector('[data-math-font]')?.getAttr
 const fontBase=mathFontBase(font,document);
 const configuration={
   chtml:{font:'['+font+']',fontURL:fontBase+'/chtml/woff2',dynamicPrefix:'['+font+']/chtml/dynamic'},
-  output:{font,fontExtensions:['https://cdn.jsdelivr.net/npm/@mathjax/mathjax-bboldx-font-extension@4.1.3']},
+  output:{...mathLinebreaks(),font,fontExtensions:['https://cdn.jsdelivr.net/npm/@mathjax/mathjax-bboldx-font-extension@4.1.3']},
   loader:{
     paths:{[font]:fontBase,'mathjax-bboldx-extension':'https://cdn.jsdelivr.net/npm/@mathjax/mathjax-bboldx-font-extension@4.1.3'},
     load:['ui/menu',...mathJaxExtensionLoads],
@@ -33,7 +34,7 @@ const configuration={
       if(!equationNumberingEnabled)installUnnumberedTags(MathJax._);
       MathJax.startup.defaultReady();
       bindMhchemArrows(MathJax.startup.output?.font);
-      installMathFontLayout(MathJax.startup.output,font);
+      installMathLayout(MathJax.startup.output,font);
       if(font==='mathjax-dinish')installDinishInput(MathJax);
     },
     pageReady:async()=>{
@@ -42,7 +43,7 @@ const configuration={
       if(!elements.length)return;
       const fallback=elements.map(element=>Array.from(element.childNodes,node=>node.cloneNode(true)));
       elements.forEach(element=>{element.textContent=element.dataset.exportMathSource??'';});
-      try{await MathJax.typesetPromise(elements);}catch(error){
+      try{await typesetAtLineWidth(elements,()=>MathJax.typesetPromise(elements));}catch(error){
         MathJax.typesetClear(elements);
         elements.forEach((element,index)=>element.replaceChildren(...fallback[index]));
         throw error;

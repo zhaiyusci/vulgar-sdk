@@ -45,7 +45,7 @@
     "typecheck": "tsc --noEmit",
     "test": "npm run build && node --test --test-concurrency=2 \"*.test.cjs\" \"client/*.test.cjs\"",
     "demo": "node scripts/demo.cjs",
-    "test:browser": "node scripts/smoke.cjs && node scripts/block-smoke.cjs && node scripts/block-editing-smoke.cjs && node scripts/block-vector-smoke.cjs && node scripts/interaction-parity-smoke.cjs && node scripts/math-parity-smoke.cjs && node scripts/host-parity-smoke.cjs && node scripts/optional-features-smoke.cjs",
+    "test:browser": "node scripts/smoke.cjs && node scripts/block-smoke.cjs && node scripts/block-editing-smoke.cjs && node scripts/block-vector-smoke.cjs && node scripts/interaction-parity-smoke.cjs && node scripts/wysiwyg-smoke.cjs && node scripts/math-parity-smoke.cjs && node scripts/host-parity-smoke.cjs && node scripts/optional-features-smoke.cjs",
     "prepack": "npm run build"
   },
   "devDependencies": {

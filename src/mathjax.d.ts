@@ -1,3 +1,4 @@
+type MathJaxTextMetrics=Map<string,Map<string,{w:number;h:number;d:number}>>;
 interface MathJaxRuntime {
   _:import('./mathjax-font-types').FontInternals;
   startup:{
@@ -6,7 +7,7 @@ interface MathJaxRuntime {
       tags?:{allCounter:number};
       packageData?:{get(name:'color'):{model?:{userColors?:Map<string,string>}}|undefined};
     }}[];
-    output?:{unknownCache?:Map<string,unknown>;font?:import('./mathjax-mhchem-arrows').MhchemFont};
+    output?:{unknownCache?:MathJaxTextMetrics;font?:import('./mathjax-mhchem-arrows').MhchemFont};
   };
   typesetClear(elements:HTMLElement[]):void;
   texReset(start?:number):void;

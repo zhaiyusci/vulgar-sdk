@@ -31,6 +31,14 @@ async function renderFormula(stage:HTMLElement,request:BlockFormulaRequest):Prom
   if(!Object.hasOwn(mathFonts,mathFont))throw Error('Unknown vector math font.');
   MathJax.typesetClear([stage]);
   await selectMathFont(mathFont as MathFont,document);
+  // A different measured label width can change the line breaks of an
+  // entire equation. Reuse the live advances, dropping CHTML's zero-width
+  // fallback family from the font key. Keep the source cache immutable.
+  const metrics=MathJax.startup.output?.unknownCache;
+  metrics?.clear();
+  for(const [key,values] of request.textMetrics??[]){
+    metrics?.set(key.replace(/^MJX-[\w-]+-ZERO,\s*/,''),new Map(values));
+  }
   if(display)MathJax.texReset(firstNumber);
   Object.assign(stage.style,{width:`${width}px`,fontSize,fontFamily,color});
   stage.textContent=source;
