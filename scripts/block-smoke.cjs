@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 const assert = require('node:assert/strict');
-const {once} = require('node:events');
 const {chromium} = require('playwright');
-const {createDemoServer} = require('./demo.cjs');
+const {startDemoServer} = require('./demo.cjs');
 
 async function check() {
   const {mountBlockEditor,createBlockRenderer}=await import('/client/index.js');
@@ -145,10 +144,9 @@ async function check() {
   }finally{renderer.dispose();editor.dispose();mount.remove();}
 }
 async function main(){
-  const server=createDemoServer();
+  const server=await startDemoServer();
   let browser;
   try{
-    await once(server.listen(0,'127.0.0.1'),'listening');
     const origin='http://127.0.0.1:'+server.address().port;
     browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||undefined,headless:true});
     const page=await browser.newPage({viewport:{width:1440,height:940}});

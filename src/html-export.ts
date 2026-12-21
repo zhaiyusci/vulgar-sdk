@@ -4,7 +4,7 @@ import {equationNumberingEnabled} from './host-features';
 import {paperViewScale} from './block/block-geometry';
 
 export interface HtmlExportTarget {element:Element;id:string}
-export interface HtmlExportLink {element:Element;href:string}
+export interface HtmlExportLink {element:Element;href:string;equation?:'ref'|'eqref'}
 export interface HtmlExportFormula {element:Element;source:string;typesetSource?:string;firstNumber?:number}
 export interface HtmlExportOptions {
   title?:string;
@@ -109,6 +109,7 @@ export async function cloneExportContent(root:HTMLElement,options:HtmlExportOpti
     const href=staticLink(link.href,base);if(!href)continue;
     const anchor=element.tagName.toLowerCase()==='a'?element:replaceTag(element,'a');
     anchor.setAttribute('href',href);copies.set(link.element,anchor);
+    if(link.equation)anchor.setAttribute('data-print-equation-ref',link.equation);
   }
   for(const button of Array.from(clone.querySelectorAll('button.document-toc-link'))){
     const path=button.getAttribute('data-heading-path');

@@ -61,6 +61,8 @@ int main(int argc,char **argv){
         check(vn_set_block_style(ed,R"({"paddingPt":8,"fillColor":"#f4f7ff","equationNumberOffset":3})"),
               "Cannot apply block typography and frame settings.");
         const auto snapshot=take(vn_save(ed));
+        check(!vn_load(ed,R"({"version":1})") && take(vn_save(ed))==snapshot,
+              "An invalid block file replaced the current document.");
         check(vn_set_text(ed,"Replacement") && vn_load(ed,snapshot.constData()),"Block round trip failed.");
         int count=-1;
         check(vn_measure_equation_count(ed,&count) && count==2,"Independent count failed.");

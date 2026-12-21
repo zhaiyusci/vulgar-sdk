@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 const assert = require('node:assert/strict');
-const {once} = require('node:events');
 const {chromium} = require('playwright');
-const {createDemoServer} = require('./demo.cjs');
+const {startDemoServer} = require('./demo.cjs');
 
 const paragraph = (...children) => ({type:'p', children});
 const formula = display => ({
@@ -122,6 +121,9 @@ async function checkEditing(page) {
   await page.waitForFunction(()=>getComputedStyle(document.querySelector('#plateMount .inline-formula')).fontSize==='24px');
   const resized = await save();
   assert.equal(formulas(resized)[0].children[0].fontSize,'18pt');
+  // Slate can defer focus until its pending operations finish. Wait for the
+  // toolbar to return focus so the editor receives the undo shortcut.
+  await page.waitForFunction(()=>document.activeElement?.matches('[data-slate-editor]'));
   await press('Control+z');
   await page.waitForFunction(()=>getComputedStyle(document.querySelector('#plateMount .inline-formula')).fontSize==='16px');
   await press('Control+y');
@@ -163,9 +165,7 @@ async function checkEditing(page) {
 }
 
 async function main() {
-  const server = createDemoServer();
-  server.listen(0,'127.0.0.1');
-  await once(server,'listening');
+  const server = await startDemoServer();
   let browser;
   const errors = [];
   try {

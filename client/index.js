@@ -10,6 +10,10 @@ const pages = {
 };
 
 function connect(frame, api) {
+  // Removing an iframe stops its timers and resource loads. A render waiting
+  // on them may never settle, so keep its cancellation in the host realm.
+  const pending = new Set();
+  const disposed = () => new Error('The SDK frame has been disposed.');
   const handle = {
     version: api.version,
     frame,
@@ -17,6 +21,8 @@ function connect(frame, api) {
       if (!api) return;
       const active = api;
       api = null;
+      for (const reject of pending) reject(disposed());
+      pending.clear();
       try {
         active.dispose?.();
       } finally {
@@ -27,8 +33,17 @@ function connect(frame, api) {
   for (const method of Object.keys(api)) {
     if (method === 'dispose' || typeof api[method] !== 'function') continue;
     handle[method] = (...args) => {
-      if (!api) throw new Error('The SDK frame has been disposed.');
-      return api[method](...args);
+      if (!api) throw disposed();
+      const result = api[method](...args);
+      if (typeof result?.then !== 'function') return result;
+      return new Promise((resolve, reject) => {
+        if (api) pending.add(reject);
+        else reject(disposed());
+        Promise.resolve(result).then(
+          value => { pending.delete(reject); resolve(value); },
+          error => { pending.delete(reject); reject(error); },
+        );
+      });
     };
   }
   return handle;

@@ -18,7 +18,15 @@ const footnoteTypes={reference:'footnoteReference',definition:'footnoteDefinitio
   reference:typeof KEYS.footnoteReference;definition:typeof KEYS.footnoteDefinition;
 };
 
-function referenceIndex(value:Value){
+/** The last visible row is the reference target of a multiline formula.
+ * The DOM id can contain a TeX label instead of its typeset number. */
+export function renderedEquationNumber(formula:Element):string{
+  const cells=formula.querySelectorAll('mjx-labels mjx-mtd[id^="mjx-eqn:"]');
+  const label=cells[cells.length-1]?.textContent?.trim()??'';
+  return label.startsWith('(')&&label.endsWith(')')?label.slice(1,-1):label;
+}
+
+function referenceIndex(value:Value,rendered?:ReadonlyMap<string,string>){
   let equations=0,currentHeading='';
   const headings=new Map(documentOutline(value,{includeEmpty:true}).map(item=>[item.node,item]));
   const floats=floatNumbers(value),result:ReferenceTarget[]=[],editable:EndnoteItem[]=[];
@@ -45,10 +53,13 @@ function referenceIndex(value:Value){
     if(equationNumberingEnabled&&(node.type==='equation'||node.type==='inline_equation')){
       const source=String(node.texExpression??''),intrinsic=standaloneMathEnvironmentBounds(source);
       const numbered=intrinsic?intrinsic.numbered!==false:(node.type==='equation'||node.display)&&node.numbered!==false;
-      if(numbered){
+      if(numbered||node.texLabel){
         const numbering=intrinsic?equationNumbering(source):{count:1,referenceOffset:0,referenceSuffix:''};
-        if(numbering.count>0)result.push({node,path,kind:'equation',key:node.texLabel||'',number:String(equations+1+numbering.referenceOffset)+numbering.referenceSuffix,description:source});
-        equations+=numbering.count;
+        const count=numbered?numbering.count:0;
+        const inferred=count>0?String(equations+1+numbering.referenceOffset)+numbering.referenceSuffix:'';
+        const number=rendered?.get(node.id)??inferred;
+        if(number||node.texLabel)result.push({node,path,kind:'equation',key:node.texLabel||'',number,description:source});
+        equations+=count;
       }
     }
     if(Array.isArray(node.children))walk(node.children,path);
@@ -92,8 +103,8 @@ export function endnoteItems(value:Value):EndnoteItem[]{
 }
 
 /** Recompute from document order; numbers are presentation, keys are identity. */
-export function referenceTargets(value:Value):ReferenceTarget[]{
-  return referenceIndex(value).targets;
+export function referenceTargets(value:Value,rendered?:ReadonlyMap<string,string>):ReferenceTarget[]{
+  return referenceIndex(value,rendered).targets;
 }
 export interface ReferenceRename {path:number[];keys:string[]}
 /** Rename references only when their old label identifies this one target. */
@@ -110,8 +121,8 @@ export function planLabelRename(value:Value,targetPath:readonly number[],newKey:
     if(Array.isArray(node.children))walk(node.children,path);
   });walk(value,[]);return result;
 }
-export function resolveReference(value:Value,reference:ReferenceNode){
-  return resolveReferenceTargets(referenceTargets(value),reference);
+export function resolveReference(value:Value,reference:ReferenceNode,rendered?:ReadonlyMap<string,string>){
+  return resolveReferenceTargets(referenceTargets(value,rendered),reference);
 }
 
 /** Reuse one index when exporting many links from the same immutable document. */

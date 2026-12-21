@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 const assert = require('node:assert/strict');
-const {once} = require('node:events');
 const {chromium} = require('playwright');
-const {createDemoServer} = require('./demo.cjs');
+const {startDemoServer} = require('./demo.cjs');
 
 const paragraph = (text, marks = {}) => ({type: 'p', children: [{text, ...marks}]});
 const display = {
@@ -219,9 +218,7 @@ async function checkTrailingDisplay(page) {
 }
 
 async function main() {
-  const server = createDemoServer();
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
+  const server = await startDemoServer();
   let browser;
   try {
     browser = await chromium.launch({channel: process.env.BROWSER_CHANNEL || undefined, headless: true});

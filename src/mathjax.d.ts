@@ -2,7 +2,10 @@ interface MathJaxRuntime {
   _:import('./mathjax-font-types').FontInternals;
   startup:{
     defaultReady():void;defaultPageReady():Promise<void>;
-    input?:{parseOptions?:{tags?:{allCounter:number}}}[];
+    input?:{parseOptions?:{
+      tags?:{allCounter:number};
+      packageData?:{get(name:'color'):{model?:{userColors?:Map<string,string>}}|undefined};
+    }}[];
     output?:{unknownCache?:Map<string,unknown>;font?:import('./mathjax-mhchem-arrows').MhchemFont};
   };
   typesetClear(elements:HTMLElement[]):void;

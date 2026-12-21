@@ -79,6 +79,10 @@ try {
 
 Persist the string returned by `save()` as a native `.vulgar` document or a `.vulgar-math` formula. After the write succeeds, call `editor.markSaved(snapshot)` with that exact string. Later edits remain dirty. Restore the string with `editor.load(snapshot)`. The host controls file access and unsaved-change prompts.
 
+When replacing a formula in document JSON, set its `texExpression` and remove that node's old `snapshot`. The editor uses the structured snapshot for editing and the source for printing. Older files that contain only the snapshot recover the missing source when opened. Keep both fields intact when storing a document without changes.
+
+TeX macros, environments and custom colors can be used by later formulas in the same document. A new document or a separate call to `svg.formula()` starts with fresh definitions. Disposing a frame rejects its pending calls.
+
 ## Document tools
 
 The document editor supports headings, author affiliations, a table of contents, captions, labels, cross-references and endnotes. External images load from their original URLs. Insert local images for offline documents.
@@ -201,7 +205,7 @@ try {
 
 `depthPt` measures the distance from the baseline to the bottom. For a printable formula, call `renderer.formula({ latex: 'x_g' }, { widthPt: 160 })` or pass `{ nativeJson: snapshot }`. Choose the interface language at mount time with the optional `locale` setting (`'en'` or `'zh-CN'`). All factories accept `baseUrl` (default `./assets/`), `timeoutMs` (default 30000) and an optional `AbortSignal` as `signal` during startup. Each handle exposes its `frame` and an idempotent `dispose()`.
 
-For a host that requires glyph outlines, use `outlineOnly: true` on `svg.formula()`. This mode validates the SVG, unwraps links, and rejects browser font fallback and images. Supply a six-digit hex color or use the default black. In the single-formula editor, the color palette can apply or clear a background on the current selection.
+For a host that requires glyph outlines, use `outlineOnly: true` on `svg.formula()`. This mode validates the SVG, unwraps links, and rejects browser font fallback and images. If a glyph needs fallback text, the error identifies its Unicode code point. Supply a six-digit hex color or use the default black. In the single-formula editor, the color palette can apply or clear a background on the current selection.
 
 ## Build and verify
 

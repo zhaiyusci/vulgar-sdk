@@ -51,6 +51,23 @@ test('the editor waits for initialization and forwards live layout without cloni
   assert.throws(() => editor.captureLayout(() => {}), /disposed/);
 });
 
+test('dispose rejects all pending calls even when the frame stops responding', async () => {
+  const {mountDocumentEditor} = await client;
+  const host = page({vulgarEditor: {
+    version: 1, async settle() {},
+    captureLayout(capture) { return capture(); },
+    isDirty() { return false; },
+  }});
+  const editor = await mountDocumentEditor(host.doc.body);
+  assert.equal(editor.isDirty(), false);
+  const failure = new Error('layout failed');
+  await assert.rejects(editor.captureLayout(async () => { throw failure; }), error => error === failure);
+  const pending = [1,2].map(() => editor.captureLayout(() => new Promise(() => {})));
+  editor.dispose();
+  await Promise.all(pending.map(call => assert.rejects(call, /disposed/)));
+  assert.equal(host.frames.size, 0);
+});
+
 test('formula, print and SVG APIs use separate frames and resolve relative asset URLs', async t => {
   const {mountFormulaEditor, createPrintRenderer, createSvgRenderer} = await client;
   const host = page({

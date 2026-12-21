@@ -2,6 +2,7 @@
 import {equationNumberingEnabled,hostFeatures} from '../host-features';
 import {initLocale,locale} from '../i18n';
 import {createDocumentEditor,type LiveDocumentLayout} from '../document-editor-session';
+import type {PrintLayout,PrintRenderOptions} from '../print-document';
 import {blockDimensions} from '../block/block-geometry';
 import {layoutOfficeLists} from '../block/list-layout';
 import {installViewZoom} from '../block/view-zoom';
@@ -10,7 +11,7 @@ import {resetTransientUi} from '../block/reset-transient';
 import {installOfficeBridge} from '../block/office-bridge';
 import {resetBlockColors} from '../block/colors';
 import {installControls} from '../block/controls';
-import {defaults,parseStyle,readBlock,typography,type BlockSource,type BlockStyle,type BlockContext} from '../block/style';
+import {checkBlockEquationRange,defaults,parseStyle,readBlock,typography,type BlockSource,type BlockStyle,type BlockContext} from '../block/style';
 import {blockHtml} from '../block/snapshot';
 import '../block/document.css';
 import '../block/block-content.css';
@@ -158,13 +159,19 @@ for(const id of ['blockInline','blockDisplay','blockMultiline']){
     else host.insertFormula(id==='blockDisplay');
   },{signal});
 }
-function snapshot(document:string){
+function checkReady(){
   if(invalid)throw invalid;
   if(numberingWait)throw Error(numberingWait);
+}
+function snapshot(document:string){
+  checkReady();
   return {version:1 as const,kind:'document' as const,document,...style,...structuredClone(context)};
 }
 // Numbering is host context. It does not affect authored changes.
-function styleKey({equationNumberOffset,...authored}:BlockStyle){return JSON.stringify(authored);}
+function styleKey({equationNumberOffset,color,fillColor,borderColor,...authored}:BlockStyle){
+  // Native color inputs return lowercase hex, including for unchanged values.
+  return JSON.stringify([authored,color.toLowerCase(),fillColor.toLowerCase(),borderColor.toLowerCase()]);
+}
 function loadBlock(input:BlockSource){
   const next=readBlock(input);
   resetBlockColors();latexImport.reset();resetTransientUi();math.hooks.leave();
@@ -177,18 +184,22 @@ function loadBlock(input:BlockSource){
 }
 function load(json:string){
   const parsed=JSON.parse(json);
-  loadBlock(Array.isArray(parsed?.value)?{document:json}:parsed);
+  if(Array.isArray(parsed?.value))return loadBlock({document:json});
+  // Only loadBlock() can intentionally create an empty block from options.
+  // A failed file open must leave the current draft and its saved state intact.
+  if(!parsed?.document&&!(typeof parsed?.latex==='string'&&parsed.latex.trim()))throw Error('Invalid content block file.');
+  loadBlock(parsed);
 }
 async function settle(){
   await session.settle();await document.fonts.ready;
   refresh();
 }
 async function captureLayout<T>(fn:(view:LiveDocumentLayout)=>T|Promise<T>){
-  if(invalid)throw invalid;
+  checkReady();
   const start=revision;
   const check=()=>{if(start!==revision||signal.aborted)throw Error('The block changed during layout capture.');};
   return session.captureLayout(async view=>{
-    check();refresh();
+    check();checkBlockEquationRange((style.equationNumberOffset??0)+view.equationNumberCount);refresh();
     const result=await fn(view);
     check();return result;
   });
@@ -213,13 +224,10 @@ function setEquationNumberOffset(equationNumberOffset:number|null){
   style=next;setEquationNumberPending(false);schedule();
 }
 async function exportBlock(vector=false){
-  if(numberingWait)throw Error(numberingWait);
   return captureLayout(async view=>{
     const data=snapshot(view.document);
     if(view.root.querySelector('mjx-container .math-invalid-source,mjx-merror'))
       throw Error(locale==='zh-CN'?'内容块中有 MathJax 无法排版的公式。请修改其 LaTeX 后重试。':'Correct invalid formulas before exporting the block.');
-    if((style.equationNumberOffset??0)+view.equationNumberCount>2147483647)
-      throw Error('Equation numbers exceed the supported range.');
     const box=dimensions();
     if(box.heightPt>14400)throw Error('Block height exceeds 14400 pt.');
     const common={...data,...box,latex:view.latex,equationNumberCount:view.equationNumberCount};
@@ -264,9 +272,15 @@ if(renderer){
   Object.assign(window,{vulgarEditor:{...session,version:1,dispose,load,loadBlock,saveBlock,settle,
     save:()=>JSON.stringify(saveBlock()),
     markSaved(json:string){
-      const saved=readBlock(JSON.parse(json));
-      baseline=styleKey(saved.style);
+      const parsed=JSON.parse(json);
+      if(!parsed?.document)throw Error('Invalid saved content block.');
+      const saved=readBlock(parsed);
       session.markSaved(saved.document);
+      baseline=styleKey(saved.style);
+    },
+    async print(layout:PrintLayout,options?:PrintRenderOptions){
+      checkReady();
+      return session.print(layout,{...options,textColor:options?.textColor??style.color});
     },
     isDirty:()=>!!invalid||styleKey(style)!==baseline||session.isDirty(),
     text:(text:string)=>loadBlock({...context,...style,equationNumberPending:!!numberingWait,document:JSON.stringify({version:1,value:[{type:'p',children:[{text}]}]})}),

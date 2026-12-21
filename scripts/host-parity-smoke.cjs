@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 const assert=require('node:assert/strict');
-const {once}=require('node:events');
 const {chromium}=require('playwright');
-const {createDemoServer}=require('./demo.cjs');
+const {startDemoServer}=require('./demo.cjs');
 const path=require('node:path');
 const equation=texExpression=>({type:'p',children:[{text:''},
   {type:'inline_equation',display:true,numbered:true,id:'f',texExpression,children:[{text:''}]},{text:''}]});
@@ -27,6 +26,8 @@ async function checkSDK(page,origin){
       editor.loadBlock({...data,equationNumberPending:true,mathFontSize:27});
       data.metadata.custom.name='outside';
       assert(await editor.measureEquationNumberCount()===1,'Editing count');
+      await mustFail(()=>editor.print({widthPt:360}),/numbering/);
+      await mustFail(()=>editor.captureLayout(()=>true),/numbering/);
       await mustFail(()=>editor.exportVectorBlock(),/numbering/);
       await mustFail(()=>editor.save(),/numbering/);
       editor.setEquationNumberOffset(5);
@@ -42,8 +43,10 @@ async function checkSDK(page,origin){
       assert(!document.getElementById('followTextSize').hidden,'No legacy size indication');
       document.getElementById('followTextSize').click();
       assert(editor.getStyle().mathFontSize===null&&document.getElementById('followTextSize').hidden,'Restore follow');
-      editor.setFontCatalog(['Test Font','Test Font','Test (CJK)']);
+      editor.setFontCatalog(['Test Font','  Test Font','Test (CJK)','Invalid\x7fFont']);
       assert(document.querySelectorAll('#bodyFonts option').length===2,'Font catalog');
+      editor.setFontCatalog([]);
+      assert(!document.querySelector('#bodyFonts option'),'Old font catalog was not cleared');
       const changes=[];
       const off=editor.onStyleChange(style=>changes.push(style.fontSize));
       const field=document.getElementById('blockSize');
@@ -51,6 +54,42 @@ async function checkSDK(page,origin){
       field.value='22';field.dispatchEvent(new Event('input',{bubbles:true}));
       assert(changes.join()==='20','Style notification did not unsubscribe');
       editor.markSaved(saved);assert(editor.isDirty(),'Late save erased changes');
+      // A JSON file with no document used to open as an empty, clean block.
+      const draft=editor.save();
+      for(const invalid of [{},{version:1},{version:1,value:null},{kind:'document',document:''},{latex:'   '}]){
+        await mustFail(()=>editor.load(JSON.stringify(invalid)),/invalid|not a valid/i);
+        assert(editor.save()===draft&&editor.isDirty(),'Failed open replaced unsaved work');
+      }
+      editor.load(saved);
+      editor.setWidth(380);
+      await mustFail(()=>editor.markSaved(JSON.stringify({...editor.saveBlock(),document:'{}'})),/invalid|not a valid/i);
+      assert(editor.isDirty(),'A failed acknowledgement marked the new width as saved');
+      editor.load(data.document);
+      assert(editor.exportLatex().includes('x=1'),'Native document could not be reopened');
+      editor.loadBlock({...data,color:'#0A0B0C',borderColor:'#AABBCC',fillColor:'#FFEEAA'});
+      for(const size of [20,data.fontSize]){
+        field.value=String(size);field.dispatchEvent(new Event('input',{bubbles:true}));
+        assert(editor.isDirty()===(size!==data.fontSize),'Hex letter case affected dirty state');
+      }
+      editor.loadBlock({});
+      assert(!editor.isDirty()&&!editor.exportLatex(),'New blank block initialization failed');
+      const value=['a','b\\notag','c\\tag{C}','d\\nonumber','e'].map((texExpression,i)=>({
+        type:'p',children:[{text:''},{type:'inline_equation',id:'number'+i,display:true,numbered:true,
+          texExpression,children:[{text:''}]},{text:''}]}));
+      editor.loadBlock({document:JSON.stringify({version:1,value})});
+      for(const offset of [null,7,null]){
+        editor.setEquationNumberOffset(offset);
+        const start=offset??0;
+        const first=await editor.captureLayout(view=>Array.from(view.formulas.values(),item=>item.firstNumber));
+        assert(first.join()===[start,...Array(4).fill(start+1)].join(),'Suppressed or explicit tag consumed a number');
+        const block=await editor.exportBlock();
+        assert(block.equationNumberCount===2&&block.equationNumberOffset===offset,'Lost local numbering mode');
+        const print=new DOMParser().parseFromString(await editor.print({widthPt:360}),'text/html');
+        assert(print.querySelectorAll('[id="mjx-eqn:'+(start+2)+'"]').length>0,'Print skipped an automatic number');
+      }
+      editor.setEquationNumberOffset(2147483646);
+      await mustFail(()=>editor.exportBlock(),/supported range/);
+      await mustFail(()=>editor.print({widthPt:360}),/supported range/);
       editor.loadBlock(bad);
       const invalid=/invalid formulas/;
       await mustFail(()=>editor.exportBlock(),invalid);
@@ -65,6 +104,70 @@ async function checkSDK(page,origin){
     }finally{renderer.dispose()}
   },{data,bad:{document:doc([equation('\\unknowncommandxyz{1}')])}});
   assert.deepEqual(result,[1,0,336,'persist']);
+  const sizes=await page.evaluate(async()=>{
+    const {createPrintRenderer}=await import('/client/index.js');
+    const editor=window.vulgarEditor,layout={widthPt:420};
+    const value=[9,18,27,36].map((size,i)=>({type:'p',children:[{text:'A'},
+      {type:'inline_equation',id:'term'+i,texExpression:'C_1^\\prime + \\text{abc}',
+        children:[{text:'',fontSize:size+'pt',...(i?{color:'#ee1234'}:{})}]},{text:'B'}]}));
+    editor.loadBlock({bodyFont:'Arial',mathFont:'mathjax-dinish',layoutWidthPt:420,color:'#154f68',
+      document:JSON.stringify({version:1,value})});
+    const metrics=root=>Array.from(root.querySelectorAll('.inline-formula'),element=>{
+      const style=root.ownerDocument.defaultView.getComputedStyle(element);
+      return [style.fontSize,style.color,element.querySelector('mjx-math').getBoundingClientRect().width];
+    });
+    const live=await editor.captureLayout(view=>metrics(view.root));
+    const printMetrics=async options=>{
+      const frame=document.createElement('iframe');
+      try{
+        const html=await editor.print(layout,options);
+        await new Promise(resolve=>{frame.onload=resolve;frame.srcdoc=html;document.body.append(frame)});
+        await frame.contentDocument.fonts.ready;
+        return metrics(frame.contentDocument.body);
+      }finally{frame.remove()}
+    };
+    const print=await createPrintRenderer({baseUrl:'/assets/'});
+    try{
+      const printed=await printMetrics();
+      const override=await printMetrics({textColor:'#609824'});
+      const documentSizes=()=>print.captureDocument(editor.saveBlock().document,layout,{},view=>
+        metrics(view.root).map(row=>row[0]));
+      const local=await documentSizes();
+      editor.setStyle({mathFontSize:15});
+      const fixed=await documentSizes();
+      // A pre-source document contains an editable formula snapshot only.
+      const old=JSON.parse(editor.saveBlock().document);
+      old.value.forEach((paragraph,i)=>{
+        const term=paragraph.children.find(child=>child.type==='inline_equation');
+        if(i===0)delete term.texExpression;
+        if(i===1)term.texExpression='';
+        if(i===2)term.texExpression='  ';
+      });
+      const native=JSON.stringify(old);
+      editor.load(native);
+      const saved=editor.save();
+      editor.load(saved);
+      const terms=JSON.parse(editor.saveBlock().document).value.map(paragraph=>
+        paragraph.children.find(child=>child.type==='inline_equation').texExpression);
+      if(editor.isDirty()||terms.some(term=>!term?.includes('abc'))||terms[3]!==old.value[3].children[1].texExpression)
+        throw Error('Snapshot recovery did not preserve the source and saved state');
+      for(const output of [await editor.print(layout),await print.document(native,layout)]){
+        const result=new DOMParser().parseFromString(output,'text/html');
+        if(result.querySelectorAll('.inline-formula mjx-msubsup').length!==4)
+          throw Error('A legacy formula disappeared from print output');
+      }
+      return {live,printed,local,fixed,override};
+    }finally{print.dispose()}
+  });
+  assert.deepEqual(sizes.local,['12px','24px','36px','48px']);
+  assert.deepEqual(sizes.fixed,Array(4).fill('20px'));
+  assert.equal(sizes.live.length,4);
+  assert.equal(sizes.live[0][1],'rgb(21, 79, 104)');
+  assert.equal(sizes.override[0][1],'rgb(96, 152, 36)');
+  sizes.live.forEach(([size,color,width],i)=>{
+    assert.deepEqual(sizes.printed[i].slice(0,2),[size,color]);
+    assert.ok(Math.abs(sizes.printed[i][2]-width)<1,'Block print changed the inherited text family');
+  });
 }
 async function checkBridge(page,origin){
   await page.addInitScript(()=>{
@@ -207,6 +310,73 @@ async function checkNumberingPolicy(page,origin){
     }
   },data);
 }
+async function checkRenderedReferences(page,origin){
+  const body=['x','y\\notag','z\\tag{D}','\\begin{align}a&=1\\\\b&=2\\tag{B}\\\\c&=3\\end{align}','w'];
+  const value=body.map((tex,i)=>{
+    const row=equation(tex);
+    Object.assign(row.children[1],{id:'term'+i,texLabel:'eq:t'+i});
+    return row;
+  });
+  value.push({type:'p',children:[...body.flatMap((_,i)=>[{text:' See '},
+    {type:'tex_reference',command:i===4?'ref':'eqref',keys:['eq:t'+i],children:[{text:''}]}]),{text:'.'}]});
+  for(const mode of ['document','block']){
+    await page.goto(origin+'/assets/'+mode+'.html?locale=en');
+    await page.waitForFunction(()=>!!window.vulgarEditor);
+    const result=await page.evaluate(async source=>{
+      const e=window.vulgarEditor,layout={widthPt:500};
+      const read=root=>Array.from(root.querySelectorAll('.tex-reference-content'),el=>el.textContent);
+      const parse=html=>new DOMParser().parseFromString(html,'text/html');
+      e.load(source);
+      const local=await e.captureLayout(v=>read(v.root));
+      // A block envelope retains the host's offset separately from its document.
+      const native=()=>e.saveBlock?e.saveBlock().document:e.save();
+      const saved=native();
+      for(const node of [{type:'p',children:[]},{type:'p',children:[{text:3}]}]){
+        const bad=JSON.stringify({version:1,value:[node]});
+        let rejected=false;
+        try{e.markSaved(e.saveBlock?JSON.stringify({...e.saveBlock(),document:bad}):bad)}
+        catch{rejected=true}
+        if(!rejected||e.isDirty()||native()!==saved)throw Error('Invalid acknowledgement replaced the saved baseline');
+      }
+      e.setEquationNumberOffset(7);
+      const live=await e.captureLayout(v=>({refs:read(v.root),count:v.equationNumberCount}));
+      const print=parse(await e.print(layout,{equationNumberOffset:20}));
+      const links=Array.from(print.querySelectorAll('.tex-reference-content'),el=>{
+        const href=el.getAttribute('href');
+        return href?print.getElementById(href.slice(1))?.querySelector('.inline-formula')?.dataset.texLabel:null;
+      });
+      const same=native()===saved&&!e.isDirty()&&(!e.getStyle||e.getStyle().equationNumberOffset===7);
+      e.setEquationNumberOffset(null);
+      const restored=await e.captureLayout(v=>read(v.root));
+      const {createPrintRenderer}=await import('/client/index.js');
+      const printer=await createPrintRenderer({baseUrl:'/assets/'});
+      try{
+        const independent=read(parse(await printer.document(source,layout)));
+        return {local,live,printed:read(print),links,same,restored,independent};
+      }finally{printer.dispose()}
+    },doc(value));
+    const local=['(1)','(??)','(D)','(3)','4'];
+    assert.deepEqual(result.local,local);
+    assert.deepEqual(result.live,{refs:['(8)','(??)','(D)','(10)','11'],count:4});
+    assert.deepEqual(result.printed,['(21)','(??)','(D)','(23)','24']);
+    assert.deepEqual(result.links,['eq:t0',null,'eq:t2','eq:t3','eq:t4']);
+    assert.ok(result.same,'An offset or print operation changed the document');
+    assert.deepEqual(result.restored,local);
+    assert.deepEqual(result.independent,local);
+    // Falling back to literal LaTeX must not consume an automatic number,
+    // even if no formula has been successfully typeset yet.
+    const valid=equation('a=b');
+    valid.children[1].id='after-literal';
+    const literal=await page.evaluate(async source=>{
+      const editor=window.vulgarEditor;
+      editor.load(source);
+      const html=await editor.print({widthPt:500},{invalidFormula:'literal'});
+      const page=new DOMParser().parseFromString(html,'text/html');
+      return Array.from(page.querySelectorAll('.inline-formula'),el=>el.querySelector('mjx-labels')?.textContent||el.textContent);
+    },doc([equation('\\frac{'),valid]));
+    assert.deepEqual(literal,['\\frac{','(1)']);
+  }
+}
 async function checkDocumentNumbering(page,origin){
   for(const enabled of [false,true]){
     await page.goto(origin+'/assets/document.html?locale=en'+(enabled?'':'&equationNumbering=0'));
@@ -283,12 +453,11 @@ async function checkDemo(page,origin){
   assert.equal(await frame.locator('#blockSize').inputValue(),'17');
 }
 (async()=>{
-  const server=createDemoServer();let browser;
+  const server=await startDemoServer();let browser;
   try{
-    await once(server.listen(0,'127.0.0.1'),'listening');
     const origin='http://127.0.0.1:'+server.address().port;
     browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||undefined,headless:true});
-    for(const test of [checkSDK,checkBridge,checkNumberingPolicy,checkDocumentNumbering,checkDemo]){
+    for(const test of [checkSDK,checkBridge,checkNumberingPolicy,checkDocumentNumbering,checkRenderedReferences,checkDemo]){
       const page=await browser.newPage();page.setDefaultTimeout(20000);
       const errors=[];page.on('pageerror',error=>errors.push(error.message));
       await page.route('**/*',route=>{

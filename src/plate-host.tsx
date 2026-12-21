@@ -22,7 +22,7 @@ import {bodyFontCss,defaultTypography,parseTypography,mathFontOrDefault,type Doc
 import {documentStorageKey,formulaNode,isFormula,newId,plateLatex,restoreDocumentEnvelope,parseDocumentEnvelope,isBlankDocument,type DocumentEnvelope,type FormulaNode} from './plate-document';
 import {convertMath} from './tex-convert';
 import {normalizeMathSource} from './tex-import';
-import {endnoteItems,referenceTargets,resolveReferenceTargets,validReferenceKey,type ReferenceNode} from './references';
+import {endnoteItems,referenceTargets,renderedEquationNumber,resolveReferenceTargets,validReferenceKey,type ReferenceNode} from './references';
 import {DocumentZoomSurface} from './components/ui/document-zoom-surface';
 import {DocumentZoomControls} from './components/ui/document-zoom-controls';
 import {DocumentContentComparison} from './document-content-comparison';
@@ -30,7 +30,7 @@ import {registerDocumentDraftProducer} from './document-draft-store';
 import {hasNativeClipboard,readNativeClipboard,writeNativeClipboard,nativeClipboardHtml,captureDocumentFragment,cloneDocumentFragment,plainLegacyReferences} from './native-clipboard';
 import {documentClipboardHtml,documentClipboardText,prepareClipboardHtml,restoreClipboardMath} from './document-clipboard-format';
 import {documentOutline} from './document-outline';
-import {exportRenderedHtml,type HtmlExportFormula} from './html-export';
+import {exportRenderedHtml,type HtmlExportFormula,type HtmlExportLink} from './html-export';
 import type {PrintLayout,PrintRenderOptions,RenderedPrintLayout} from './print-document';
 import {formulaTypesetSource} from './formula-typeset-source';
 import {equationNumbering} from './math-equation-numbering';
@@ -84,6 +84,20 @@ export class PlateMathHost implements DocumentHost {
   private activeFormula:HTMLElement|undefined;
   private pendingActivation=new Set<string>();
   private legacyFields:Record<string,unknown>|undefined;
+  private equationNumbers:ReadonlyMap<string,string>=new Map();
+  private numberListeners=new Set<()=>void>();
+  subscribeEquationNumbers=(listener:()=>void)=>{this.numberListeners.add(listener);return ()=>{this.numberListeners.delete(listener);};};
+  getEquationNumbers=()=>this.equationNumbers;
+  // Keep host offsets and TeX tags out of the editable document and its undo stack.
+  updateEquationNumbers(){
+    const next=new Map<string,string>();
+    for(const [id,element] of this.mounts){
+      if(element.dataset.texLabel)next.set(id,renderedEquationNumber(element));
+    }
+    if(next.size===this.equationNumbers.size&&[...next].every(([id,number])=>this.equationNumbers.get(id)===number))return;
+    this.equationNumbers=next;
+    flushSync(()=>{for(const notify of this.numberListeners)notify();});
+  }
   typography:DocumentTypography=defaultTypography;
   private typeListeners=new Set<()=>void>();
   subscribeTypography=(listener:()=>void)=>{this.typeListeners.add(listener);return ()=>{this.typeListeners.delete(listener);};};
@@ -317,17 +331,21 @@ export class PlateMathHost implements DocumentHost {
           if(model.regions.has(cursor.region))model.setCursor(cursor.region,cursor.offset,cursor.anchor);
         }
       }
-      const standalone=!!model.formulaLayout()||!!standaloneMathEnvironmentBounds(model.exportLatex());
+      // Older files may contain just the editable snapshot. The print and
+      // reference paths read texExpression, so recover missing source once.
+      const generated=model.exportLatex();
+      const restoreSource=!!node.snapshot&&!node.texExpression?.trim()&&!!generated.trim();
+      const standalone=!!model.formulaLayout()||!!standaloneMathEnvironmentBounds(generated);
       const display=standalone?true:node.display;
-      if(display!==node.display)upgraded=true;
+      if(display!==node.display||restoreSource)upgraded=true;
       if(!upgraded)continue;
       model.undoStack=[];model.redoStack=[];
       const snapshot=model.snapshot();
       const key=node.id||'path:'+path.join('.');
-      const afterSource=layoutMigrated?model.exportLatex():node.texExpression;
+      const afterSource=layoutMigrated||restoreSource?generated:node.texExpression;
       this.formulaMigrations.set(key,[...(this.formulaMigrations.get(key)??[]),{before:node.snapshot,source:node.texExpression,after:snapshot,id,numbered:node.numbered!==false,afterSource,display}]);
       this.models.set(id,model);
-      if(this.initialized&&!node.texExpression)this.pendingActivation.add(id);
+      if(this.initialized&&!afterSource)this.pendingActivation.add(id);
       // This is a derived editing representation, not an edit to the source.
       this.editor.tf.withoutSaving(()=>this.editor.tf.setNodes({id,snapshot,texExpression:afterSource,numbered:node.numbered!==false,...(display!==undefined?{display}:{})},{at:path}));
     }
@@ -455,6 +473,9 @@ export class PlateMathHost implements DocumentHost {
     return !this.savedContent.isEqual(this.envelope());
   }
   markDocumentSaved(source:string){
+    // The usual acknowledgement is our own serialization. Validate an
+    // older or external one before changing either part of the baseline.
+    if(source!==this.serializedCache?.pretty&&source!==this.serializedCache?.compact)parseDocumentEnvelope(source);
     // Recovery can restore a saved baseline from an older converter version.
     // Upgrade only the exact old state we just migrated; unsaved source/tree
     // edits keep comparing against their actual saved original.
@@ -469,7 +490,8 @@ export class PlateMathHost implements DocumentHost {
       }
       if(Array.isArray(node.children))visit(node.children,path);
     });visit(baseline.value);
-    this.savedDocument=JSON.stringify(baseline);this.savedContent=new DocumentContentComparison(this.savedDocument);
+    const saved=JSON.stringify(baseline),comparison=new DocumentContentComparison(saved);
+    this.savedDocument=saved;this.savedContent=comparison;
   }
   openDocument(source:string){
     const opened=parseDocumentEnvelope(source);
@@ -551,8 +573,8 @@ export class PlateMathHost implements DocumentHost {
     if(!print||invalidFormula!=='literal')await this.hooks.renderForExport?.();
     const root=this.mount.querySelector<HTMLElement>('.document-zoom-surface');
     if(!root)throw Error(t('The document is not ready to export.'));
-    const value=this.editor.children,index=referenceTargets(value);
-    const targets=new Map<Element,string>(),links:{element:Element;href:string}[]=[],formulas:HtmlExportFormula[]=[];
+    const value=this.editor.children,index=referenceTargets(value,this.equationNumbers);
+    const targets=new Map<Element,string>(),links:HtmlExportLink[]=[],formulas:HtmlExportFormula[]=[];
     const mark=(element:Element|undefined|null,id:string):string|undefined=>{
       if(!element||!root.contains(element))return;
       if(!targets.has(element))targets.set(element,id);return targets.get(element);
@@ -583,8 +605,12 @@ export class PlateMathHost implements DocumentHost {
       const matches=node.type==='tex_reference'
         ?resolveReferenceTargets(index,node as ReferenceNode)
         :(()=>{const items=index.filter(item=>item.kind==='endnote'&&item.identifier===node.identifier);return {invalid:items.length!==1||!items[0].number,targets:items};})();
-      const anchor=!matches.invalid&&references.get(matches.targets[0]);
-      if(anchor)links.push({element,href:'#'+anchor});
+      const target=matches.targets[0];
+      // Print can use a different offset and has its own MathJax instance.
+      // Resolve a unique equation's text once that instance finishes.
+      const equation=print&&target?.kind==='equation'?(node as ReferenceNode).command:undefined;
+      const anchor=(!matches.invalid||equation)&&references.get(target);
+      if(anchor)links.push({element,href:'#'+anchor,equation});
     }
     const title=root.querySelector('[data-metadata-role="title"] .metadata-entry-body')?.textContent?.trim()||undefined;
     const content={title,lang:document.documentElement.lang,targets:[...targets].map(([element,id])=>({element,id})),links,formulas};

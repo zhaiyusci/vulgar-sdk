@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {selectMathFont} from '../mathjax-document-font';
+import {texDefinitions} from '../mathjax-definitions';
 import {mathFonts,type MathFont} from '../mathjax-font-assets';
 import type {BlockFormulaRequest,BlockFormulaResult,RenderBlockFormulas} from '../block/vector/formulas';
 
@@ -7,13 +8,8 @@ let queue=Promise.resolve();
 const renderBlockFormulas:RenderBlockFormulas=requests=>{
   const job=queue.then(async()=>{
     await (MathJax.startup as typeof MathJax.startup & {promise:Promise<unknown>}).promise;
-    // MathJax 4.1's texReset resets tags only. Keep author macros available
-    // within one document but clear them before the next capture.
-    const {MapHandler}=MathJax._.input.tex.MapHandler;
-    for(const name of ['new-Command','new-Delimiter','new-Environment']){
-      const definitions=MapHandler.getMap(name) as unknown as {map:Map<string,unknown>}|undefined;
-      definitions?.map.clear();
-    }
+    // One batch is a document. Later formulas may reference earlier ones.
+    texDefinitions().clear();
     const stage=document.createElement('div');
     stage.className='block-vector-math-stage';
     document.body.append(stage);

@@ -7,11 +7,11 @@ function sizeMark(value:unknown) {
 }
 
 /** Resolve local prose size without changing saved math or neighbouring text.
- * Older documents have no size mark on the formula's void leaf. Use adjacent
- * prose for these; new insertions and range formatting retain their own mark.
+ * Only blocks infer missing sizes from adjacent prose. Explicit marks on a
+ * formula must also survive opening the document in the print renderer.
  */
-export function mathProseSize(editor:PlateEditor,element:TElement):string|number|undefined {
-  const path=editor.api.findPath(element);
+export function mathProseSize(editor:PlateEditor,element:TElement,inheritProse=true):string|number|undefined {
+  const path=inheritProse?editor.api.findPath(element):undefined;
   const node=path?editor.api.node<TElement>(path)?.[0]:element;
   const own=sizeMark(node?.children?.[0]?.fontSize??node?.fontSize);
   if(own!==undefined)return own;

@@ -38,7 +38,18 @@ const outlineElements=new Set([
 
 function prepareOutlines(svg:SVGSVGElement,color:string){
   for(const link of svg.querySelectorAll('a'))link.replaceWith(...link.childNodes);
+  // Empty alignment anchors on tagged rows contain no fallback glyphs.
+  for(const anchor of svg.querySelectorAll('text[data-id-align]')){
+    if(!anchor.textContent&&!anchor.children.length)anchor.remove();
+  }
   for(const element of [svg,...svg.querySelectorAll('*')]){
+    if(element.localName==='text'){
+      const code=element.textContent?.trim().codePointAt(0);
+      if(code!==undefined){
+        const point='U+'+code.toString(16).toUpperCase().padStart(4,'0');
+        throw Error('The formula uses fallback text for '+point+' and cannot be exported as SVG outlines.');
+      }
+    }
     if(element.namespaceURI!==svgNamespace||!outlineElements.has(element.localName))
       throw Error('The formula contains content that cannot be exported as SVG outlines.');
     for(const attribute of element.attributes){
@@ -52,23 +63,72 @@ function prepareOutlines(svg:SVGSVGElement,color:string){
   for(const name of ['style','role','focusable'])svg.removeAttribute(name);
 }
 
-// TeX accents have zero advance. DINish's marks can extend past either
-// end of a narrow base, where a standalone image clips the overhang.
-// Measure only the outlines in user units, leaving TeX spacing intact.
-function fitDinishInk(svg:SVGSVGElement,viewBox:number[]){
+// MathJax stretches a tagged equation to the browser's container. For a
+// standalone SVG, use the saved natural width (including the label gutters)
+// and put both nested viewports back in the root's 1000-unit coordinate space.
+function standaloneViewBox(svg:SVGSVGElement):number[]{
+  const native=svg.getAttribute('viewBox');
+  const value=native??svg.getAttribute('data-mjx-viewBox')??svg.getAttribute('data-mjx-viewbox');
+  const box=value?.trim().split(/[\s,]+/).map(Number);
+  if(box?.length!==4||!box.every(Number.isFinite))throw Error('Invalid MathJax SVG viewBox.');
+  if(native===null){
+    const group=Array.from(svg.children).find(child=>child.localName==='g');
+    const table=svg.querySelector('svg[data-table]'),labels=svg.querySelector('svg[data-labels]');
+    const row=table?.parentElement;
+    if(!group||!table||!row||!labels||labels.parentElement!==row)
+      throw Error('Invalid MathJax SVG viewBox.');
+    svg.setAttribute('viewBox',box.join(' '));
+    svg.removeAttribute('data-mjx-viewBox');
+    svg.removeAttribute('data-mjx-viewbox');
+    svg.style.removeProperty('min-width');
+    group.setAttribute('transform','scale(1,-1)');
+    row.setAttribute('transform','translate(0,'+(-box[1])+') scale(1,-1)');
+    for(const part of [table,labels]){
+      part.setAttribute('width',String(box[2]));
+      part.setAttribute('height',String(box[3]));
+      part.setAttribute('overflow','visible');
+    }
+  }
+  return box;
+}
+
+// MathJax 4.1 supplies these defaults in the page's mtable stylesheet.
+// Without them the outer rectangle paints over every cell in an SVG file.
+function embedTableRules(svg:SVGSVGElement){
+  for(const rule of svg.querySelectorAll('line[data-line],rect[data-frame]')){
+    rule.setAttribute('fill','none');
+    if(!rule.hasAttribute('stroke-width'))rule.setAttribute('stroke-width',rule.getAttribute('stroke-thickness')??'70');
+    const dotted=rule.classList.contains('mjx-dotted');
+    if(dotted)rule.setAttribute('stroke-linecap','round');
+    if((dotted||rule.classList.contains('mjx-dashed'))&&!rule.hasAttribute('stroke-dasharray'))
+      rule.setAttribute('stroke-dasharray',dotted?'0,140':'140');
+  }
+}
+
+// TeX advances do not include every italic overhang or zero-width accent.
+// Enlarge only the image bounds, leaving the formula's spacing intact.
+function fitOutlineInk(svg:SVGSVGElement,viewBox:number[]){
   const doc=svg.ownerDocument;
   if(!doc.body || typeof svg.getBBox!=='function')return;
   const probe=doc.createElementNS(svgNamespace,'svg');
   probe.style.cssText='position:absolute;visibility:hidden;pointer-events:none;width:1px;height:1px';
   // The standalone renderer uses fontCache: 'none'. Copy geometry only,
   // never attaching links, user attributes or styles to the document.
-  // Nested SVGs clip extender pieces to their own viewports. Their raw
-  // paths would inflate the bounds of arrows, radicals and overlines.
+  // Keep the two visible viewports of a tagged equation. Other nested SVGs
+  // clip extender pieces, whose raw paths would inflate the image bounds.
   function copyGeometry(source:Element,target:SVGElement){
     for(const child of source.children){
       const tag=child.localName;
-      if(tag!=='g' && tag!=='a' && tag!=='path' && tag!=='polygon')continue;
+      const viewport=tag==='svg'&&child.getAttribute('overflow')==='visible'&&
+        (child.hasAttribute('data-table')||child.hasAttribute('data-labels'));
+      if(!viewport&&tag!=='g'&&tag!=='a'&&tag!=='path'&&tag!=='polygon')continue;
       const item=doc.createElementNS(svgNamespace,tag==='a'?'g':tag);
+      if(viewport){
+        for(const name of ['width','height','viewBox','preserveAspectRatio','overflow']){
+          const value=child.getAttribute(name);
+          if(value!==null)item.setAttribute(name,value);
+        }
+      }
       const transform=child.getAttribute('transform');
       if(transform)item.setAttribute('transform',transform);
       if(tag==='path' || tag==='polygon'){
@@ -81,15 +141,17 @@ function fitDinishInk(svg:SVGSVGElement,viewBox:number[]){
   copyGeometry(svg,probe);
   doc.body.append(probe);
   try{
-    const {x,width}=probe.getBBox();
-    if(!(width>0) || !Number.isFinite(x+width))return;
-    const [left,,w]=viewBox;
+    const {x,y,width,height}=probe.getBBox();
+    if(!(width>0&&height>0) || !Number.isFinite(x+y+width+height))return;
+    const [left,top,w,h]=viewBox;
     // Match MathJax's 0.1-unit viewBox precision to ignore float noise.
-    const start=Math.min(left,Math.round(x*10)/10);
-    const end=Math.max(left+w,Math.round((x+width)*10)/10);
-    if(start===left && end===left+w)return;
-    viewBox[0]=start;
-    viewBox[2]=Math.round((end-start)*10)/10;
+    const round=(n:number)=>Math.round(n*10)/10;
+    const right=Math.max(left+w,round(x+width)),bottom=Math.max(top+h,round(y+height));
+    viewBox[0]=Math.min(left,round(x));
+    viewBox[1]=Math.min(top,round(y));
+    if(viewBox[0]===left&&viewBox[1]===top&&right===left+w&&bottom===top+h)return;
+    if(viewBox[0]!==left||right!==left+w)viewBox[2]=round(right-viewBox[0]);
+    if(viewBox[1]!==top||bottom!==top+h)viewBox[3]=round(bottom-viewBox[1]);
     svg.setAttribute('viewBox',viewBox.join(' '));
   }finally{
     probe.remove();
@@ -128,9 +190,9 @@ export function createFormulaSvgRenderer({
       const error=svg.querySelector('[data-mml-node="merror"]');
       if(error)throw Error(error.getAttribute('data-mjx-error')||'MathJax could not render this formula.');
 
-      const viewBox=svg.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number);
-      if(viewBox?.length!==4||!viewBox.every(Number.isFinite))throw Error('Invalid MathJax SVG viewBox.');
-      if(font==='mathjax-dinish' && viewBox[2]>0)fitDinishInk(svg,viewBox);
+      const viewBox=standaloneViewBox(svg);
+      embedTableRules(svg);
+      if(viewBox[2]>0&&viewBox[3]>0)fitOutlineInk(svg,viewBox);
       // MathJax's viewBox uses thousandths of an em and places the baseline at y=0.
       const [,y,width,height]=viewBox;
       const unit=fontSizePt/1000;

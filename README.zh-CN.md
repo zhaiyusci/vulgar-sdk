@@ -119,7 +119,7 @@ const result = await editor.exportVectorBlock()
 - Windows 示例如需放到幻灯片中，使用“导出 SVG”。[Windows 库](windows/README.md)的 `VulgarSdk.BlockSvg.Export(vectorBlockJson)` 把文字、公式、背景、边框和留白合成单个 SVG，文字转为轮廓。保留 `.vblock` 供下次编辑。
 - [Qt 与 C API](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.3/native/README.md) 通过 `VN_BLOCK` 挂载编辑器，使用 `vn_measure_equation_count`、`vn_export_vector_block` 和 `vn_export_block_html` 取结果。
 - 单公式编辑器可调用 `setMathFont('mathjax-lete')` 后等待 `settle()`。单公式 SVG 请求也接受 `mathFont`，例如 `svg.formula({ latex: 'x_g', fontSizePt: 18, mathFont: 'mathjax-fira' })`。
-- 单公式色板支持设置和清除选区背景色。需要可移植 SVG 轮廓时，调用 `svg.formula()` 并传入 `outlineOnly: true`。此模式校验 SVG、去掉链接并拒绝依赖系统字体的文本或图像。颜色使用六位十六进制值，默认为黑色。
+- 单公式色板支持设置和清除选区背景色。需要可移植 SVG 轮廓时，调用 `svg.formula()` 并传入 `outlineOnly: true`。此模式校验 SVG、去掉链接并拒绝依赖系统字体的文本或图像。遇到需要字体回退的字符时，错误信息会指出其 Unicode 码位。颜色使用六位十六进制值，默认为黑色。
 - 本地 Tormulaext 的 PowerPoint 项目可传入 MSBuild 属性 `/p:VulgarSdkRoot=SDK根目录`，指向含有 `dist/powerpoint` 和 `dist/assets` 的目录。前者提供专用会话入口，后者提供共享运行文件。插件继续负责全篇顺序、幻灯片形状和写回。普通网页使用上面的同源挂载接口。
 
 ## 使用长文档模式
@@ -158,6 +158,10 @@ try {
 ```
 
 宿主负责保存 `editor.save()` 返回的原生 JSON。写入成功后用同一个快照调用 `editor.markSaved(json)`，这样写入期间的新编辑仍会标为未保存。再次打开时调用 `editor.load(json)`。
+
+通过程序替换文档 JSON 中的公式时，更新公式节点的 `texExpression`，同时移除该节点原来的 `snapshot`。编辑器依靠结构化快照编辑公式，打印时使用源码。打开仅有快照的旧文件时，SDK 会从快照补回缺失的源码。原样保存文档时应保留这两个字段。
+
+同一文档的后续公式可以使用前文定义的 TeX 宏、环境和颜色。新文档和每次独立的 `svg.formula()` 调用各自隔离这些定义。调用 `dispose()` 后，该实例尚未完成的异步调用会返回错误。
 
 ## 按需要选择接口
 

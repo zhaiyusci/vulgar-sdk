@@ -1,5 +1,6 @@
 import {t,locale,mathLabel,mathRegionLabel} from './i18n';
 import {selectMathFont} from './mathjax-document-font';
+import {texDefinitions} from './mathjax-definitions';
 import {dinishScript,joinsDinishBase} from './dinish-tex-input';
 import {mathFontOrDefault} from './document-typography';
 import {registerBlockMathColors} from './block/colors';
@@ -49,7 +50,7 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
   let revision = 0, rendering:Promise<void>|undefined, scheduled = false;
   let lastRenderFailure:unknown;
   let equationNumberOffset:number|null=null;
-  const renderedSources=new WeakMap<HTMLElement,{key:string;formula:RenderedFormula;count:number}>();
+  const renderedSources=new WeakMap<HTMLElement,{key:string|null;formula:RenderedFormula;count:number}>();
   let formula = elements.formula;formula.id=formulaId;
   const preview = elements.preview;
   let flow:MathDocumentAdapter|undefined;
@@ -109,7 +110,7 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     model.commitCommand(true,option.dataset.command);inputEdit=null;input.focus({preventScroll:true});update();
   });
   listen(document,'scroll',positionCommands,true);
-  const chemicalStates=new Map<MathNode,{source:string;valid:boolean}>();
+  const chemicalStates=new Map<MathNode,{source:string;valid:boolean;cacheable:boolean}>();
   function intrinsicMathLayout(editor:EditorModel):{name:string;numbered:boolean;count:number}|null {
     const layout=editor.formulaLayout()?.formula;
     if(layout){
@@ -127,20 +128,21 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
   }
   const isChemical=(node:MathNode)=>node.type==='chem-ce'||node.type==='chem-pu';
   let dinish=false;
-  async function validateChemistry():Promise<void>{
+  async function validateChemistry(definitions=texDefinitions()):Promise<void>{
     const live=new Set<MathNode>();
     for(const editor of flow?.entries().map(e=>e.model)||[model])for(const node of editor.nodes.values()){
       if(!isChemical(node)&&node.type!=='source-tex'&&node.type!=='case-text')continue;
       live.add(node);
       if(editing && editor===model && editor.cursor.region===node.regions[0].id)continue;
       const source=structureTex(node,r=>regionTex(r,editor,false));
-      if(chemicalStates.get(node)?.source===source)continue;
+      const cached=chemicalStates.get(node);
+      if(cached?.cacheable&&cached.source===source&&!definitions.active)continue;
       let valid=true;
       try {
         const output=await MathJax.tex2chtmlPromise(node.type==='case-text'?`\\textnormal{${node.regions[0].items.join('')}}`:source,{display:false});
         valid=!output.querySelector('mjx-merror');
       } catch {valid=false;}
-      if(disposed)return;chemicalStates.set(node,{source,valid});
+      if(disposed)return;chemicalStates.set(node,{source,valid,cacheable:!definitions.active});
     }
     for(const id of chemicalStates.keys())if(!live.has(id))chemicalStates.delete(id);
   }
@@ -739,7 +741,7 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
       await typesetVisibleBoard();if(disposed)return;
       // Prose-only changes do not need a math staging element or its layout read.
       // The input board still receives its one initial typeset above.
-      if(flow&&!flow.entries().length){error.textContent='';fontHint.textContent='';return;}
+      if(flow&&!flow.entries().length){flow.updateEquationNumbers?.();error.textContent='';fontHint.textContent='';return;}
       let rendered;
       do {
         rendered = revision;
@@ -748,13 +750,17 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
         await selectMathFont(font,document);
         if(dinish!==(font==='mathjax-dinish'))chemicalStates.clear();
         dinish=font==='mathjax-dinish';
-        await validateChemistry();if(disposed)return;
+        // Validation and painting must each start at the beginning of the
+        // document. Replay definitions in order, even if the TeX is unchanged.
+        const definitions=texDefinitions();
+        definitions.clear();
+        await validateChemistry(definitions);if(disposed)return;
+        definitions.clear();
         if(stage)MathJax.typesetClear([stage]);
         const edge = (side:string) => `\\class{math-boundary boundary-${side}}{\\vphantom{Xg}\\kern0.15em}`;
         // MathJax measures inherited mtext runs using the prose family.
         const typographyKey=JSON.stringify([surface?.dataset.typeSizes,font,surface?.style.getPropertyValue('--vn-body-font')]);
         let equationNumber=equationNumberOffset??0;
-        const countActualTags=equationNumberOffset!==null;
         for(const entry of flow?.entries()||[{element:formula,model}]){
           const intrinsic=intrinsicMathLayout(entry.model),display=flow?.isDisplay(entry.element)||!!intrinsic;
           const numbered=equationNumberingEnabled&&(intrinsic?intrinsic.numbered:display&&flow?.isNumbered(entry.element));
@@ -770,7 +776,7 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
           const width=elements.content.clientWidth;
           const cacheKey=typographyKey+(label||'')+`${firstNumber}:${width}:`+source;
           const cached=renderedSources.get(entry.element);
-          if(cached?.key===cacheKey){equationNumber+=countActualTags?cached.count:estimatedCount;continue;}
+          if(cached?.key===cacheKey&&!definitions.active){equationNumber+=cached.count;continue;}
           if(!stage){
             stage=document.createElement('div');activeStage=stage;stage.id=idFor('renderStage');stage.className='math-render-stage';stage.setAttribute('aria-hidden','true');
             document.body.append(stage);
@@ -794,13 +800,14 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
             // MathJax 4's input counter advances only for auto-numbered tags.
             const counter=MathJax.startup?.input?.[0]?.parseOptions?.tags?.allCounter;
             if(typeof counter==='number'&&Number.isSafeInteger(counter))count=Math.max(0,counter-firstNumber);
-            else if(countActualTags)throw Error('MathJax could not count the rendered equation numbers.');
+            else if(equationNumberOffset!==null)throw Error('MathJax could not count the rendered equation numbers.');
           }
-          equationNumber+=countActualTags?count:estimatedCount;
+          equationNumber+=count;
           MathJax.typesetClear([entry.element]);entry.element.replaceChildren(...stage.childNodes);
-          renderedSources.set(entry.element,{key:cacheKey,count,formula:{source,display,firstNumber,containerWidthPx:width,mathFont:font}});
+          renderedSources.set(entry.element,{key:definitions.active?null:cacheKey,count,formula:{source,display,firstNumber,containerWidthPx:width,mathFont:font}});
         }
       } while (rendered !== revision);
+      flow?.updateEquationNumbers?.();
       error.textContent = [...chemicalStates].some(([node,state])=>isChemical(node)&&!state.valid)?t('化学语法尚未完整，已保留源码；点击该区域可继续编辑。'):'';
       for(const {element} of flow?.entries()||[{element:formula}]){
         element.querySelectorAll<HTMLElement>('.math-source-region').forEach(region=>{region.title=t('Click to edit this fragment’s LaTeX source');});

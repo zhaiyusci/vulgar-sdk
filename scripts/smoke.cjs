@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 const assert = require('node:assert/strict');
-const {once} = require('node:events');
 const {chromium} = require('playwright');
-const {createDemoServer} = require('./demo.cjs');
+const {startDemoServer} = require('./demo.cjs');
 
 const sample = JSON.stringify({
   version: 1,
@@ -82,10 +81,9 @@ async function exerciseClient(source) {
 }
 
 async function main() {
-  const server = createDemoServer();
+  const server = await startDemoServer();
   let browser;
   try {
-    await once(server.listen(0, '127.0.0.1'), 'listening');
     const origin = 'http://127.0.0.1:' + server.address().port;
     browser = await chromium.launch({headless: true, channel: process.env.BROWSER_CHANNEL || undefined});
     const page = await browser.newPage();

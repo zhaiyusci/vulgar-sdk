@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 const assert=require('node:assert/strict');
-const {once}=require('node:events');
 const fs=require('node:fs');
 const path=require('node:path');
 const {chromium}=require('playwright');
-const {createDemoServer}=require('./demo.cjs');
+const {startDemoServer}=require('./demo.cjs');
 
 const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jFDUAAAAASUVORK5CYII=';
 const leaf=()=>[{text:''}];
@@ -307,9 +306,8 @@ async function checkSpelling(page,origin){
 }
 
 (async()=>{
-  const server=createDemoServer();let browser;
+  const server=await startDemoServer();let browser;
   try{
-    await once(server.listen(0,'127.0.0.1'),'listening');
     const origin='http://127.0.0.1:'+server.address().port;
     browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||undefined,headless:true});
     for(const mode of ['default host','old client options','old iframe URL']){

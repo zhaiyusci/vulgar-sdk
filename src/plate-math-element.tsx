@@ -15,7 +15,7 @@ export function MathEquationElement(props:PlateElementProps){
   const node=props.element as FormulaNode,display=node.type==='equation'||node.display===true;
   const label=equationNumberingEnabled?node.texLabel:undefined;
   const block=host?.mount.ownerDocument.body.dataset.embeddedEditor==='block';
-  const proseSize=useEditorSelector(editor=>block?mathProseSize(editor,node):undefined,[block,node]);
+  const proseSize=useEditorSelector(editor=>mathProseSize(editor,node,block),[block,node]);
   useLayoutEffect(()=>{
     if(!host||!ref.current)return;
     host.attach(node,ref.current);

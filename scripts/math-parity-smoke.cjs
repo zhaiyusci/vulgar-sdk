@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 const assert = require('node:assert/strict');
-const {once} = require('node:events');
 const {readFileSync} = require('node:fs');
 const path = require('node:path');
 const {chromium} = require('playwright');
-const {createDemoServer} = require('./demo.cjs');
+const {startDemoServer} = require('./demo.cjs');
 
 async function checkPalette(page) {
   const before = await page.evaluate(() => {
@@ -164,7 +163,8 @@ async function checkFontCycle(page) {
   const fonts = await page.evaluate(async () => {
     const editor = window.vulgarEditor;
     const ids = Array.from(document.querySelector('#mathFont').options, option => option.value);
-    const value = ['E=mc^2','i\\hbar\\partial_t\\Psi=\\hat{H}\\Psi','\\mathbf{h}\\mathcal{h}\\mathbb{R}\\mathfrak{H}\\mathscr{h}\\mathbfcal{Az}\\mathbfscr{Az}']
+    const value = ['E=mc^2','i\\hbar\\partial_t\\Psi=\\hat{H}\\Psi','\\mathbf{h}\\mathcal{h}\\mathbb{R}\\mathfrak{H}\\mathscr{h}\\mathbfcal{Az}\\mathbfscr{Az}',
+      "C'_1",'\\underbrace{x+y}_{k}']
       .map((texExpression,i) => ({type:'p',children:[
         {text:''},{type:'inline_equation',id:'cycle'+i,texExpression,children:[{text:''}]},{text:''},
       ]}));
@@ -189,8 +189,28 @@ async function checkFontCycle(page) {
         await Promise.all([document.fonts.ready,preview.contentDocument.fonts.ready]);
         const live = glyphs(document);
         if (live === '[]' || live !== glyphs(preview.contentDocument)) throw Error('Live/export glyph mismatch: '+mathFont);
-        const vectors = vectorScene.items.filter(item => item.kind === 'svg').map(item => {
-          const svg = new DOMParser().parseFromString(item.svg,'image/svg+xml');
+        const formulas = document.querySelectorAll('#plateMount .inline-formula');
+        const vectors = vectorScene.items.filter(item => item.kind === 'svg').map((item,index) => {
+          const svg = new DOMParser().parseFromString(item.svg,'image/svg+xml').documentElement;
+          // The script stack and under-accent rows must allow negative glyph
+          // metrics. Compare baselines, independent of the font's design.
+          if (index>=3) {
+            const root=svg, web=formulas[index];
+            const base=web.querySelector('mjx-c');
+            const mark=web.querySelector(index===3?'mjx-script mjx-c':'mjx-under mjx-c');
+            const y=c=>c.getBoundingClientRect().top+parseFloat(getComputedStyle(c).paddingTop);
+            const distance=(y(mark)-y(base))/parseFloat(getComputedStyle(base).fontSize);
+            document.body.append(root);
+            try {
+              const svgY=c=>{
+                const code=c.className.match(/mjx-c([A-F0-9]+)/)[1];
+                const glyph=root.querySelector('use[data-c="'+code+'"]');
+                return root.getScreenCTM().inverse().multiply(glyph.getScreenCTM()).f/1000;
+              };
+              if (Math.abs(distance-(svgY(mark)-svgY(base)))>0.008)
+                throw Error('Script or accent baseline drift: '+mathFont+' '+index);
+            } finally { root.remove(); }
+          }
           return [item.width,item.height,Array.from(svg.querySelectorAll('path'),el => el.getAttribute('d'))];
         });
         if (vectors.length !== value.length || vectors.some(row => !row[2].length)) throw Error('Missing paths: '+mathFont);
@@ -583,6 +603,92 @@ async function checkSingle(page, family) {
   assert.equal(result.widths[0],result.widths[3]);
 }
 
+async function checkDefinitionScope(page) {
+  const result = await page.evaluate(async () => {
+    const sdk = await import('/client/index.js');
+    const options = {baseUrl:'/assets/',locale:'en'};
+    const svg = await sdk.createSvgRenderer(options);
+    const block = await sdk.createBlockRenderer(options);
+    const use = '\\sdkLetter', define = '\\newcommand{\\sdkLetter}{q}\\sdkLetter';
+    const render = latex => svg.formula({latex,fontSizePt:18,outlineOnly:true});
+    const source = (...formulas) => ({document:JSON.stringify({version:1,value:formulas.map((texExpression,i) =>
+      ({type:'p',children:[{text:'Term '},{type:'inline_equation',id:'f'+i,texExpression,children:[{text:''}]},{text:'.'}]}))})});
+    const outcome = async job => {
+      try { await job; return 'success'; } catch (error) { return error.message; }
+    };
+    try {
+      // All jobs share one MathJax input processor per frame, including failed jobs.
+      const independent = await Promise.all([define, use, '\\def\\sdkBad{q}\\missingCommand', '\\sdkBad', 'q']
+        .map(latex => outcome(render(latex))));
+      const colors = await Promise.all(['\\definecolor{red}{RGB}{1,2,3}\\textcolor{red}{x}', '\\textcolor{red}{x}']
+        .map(async latex => (await render(latex)).svg.includes('#010203')));
+      const together = source(define,use);
+      const scene = (await block.renderVector(together)).vectorScene;
+      const {html} = await block.render(together);
+      const doc = new DOMParser().parseFromString(html,'text/html');
+      const fresh = await outcome(block.render(source(use)));
+      const recovered = await outcome(block.render(together));
+      return {independent,colors,displayed:doc.querySelectorAll('mjx-math .mjx-c1D45E').length,
+        vectors:scene.items.filter(item=>item.kind==='svg'&&item.svg.includes('data-c="1D45E"')).length,
+        fresh,recovered};
+    } finally { svg.dispose(); block.dispose(); }
+  });
+  const [defined,stale,bad,partial,valid] = result.independent;
+  assert.equal(defined,'success');
+  for (const failure of [stale,bad,partial]) assert.match(failure,/Undefined control sequence/);
+  assert.equal(valid,'success');
+  assert.deepEqual(result.colors,[true,false]);
+  assert.equal(result.displayed,2);
+  assert.equal(result.vectors,2);
+  assert.match(result.fresh,/invalid formulas/);
+  assert.equal(result.recovered,'success');
+}
+
+async function checkStandaloneSvg(page) {
+  const labels = await page.evaluate(async () => {
+    const {createSvgRenderer} = await import('/client/index.js');
+    const renderer = await createSvgRenderer({baseUrl:'/assets/'});
+    const rows = [];
+    try {
+      for (const [font,latex] of [['noto','\\ddddot{I}'],['lete','\\check l'],['newcm','\\hat{j}'],
+          ['bonum','j'],['pagella',"f'"],['stix2','\\ddot i'],['dejavu','\\sqrt{x}']]) {
+        const result = await renderer.formula({latex,mathFont:'mathjax-'+font,fontSizePt:18,outlineOnly:true});
+        const root = new DOMParser().parseFromString(result.svg,'image/svg+xml').documentElement;
+        document.body.append(root);
+        try {
+          const box=root.viewBox.baseVal, ink=root.getBBox();
+          if (ink.width<=0 || ink.x<box.x-0.1 || ink.y<box.y-0.1 ||
+              ink.x+ink.width>box.x+box.width+0.1 || ink.y+ink.height>box.y+box.height+0.1 ||
+              Math.abs(result.depthPt-Math.max(0,box.y+box.height)*0.018)>0.0001) {
+            throw Error('Clipped or misaligned standalone SVG: '+font+' '+latex);
+          }
+        } finally { root.remove(); }
+      }
+      for (const mathFont of ['mathjax-dinish','mathjax-newcm','mathjax-bonum']) {
+        for (const latex of ['x+1\\tag{42}','\\frac{a+b}{x}\\tag*{A}','\\begin{align}x&=1\\tag{a}\\\\y&=2\\tag{b}\\end{align}']) {
+          const result = await renderer.formula({latex,display:true,fontSizePt:18,mathFont,outlineOnly:true});
+          const root = new DOMParser().parseFromString(result.svg,'image/svg+xml').documentElement;
+          document.body.append(root);
+          try {
+            const box = root.getBoundingClientRect();
+            const table = root.querySelector('svg[data-table] > g').getBoundingClientRect();
+            const label = root.querySelector('svg[data-labels] > g').getBoundingClientRect();
+            rows.push({fits:table.left>=box.left-1 && label.right<=box.right+0.1 && table.right<label.left &&
+              label.top>=box.top-1 && label.bottom<=box.bottom+1 && table.width>0 && label.width>0,
+              paths:root.querySelectorAll('svg[data-labels] path').length,text:root.querySelectorAll('text').length});
+          } finally { root.remove(); }
+        }
+      }
+      return rows;
+    } finally { renderer.dispose(); }
+  });
+  for (const row of labels) {
+    assert.ok(row.fits,'The tag should fit beside the expression in a standalone SVG');
+    assert.ok(row.paths>0);
+    assert.equal(row.text,0);
+  }
+}
+
 async function checkRestrictedTags(page) {
   const results = await page.evaluate(async () => {
     const sdk = await import('/client/index.js');
@@ -709,10 +815,9 @@ async function checkMathFontPolicy(page) {
 }
 
 async function main() {
-  const server = createDemoServer();
+  const server = await startDemoServer();
   let browser;
   try {
-    await once(server.listen(0,'127.0.0.1'),'listening');
     const origin = 'http://127.0.0.1:'+server.address().port;
     browser = await chromium.launch({headless:true,channel:process.env.BROWSER_CHANNEL || undefined});
     const page = await browser.newPage({viewport:{width:1300,height:850}});
@@ -767,6 +872,8 @@ async function main() {
     await checkSingle(page,'Dinish');
     await checkSingle(page,'Lete');
     await checkSingle(page,'Noto');
+    await checkDefinitionScope(page);
+    await checkStandaloneSvg(page);
     await checkRestrictedTags(page);
     await checkMathFontPolicy(page);
     assert.deepEqual(errors,[]);

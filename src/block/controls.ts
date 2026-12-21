@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {availableMathFonts,mathFontOrDefault} from '../document-typography';
+import {availableMathFonts,mathFontOrDefault,validBodyFont} from '../document-typography';
 import {hostFeatures} from '../host-features';
 import {locale} from '../i18n';
 import {parseStyle,type BlockStyle} from './style';
@@ -47,8 +47,8 @@ export function installControls() {
   for(const [value,name] of Object.entries(availableMathFonts))fontPicker.append(new Option(name,value));
   fontPicker.disabled=hostFeatures.mathFonts==='default';
   function setFontCatalog(fonts:readonly string[]){
-    const names=new Set(fonts.filter(name=>typeof name==='string'&&name.trim()&&name.length<=200&&!/[\x00-\x1f"\\]/.test(name)));
-    if(names.size)get('bodyFonts').replaceChildren(...Array.from(names,name=>new Option(name,name)));
+    const names=new Set(fonts.filter(validBodyFont).map(name=>name.trim()).filter(Boolean));
+    get('bodyFonts').replaceChildren(...Array.from(names,name=>new Option(name,name)));
   }
   setFontCatalog(['Arial','Calibri','Cambria','Georgia','Times New Roman','Microsoft YaHei','SimSun','SimHei','KaiTi']);
   get('bodyFont').title=tr('Separate fallback families with commas, e.g. Lato, SimHei.','用逗号分隔字体，按顺序回退，例如 Lato, SimHei。');

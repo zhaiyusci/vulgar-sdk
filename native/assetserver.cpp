@@ -4,13 +4,22 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QMimeDatabase>
+#include <QRandomGenerator>
 #include <QTcpSocket>
 #include <QTimer>
 #include <stdexcept>
 
 QUrl AssetServer::open(const QString &directory,const QString &entry){
     const auto root=QFileInfo(directory).canonicalFilePath();
-    if(root.isEmpty() || !listen(QHostAddress::LocalHost,0))
+    if(root.isEmpty() || !QFileInfo(root).isDir())
+        throw std::runtime_error("Cannot find the SDK asset directory.");
+    // A system-assigned port can be denied by Chromium (e.g. 6666).
+    // Bind directly without probing or releasing a candidate port first.
+    for(int attempt=0;attempt<16;++attempt){
+        const auto port=QRandomGenerator::global()->bounded(49152,65536);
+        if(listen(QHostAddress::LocalHost,static_cast<quint16>(port)))break;
+    }
+    if(!isListening())
         throw std::runtime_error("Cannot open the SDK asset directory on loopback.");
     const QByteArray host="127.0.0.1:"+QByteArray::number(serverPort());
     connect(this,&QTcpServer::newConnection,this,[this,root,host]{

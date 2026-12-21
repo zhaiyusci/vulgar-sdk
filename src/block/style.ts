@@ -31,6 +31,10 @@ export const defaults:BlockStyle={
   paddingPt:0,lineSpacing:1.2,color:'#000000',fillColor:'',
   borderColor:'#64748b',borderWidthPt:0,equationNumberOffset:null,
 };
+const maxEquationNumber=2147483647;
+export function checkBlockEquationRange(last:number){
+  if(last>maxEquationNumber)throw Error('Equation numbers exceed the supported range.');
+}
 export function parseStyle(input:Partial<BlockStyle>,base:BlockStyle=defaults):BlockStyle {
   const fields={...base};
   for(const key of Object.keys(defaults) as (keyof BlockStyle)[]) {
@@ -44,7 +48,7 @@ export function parseStyle(input:Partial<BlockStyle>,base:BlockStyle=defaults):B
   for(const color of [fields.color,fields.borderColor,...(fields.fillColor===''?[]:[fields.fillColor])]){
     if(typeof color!=='string'||!/^#[0-9a-f]{6}$/i.test(color))throw Error('Expected a six-digit hex color.');
   }
-  if(n!==null&&(!Number.isSafeInteger(n)||n<0||n>2147483647))throw Error('Invalid equation number offset.');
+  if(n!==null&&(!Number.isSafeInteger(n)||n<0||n>maxEquationNumber))throw Error('Invalid equation number offset.');
   const type=parseTypography(typography(fields));
   return {...fields,bodyFont:type.bodyFont};
 }
@@ -57,6 +61,7 @@ export function readBlock(input:BlockSource){
     (input.latex!==undefined&&typeof input.latex!=='string'))throw Error('Invalid content block.');
   const document=input.document||JSON.stringify({version:1,value:[{type:'p',children:[{text:''}]}]});
   const raw=JSON.parse(document);
+  if(raw?.version!==1||!Array.isArray(raw.value)||!raw.value.length)throw Error('Invalid block document.');
   const type=raw?.typography===undefined?undefined:parseTypography(raw.typography);
   const base=type?{...defaults,bodyFont:type.bodyFont,fontSize:type.bodyPt,mathFont:type.mathFont,mathFontSize:type.mathPt}:defaults;
   const context:BlockContext={};

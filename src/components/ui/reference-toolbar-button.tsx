@@ -4,7 +4,7 @@ import {Link2Icon} from 'lucide-react';
 import {NodeApi} from 'platejs';
 import {useEditorRef,useEditorSelector} from 'platejs/react';
 import type {Range} from 'slate';
-import {HostContext} from '@/plate-editor-context';
+import {HostContext,useEquationNumbers} from '@/plate-editor-context';
 import {referenceTargets,validReferenceKey,type ReferenceCommand,type ReferenceNode,type ReferenceTarget} from '@/references';
 import {t} from '@/i18n';
 import {ToolbarButton} from './toolbar';
@@ -21,7 +21,8 @@ export function CrossReferenceToolbarButton(){
   const [key,setKey]=useState(''),[error,setError]=useState('');
   const [query,setQuery]=useState('');
   const selection=useRef<Range|null>(null),editing=useRef<string|undefined>(undefined);
-  const targets=useEditorSelector(editor=>open?referenceTargets(editor.children):emptyReferenceTargets,[open]);
+  const numbers=useEquationNumbers();
+  const targets=useEditorSelector(editor=>open?referenceTargets(editor.children,numbers):emptyReferenceTargets,[open,numbers]);
   const start=useCallback((node?:ReferenceNode)=>{
     if(editor.api.isReadOnly())return;
     host?.prepareTextInsertion();

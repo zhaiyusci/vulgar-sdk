@@ -7,6 +7,8 @@ import documentPrintCss from './document-print.css' with {type:'text'};
 import {installUnicodeFonts} from './mathjax-unicode-fonts';
 import {installMathDelimiters,installMathFontLayout} from './install-math-delimiters';
 import {installDinishInput} from './dinish-tex-input';
+import {checkBlockEquationRange} from './block/style';
+import {renderedEquationNumber} from './references';
 import {bindMhchemArrows} from './mathjax-mhchem-arrows';
 import {installUnnumberedTags,mathJaxTags} from './mathjax-unnumbered-tags';
 import {equationNumberingEnabled} from './host-features';
@@ -126,12 +128,15 @@ async function typesetPrintMath(frame:HTMLIFrameElement,owner:Document,signal:Ab
   const formulas=[...doc.querySelectorAll<HTMLElement>('[data-export-math-source]')];
   if(!formulas.length)return;
   const assets=mathAssets(owner,options.mathJaxEntry);
+  const block=owner.body.dataset.embeddedEditor==='block';
   const font=mathFontOrDefault(doc.querySelector('[data-math-font]')?.getAttribute('data-math-font'));
   const fontBase=assets.local?new URL('../'+font,assets.entry).href:mathFontBase(font,owner);
   const runtime=()=>view.MathJax as unknown as MathJaxRuntime;
   await new Promise<void>((resolve,reject)=>{
     const configuration={
-      output:{font:fontBase,fontExtensions:[assets.bboldx],displayOverflow:'linebreak',linebreaks:{inline:true,width:'100%'}},
+      output:{font:fontBase,fontExtensions:[assets.bboldx],displayOverflow:'linebreak',linebreaks:{inline:true,width:'100%'},
+        // Keep block labels and \text runs in the same prose family as the live editor.
+        ...(block?{unknownFamily:'Times New Roman, SimSun, serif',mtextInheritFont:true}:{})},
       loader:{paths:{[font]:fontBase,'mathjax-bboldx-extension':assets.bboldx,'mathjax-mhchem-extension':assets.mhchem},load:mathJaxExtensionLoads,failed:()=>reject(Error('MathJax could not be loaded for PDF export.'))},
       chtml:{font:'['+font+']',fontURL:fontBase+'/chtml/woff2',dynamicPrefix:'['+font+']/chtml/dynamic'},
       options:{enableMenu:false,enableSpeech:false,enableBraille:false,enableExplorer:false,enableExplorerHelp:false,renderActions:{explorable:[],attachSpeech:[]}},
@@ -175,15 +180,29 @@ async function typesetPrintMath(frame:HTMLIFrameElement,owner:Document,signal:Ab
       formula.textContent=formula.getAttribute('data-slate-tex-expression')??'';
       formula.classList.add('print-math-literal');
       delete formula.dataset.exportMathSource;
+      // A literal has no tag. Keep its seed even when it is the first formula
+      // and the host did not supply an explicit starting number.
+      nextNumber=seed;
       continue;
     }
-    if(nextNumber!==undefined){
-      // Only automatic tags consume a number when the host supplies a sequence offset.
+    if(equationNumberingEnabled){
+      // Continue from the actual auto tags, including when no offset was supplied.
       formula.dataset.printFirstNumber=String(seed);
       const counter=runtime().startup.input?.[0]?.parseOptions?.tags?.allCounter;
       if(typeof counter!=='number'||!Number.isSafeInteger(counter)||counter<seed)throw Error('MathJax could not count the rendered equation numbers.');
+      if(block)checkBlockEquationRange(counter);
       nextNumber=counter;
     }
+  }
+  for(const link of doc.querySelectorAll<HTMLAnchorElement>('a[data-print-equation-ref]')){
+    const id=link.getAttribute('href')?.slice(1);
+    const target=id&&doc.getElementById(id)?.querySelector('.inline-formula');
+    const number=target&&renderedEquationNumber(target);
+    const text=number||'??';
+    link.textContent=link.dataset.printEquationRef==='eqref'?'('+text+')':text;
+    delete link.dataset.printEquationRef;
+    link.className='tex-reference-content '+(number?'text-blue-700':'text-red-600 underline decoration-wavy');
+    if(!number)link.removeAttribute('href');
   }
 }
 

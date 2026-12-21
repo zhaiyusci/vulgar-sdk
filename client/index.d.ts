@@ -23,6 +23,7 @@ export interface FrameOptions {
 export interface FrameHandle {
   readonly version: 1;
   readonly frame: HTMLIFrameElement;
+  /** Reject outstanding SDK calls and remove the frame. Safe to call twice. */
   dispose(): void;
 }
 

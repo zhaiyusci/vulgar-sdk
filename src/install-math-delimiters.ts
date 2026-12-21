@@ -330,24 +330,26 @@ export function installLeteLayout(output:unknown):void {
   installMathFontLayout(output,'mathjax-lete');
 }
 
-/** Only patch the selected output's own factory. Other fonts keep TeX spacing. */
+/** Repair CHTML's handling of negative metrics for every font. Apply
+ * font-specific spacing and glyph variants only to the selected factory. */
 export function installMathFontLayout(output:unknown,font:MathFont):void {
+  if(!output)return;
+  const {factory,name}=output as {factory:OutputFactory;name:string};
+  if(name==='CHTML'){
+    installScriptLayout(factory);
+    installUnderLayout(factory);
+  }
   if(font!=='mathjax-lete' && font!=='mathjax-dinish')return;
   // RadicalVerticalGap and RadicalDisplayStyleVerticalGap from the MATH
   // table of the font supplying the radicals. DINish uses Noto Sans Math.
   const {inlineGap,displayGap,ruleProperty}=font==='mathjax-lete'
     ? {inlineGap:0.096,displayGap:0.142,ruleProperty:'--lete-rule'}
     : {inlineGap:0.089,displayGap:0.190,ruleProperty:'--dinish-rule'};
-  const {factory,name}=output as {factory:OutputFactory;name:string};
   if(font==='mathjax-dinish'){
     installDinishSpacing(factory);
     if(name==='SVG')installDinishSvgOperatorScale(factory);
   }
   if(name==='CHTML'){
-    if(font==='mathjax-dinish'){
-      installDinishScriptLayout(factory);
-      installDinishUnderLayout(factory);
-    }
     const FractionBase=factory.getNodeClass('mfrac');
     factory.setNodeClass('mfrac',class extends FractionBase {
       override makeFraction(display:boolean,thickness:number){
@@ -437,7 +439,7 @@ function installDinishCalligraphicLayout(factory:OutputFactory):void {
 // A prime above a subscript has negative depth. CSS clamps its padding
 // to zero, so the script stack would count the same gap twice. Adjust
 // only the CHTML spacer, preserving MathJax's cached baseline shifts.
-function installDinishScriptLayout(factory:OutputFactory):void {
+function installScriptLayout(factory:OutputFactory):void {
   type Box=Dimensions & {rscale:number};
   type Scripts=SpacedNode & {
     subChild:{getOuterBBox():Box};
@@ -458,7 +460,7 @@ function installDinishScriptLayout(factory:OutputFactory):void {
 // the baseline can also lose its negative depth. Restore both in the
 // space between the rows. A block margin also works for nested accents
 // where MathJax has already reduced the inter-row padding to zero.
-function installDinishUnderLayout(factory:OutputFactory):void {
+function installUnderLayout(factory:OutputFactory):void {
   type Box=Dimensions & {rscale:number};
   type Under=SpacedNode & Limits & {
     baseChild:{getOuterBBox():Box};

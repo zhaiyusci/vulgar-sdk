@@ -14,6 +14,7 @@ export interface RenderedFormula {
 export interface MathDocumentAdapter {
   readonly readOnly:boolean;
   entries():MathFormulaEntry[];
+  updateEquationNumbers?():void;
   syncMath():void;
   getFormulaSource?(element:HTMLElement):string|undefined;
   replaceFormulaSource?(element:HTMLElement,source:string):void;

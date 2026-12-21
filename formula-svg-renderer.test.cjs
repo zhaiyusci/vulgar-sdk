@@ -57,6 +57,35 @@ test('a MathJax SVG keeps the entire inline formula and scales its baseline in p
   assert.match(outlined.svg,/fill="#2359bf"/);
   await assert.rejects(render({...request,latex:String.raw`\frac{x}`}),/Missing argument/);
   assert.equal((await render(request)).svg,small.svg);
+
+  const parse=({svg})=>new window.DOMParser().parseFromString(svg,'image/svg+xml').documentElement;
+  const array=String.raw`\begin{array}{|c|c|}\hline x&y\\\hline z&w\\\hline\end{array}`;
+  for(const outlineOnly of [true,false]){
+    const grid=parse(await render({...request,latex:array,outlineOnly}));
+    const rules=grid.querySelectorAll('line[data-line],rect[data-frame]');
+    assert.equal(rules.length,3);
+    for(const rule of rules){
+      assert.equal(rule.getAttribute('fill'),'none');
+      assert.ok(Number(rule.getAttribute('stroke-width'))>0);
+    }
+  }
+  const tagged={...request,display:true,latex:String.raw`x+1\tag{42}`};
+  const normal=await render(tagged),big=await render({...tagged,fontSizePt:24,outlineOnly:true});
+  assert.equal(big.widthPt,2*normal.widthPt);
+  assert.equal(big.heightPt,2*normal.heightPt);
+  assert.equal(big.depthPt,2*normal.depthPt);
+  for(const result of [normal,big]){
+    const root=parse(result);
+    const box=root.getAttribute('viewBox').split(' ').map(Number);
+    assert.ok(root.querySelector('svg[data-table] [data-c="31"]'));
+    assert.ok(root.querySelector('svg[data-labels] [data-c="34"]'));
+    for(const part of root.querySelectorAll('svg[data-table],svg[data-labels]')){
+      assert.equal(Number(part.getAttribute('width')),box[2]);
+      assert.equal(Number(part.getAttribute('height')),box[3]);
+      assert.equal(part.getAttribute('overflow'),'visible');
+    }
+    assert.doesNotMatch(result.svg,/min-width|data-mjx-viewbox/i);
+  }
 });
 
 test('renderers on one runtime serialize font changes and recover from a failed request',async t=>{
@@ -133,6 +162,8 @@ test('outline export keeps geometry, removes hyperlinks and rejects non-portable
     await assert.rejects(render({...request,latex,outlineOnly:true}),/external reference/);
   }
   assert.ok(parse(await render({...request,latex:'<text>漢</text>'})).querySelector('text'));
+  await assert.rejects(render({...request,latex:'<text>𝒻</text>',outlineOnly:true}),/U\+1D4BB/);
+  await assert.rejects(render({...request,latex:'<text data-id-align="true">⋮</text>',outlineOnly:true}),/U\+22EE/);
   await assert.rejects(render({...request,outlineOnly:true,color:'rebeccapurple'}),/six-digit hex/);
   assert.equal(parse(await render({...request,outlineOnly:true,color:undefined})).getAttribute('fill'),'#000000');
 });

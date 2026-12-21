@@ -13,11 +13,15 @@ export function bodyFontCss(fonts:string):string {
   ).join(', ');
 }
 
+export function validBodyFont(value:unknown):value is string {
+  return typeof value==='string'&&value.length<=200&&!/[\x00-\x1f\x7f-\x9f"\\]/.test(value);
+}
+
 export function parseTypography(value:unknown):DocumentTypography {
   if(value===undefined)return {...defaultTypography};
   const v=value as DocumentTypography;
   const size=(n:number)=>Number.isFinite(n)&&n>=1&&n<=200;
-  if(!v||typeof v.bodyFont!=='string'||v.bodyFont.length>200||/[\x00-\x1f\x7f-\x9f"\\]/.test(v.bodyFont)||
+  if(!v||!validBodyFont(v.bodyFont)||
     !size(v.bodyPt)||typeof v.mathFont!=='string'||!Object.hasOwn(mathFonts,v.mathFont)||
     !(v.mathPt===null||size(v.mathPt)))throw Error('Invalid document typography');
   return {bodyFont:v.bodyFont.trim(),bodyPt:v.bodyPt,mathFont:v.mathFont,mathPt:v.mathPt};
