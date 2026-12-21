@@ -1,20 +1,20 @@
 # Vulgar SDK
 
-Embed a rich document editor or a single-formula editor in a web app. Reflow saved documents at a chosen print width, read the positions of text, images and equations, or render one LaTeX expression to SVG. A separate [C interface](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.3/native/README.md) supports Qt and Windows hosts.
+Embed a rich document editor or a single-formula editor in a web app. Reflow saved documents at a chosen print width, read the positions of text, images and equations, or render one LaTeX expression to SVG. A separate [C interface](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.4/native/README.md) supports Qt and Windows hosts.
 
-[中文快速开始](README.zh-CN.md) · [Runnable example](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.3/examples/index.html) · [TypeScript API](client/index.d.ts) · [Releases](https://github.com/zhaiyusci/vulgar-sdk/releases)
+[中文快速开始](README.zh-CN.md) · [Runnable example](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.4/examples/index.html) · [TypeScript API](client/index.d.ts) · [Releases](https://github.com/zhaiyusci/vulgar-sdk/releases)
 
-## Vulgar SDK v0.7.3
+## Vulgar SDK v0.7.4
 
-Justified paragraphs now keep their word spacing and line breaks in vector scenes and outlined SVGs. Short words between inline formulas keep their natural width. The exporter also separates extra spacing between Chinese characters from the width of each glyph.
+Auto-height PDFs now include every paragraph, even in blocks longer than 32 paragraphs. Long equations wrap more consistently across the editor, HTML, print and SVG. Wide tables fit the requested page width, and their resize handles follow the pointer at different zoom levels.
 
-If you draw the vector scene yourself, use each text item's `x` position. A gap between items can represent a space. To refresh an existing SVG, reopen the editable block and export it again.
+You can select prose and equations together and change their text or background color in one step. Inside a formula, press `Ctrl+A` twice (`⌘A` on macOS) to select the document. One undo restores the previous colors.
 
-[Windows x64 installer](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.3/VulgarDemo-0.7.3-win-x64-Setup.exe) · [Portable ZIP](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.3/VulgarDemo-0.7.3-win-x64.zip) · [Browser SDK](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.3/vulgar-sdk-0.7.3.tgz)
+[Windows x64 installer](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.4/VulgarDemo-0.7.4-win-x64-Setup.exe) · [Portable ZIP](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.4/VulgarDemo-0.7.4-win-x64.zip) · [Browser SDK](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.4/vulgar-sdk-0.7.4.tgz)
 
-Install Vulgar Demo for your Windows account or extract the entire ZIP and run `VulgarDemo.exe`. Switch between the mixed-content and single-formula editors in the same window. Run `VulgarDemo.exe --no-equation-numbers` to try a host with numbering disabled. The demo uses WebView2 and works offline. It includes an auto-height editor for mixed text and equations, editable `.vblock` files, HTML export, outlined SVG and vector scene export. See the [Windows example](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.3/examples/windows/README.md) for requirements.
+Install Vulgar Demo for your Windows account or extract the entire ZIP and run `VulgarDemo.exe`. Switch between the mixed-content and single-formula editors in the same window. Run `VulgarDemo.exe --no-equation-numbers` to try a host with numbering disabled. The demo uses WebView2 and works offline. It includes an auto-height editor for mixed text and equations, editable `.vblock` files, HTML export, outlined SVG and vector scene export. See the [Windows example](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.4/examples/windows/README.md) for requirements.
 
-## Upgrading from v0.5.x through v0.7.2
+## Upgrading from v0.5.x through v0.7.3
 
 Update the client and deploy the matching assets to a fresh directory. Existing font choices still work. Use the full asset set for DINish, Lete Sans Math and Noto Sans Math. The default-only deployment still uses New Computer Modern.
 
@@ -26,7 +26,7 @@ Older drawings and attachments appear as placeholders. Native saves preserve the
 
 ## Try the example
 
-Use Node.js 24 or newer and npm to build from source. The initial example opens an editable content block. Drag the right edge to adjust the width, adjust its typography or change the formula numbering. The bottom right of the canvas shows the measured size and zoom level. The HTML and vector exports use an independent offscreen renderer. The [long document example](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.3/examples/document.html) is linked from the footer.
+Use Node.js 24 or newer and npm to build from source. The initial example opens an editable content block. Drag the right edge to adjust the width, adjust its typography or change the formula numbering. The bottom right of the canvas shows the measured size and zoom level. The HTML and vector exports use an independent offscreen renderer. The [long document example](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.4/examples/document.html) is linked from the footer.
 
 ```sh
 npm ci
@@ -41,7 +41,7 @@ Open <http://127.0.0.1:4173/>. Set `PORT` to choose another port. The example se
 Install the versioned tarball from GitHub Releases. It includes the ESM client, TypeScript declarations and compiled browser assets. React, Plate and MathJax run inside the SDK frames. Your app does not need to install them separately.
 
 ```sh
-npm install https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.3/vulgar-sdk-0.7.3.tgz
+npm install https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.4/vulgar-sdk-0.7.4.tgz
 npx vulgar-sdk-assets public/vulgar
 ```
 
@@ -137,6 +137,8 @@ try {
 
 `save()` and `load()` round-trip a block JSON string. The object APIs `saveBlock()` and `loadBlock()` expose the native document together with the surrounding layout. Height follows the content and twice the padding. Older fixed frame heights are ignored when loading a block. Block coordinates use points. A vector scene contains text runs with baseline coordinates, painted rectangles and formula SVGs relative to the unpadded content area. Offset the content by the padding on each axis when painting the scene. Use the HTML path for blocks with images. The host supplies numbering offsets and handles storage. Dispose the editor when closing the view.
 
+If you draw the vector scene yourself, use each text item's `x` position. A gap between items can represent a space. To refresh an existing SVG, reopen the editable block and export it again.
+
 To preview a host-owned frame, call `editor.setPreviewFrame({heightPt: 96, verticalAlign: 'middle'})`. The preview clips inside the padding at the current zoom. Pass `null` to restore automatic height. Saved blocks and exported scenes use their full content dimensions. To crop the final SVG at the same height, use the fixed-viewport overload of [`BlockSvg.Export`](windows/README.md).
 
 ## Host integration
@@ -147,7 +149,7 @@ Supply installed font names with `editor.setFontCatalog(names)`. The callback pa
 
 Use `renderer.measureEquationNumberCount(block)` to count preceding blocks without exporting them. Load a block with `equationNumberPending: true` to allow editing while preventing premature saves. Apply the preceding count using `editor.setEquationNumberOffset(offset)`, including zero for the first block. Use `editor.setEquationNumberPending(true, message)` if the host calculation fails. Discard replies for an older session. Call `editor.measureEquationNumberCount()` for the active document.
 
-For a single formula, use `formula.setMathFont('mathjax-lete')` and await `formula.settle()`. SVG requests also accept `mathFont`. The [Windows converter](windows/README.md) turns a complete VectorBlock into a standalone SVG with outlined text. The [native C interface](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.3/native/README.md) includes `VN_BLOCK`, HTML export and vector scene export. The optional PowerPoint adapter uses `dist/powerpoint/document.html` and `dist/assets` mounted at `web/vulgar-sdk/` within the add-in. Use the regular mount functions above for other hosts.
+For a single formula, use `formula.setMathFont('mathjax-lete')` and await `formula.settle()`. SVG requests also accept `mathFont`. The [Windows converter](windows/README.md) turns a complete VectorBlock into a standalone SVG with outlined text. The [native C interface](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.4/native/README.md) includes `VN_BLOCK`, HTML export and vector scene export. The optional PowerPoint adapter uses `dist/powerpoint/document.html` and `dist/assets` mounted at `web/vulgar-sdk/` within the add-in. Use the regular mount functions above for other hosts.
 
 ## Read a whole document layout
 
@@ -214,7 +216,7 @@ For a host that requires glyph outlines, use `outlineOnly: true` on `svg.formula
 - `npm test` builds the local pages, type-checks the sources and runs the Node tests.
 - `npx playwright install chromium` followed by `npm run test:browser` exercises the editors, renderers and demo while blocking external requests. Set `BROWSER_CHANNEL=msedge` to use an installed Edge browser.
 - `npm pack` builds a package from the checkout. Pages and local fonts are under `dist/assets/`.
-- [Native build and deployment](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.3/native/README.md) covers the optional Qt C ABI and the Poppler dependency for full-page SVG export.
+- [Native build and deployment](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.4/native/README.md) covers the optional Qt C ABI and the Poppler dependency for full-page SVG export.
 
 The browser SDK needs a DOM and same-origin iframe access. Its assets include the MathJax runtime and fonts. Remote images and remote LanguageTool services require a network connection.
 

@@ -8,6 +8,8 @@
 
 将一段正文设为两端对齐，在两个行内公式之间输入 “so”，再调整内容块宽度，让这个词出现在段落的非末行。导出 SVG 后，对照编辑器检查 “so” 的字宽、两侧间距与整段换行。
 
+在内容块的公式内按一次 `Ctrl+A` 选中当前公式编辑区域，再按一次选中全文。用工具栏统一修改文字颜色或背景色，按 `Ctrl+Z` 撤销。单击段末行内公式右侧的空白，可以接着输入正文。
+
 在单公式模式中选择 DINish Math SemiCondensed、Lete Sans Math 或 Noto Sans Math，输入 `\mathcal{Algebra} \quad \mathscr{Algebra}` 对比两套花体。输入 `\mathbfcal{Graph} \quad \mathbfscr{Graph}` 可对比粗体。
 
 窗口顶部可以切换「内容块」和「单公式」。单公式示例以 `E=mc^2` 打开，可以编辑并保存为 `.vulgar-math`，下次通过「打开」继续编辑。运行 `VulgarDemo.exe --formula` 可直接进入单公式模式。
