@@ -1,6 +1,6 @@
 import {installUnicodeFonts} from './mathjax-unicode-fonts';
 import {installMathDelimiters} from './install-math-delimiters';
-import {installMathLayout,mathLinebreaks,typesetAtLineWidth} from './mathjax-layout';
+import {installIntegralGroups,installMathLayout,mathLinebreaks,typesetAtLineWidth} from './mathjax-layout';
 import {installDinishInput} from './dinish-tex-input';
 import {bindMhchemArrows} from './mathjax-mhchem-arrows';
 import {installUnnumberedTags,mathJaxTags} from './mathjax-unnumbered-tags';
@@ -33,6 +33,7 @@ const configuration={
       installMathDelimiters(MathJax._);
       if(!equationNumberingEnabled)installUnnumberedTags(MathJax._);
       MathJax.startup.defaultReady();
+      installIntegralGroups(MathJax.startup.input?.[0]);
       bindMhchemArrows(MathJax.startup.output?.font);
       installMathLayout(MathJax.startup.output,font);
       if(font==='mathjax-dinish')installDinishInput(MathJax);

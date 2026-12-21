@@ -1,11 +1,59 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type {MathFont} from './mathjax-font-assets';
+import type {AbstractMmlTokenNode,MmlNode} from '@mathjax/src/js/core/MmlTree/MmlNode.js';
+import type ParseOptions from '@mathjax/src/js/input/tex/ParseOptions.js';
 import {installMathFontLayout} from './install-math-delimiters';
 
 // Use MathJax's line boxes for wide formulas. Browser-inserted breakpoints
 // can change the height of even a short inline formula and have no SVG peer.
 export function mathLinebreaks(){
   return {displayOverflow:'linebreak',linebreaks:{inline:false,width:'100%'}};
+}
+
+const operator=(node:MmlNode)=>node?.kind==='mo'?(node as AbstractMmlTokenNode).getText():'';
+function thinKern(node:MmlNode,width:string){
+  const space=node?.kind==='mstyle'?node.childNodes[0]?.childNodes[0]:node;
+  return space?.kind==='mspace'&&space.attributes.get('width')===width;
+}
+
+// The editor's item already groups the three parts of \idotsint. Group the
+// AMS expansion in unmarked TeX as well, before semantic enrichment can
+// attach one integral to the preceding relation and the other to its operand.
+function groupIntegral(row:MmlNode,index:number,limits=false){
+  const items=row.childNodes;
+  if(!row.isKind('mrow')||(!row.isInferred&&items.length===3))return;
+  const group=row.factory.create('mrow',{},items.slice(index,index+3));
+  // AMS can append invisible function application to a \limits operator.
+  // The new row gets its own implicit operator during enrichment.
+  const count=limits&&operator(items[index+3])==='\u2061'?4:3;
+  items.splice(index,count,group);
+  group.parent=row;
+}
+
+function groupDottedIntegrals({math,data}:{math:{math:string};data:ParseOptions}){
+  if(!math.math.includes('\\idotsint'))return;
+  for(const dot of data.getList('mo')){
+    if(operator(dot)!=='⋯')continue;
+    const row=dot.parent,items=row.childNodes,i=items.indexOf(dot)-1;
+    const last=items[i+2]?.coreMO();
+    if(operator(items[i])!=='∫'||operator(last)!=='∫')continue;
+    dot.attributes.set('linebreak','nobreak');
+    last.attributes.set('linebreak','nobreak');
+    // \idotsint\limits expands to \!\!\mathop{\,\,\int\cdots\int}.
+    // Keep the compensating kerns with the scripted operator.
+    const atom=row.parent;
+    if(atom.kind==='TeXAtom'&&i===2&&items.length===5&&thinKern(items[0],'0.167em')&&thinKern(items[1],'0.167em')){
+      const op=atom.parent.isKind('munderover')?atom.parent:atom;
+      const outer=op.parent,j=outer.childNodes.indexOf(op)-2;
+      if(thinKern(outer.childNodes[j],'-0.167em')&&thinKern(outer.childNodes[j+1],'-0.167em'))groupIntegral(outer,j,true);
+    }else groupIntegral(row,i);
+  }
+}
+
+export function installIntegralGroups(input:unknown){
+  const tex=input as {postFilters:{add(filter:typeof groupDottedIntegrals,priority:number):void}};
+  // MathJax 4 cleans the scripts at -7 and applies inherited styles at -6.
+  tex.postFilters.add(groupDottedIntegrals,-6.5);
 }
 
 // During the initial layout an inline-block can shrink to the width of
@@ -59,17 +107,27 @@ interface LinebreakVisitor {
   visitInferredMrowNode(row:MathNode,line:number):void;
 }
 
+// An editing class can land on a native MathML node or introduce a new
+// group. Only the latter should be ignored when scoring a line break.
+function extraEditorGroup(row:MathNode){
+  const {kind,attributes}=row.node;
+  if(!String(attributes.get('class')??'').split(/\s+/).includes('math-region'))return false;
+  const parent=row.parent?.node;
+  const owner=parent?.kind==='inferredMrow'?row.parent?.parent?.node:parent;
+  // An editable script base adds a TeXAtom around a fenced expression.
+  // The inner row of the fence is present in plain TeX as well.
+  if(kind==='TeXAtom')return owner?.kind==='TeXAtom'&&attributes.get('data-semantic-type')==='fenced';
+  if(kind==='mstyle')return !attributes.get('mathcolor');
+  if(owner?.kind==='mtd')return !attributes.get('data-semantic-type');
+  // Fractions and radicals break their arguments independently.
+  if(owner?.kind==='mfrac'||owner?.kind==='msqrt'||owner?.kind==='mroot')return false;
+  return owner?.attributes.get('data-semantic-type')!=='fenced';
+}
+
 function installEditorLinebreaks(factory:OutputFactory,visitor:LinebreakVisitor){
-  // An editing region is an extra mrow. It must not count as a nesting
-  // level when MathJax scores possible breaks against the original TeX.
-  // A marked space such as \quad uses mstyle instead of mrow.
-  for(const kind of ['mrow','mstyle']){
+  for(const kind of ['mrow','mstyle','TeXAtom']){
     visitor.setNodeHandler(kind,(row,line)=>{
-      const classes=String(row.node.attributes.get('class')??'');
-      // Numbered equation cells already supply the outer mrow even
-      // without editing marks, so preserve that level.
-      const cellRow=kind==='mrow'&&row.parent?.parent?.node.kind==='mtd';
-      if(!cellRow&&classes.split(/\s+/).includes('math-region'))visitor.visitInferredMrowNode(row,line);
+      if(extraEditorGroup(row))visitor.visitInferredMrowNode(row,line);
       else if(kind==='mrow')visitor.visitMrowNode(row,line);
       else visitor.visitDefault(row,line);
     });
@@ -120,9 +178,33 @@ function installEditorLinebreaks(factory:OutputFactory,visitor:LinebreakVisitor)
   });
 }
 
+interface TextMeasurer {
+  name:string;
+  measureTextNode(node:HTMLElement):{w:number;h:number;d:number};
+}
+
+// MathJax strips "MJXZERO" from its measuring node, but the per-font
+// families are named MJX-*-ZERO and may be prefixed twice. Once loaded,
+// their space advance can change the measured width on a second render.
+// Use only the prose family for the probe, keeping the painted node and
+// the explicit-font cache key (also used by SVG) intact.
+function installTextMeasurements(jax:TextMeasurer){
+  if(jax.name!=='CHTML'||!jax.measureTextNode)return;
+  const measure=jax.measureTextNode;
+  jax.measureTextNode=function(node){
+    const family=node.style?.fontFamily;
+    const prose=family?.replace(/^(?:MJX-[\w-]+-ZERO,\s*)+/,'');
+    if(!prose||prose===family)return measure.call(this,node);
+    const probe=node.cloneNode(true) as HTMLElement;
+    probe.style.fontFamily=prose;
+    return measure.call(this,probe);
+  };
+}
+
 /** Configure every output instance, including processors created on font switches. */
 export function installMathLayout(output:unknown,font:MathFont):void {
   if(!output)return;
+  installTextMeasurements(output as TextMeasurer);
   const {factory,linebreaks,options}=output as {
     factory:OutputFactory;linebreaks:LinebreakVisitor;options?:{displayOverflow?:string};
   };

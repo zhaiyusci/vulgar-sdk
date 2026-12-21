@@ -5,7 +5,7 @@ import {t} from './i18n';
 import {mathFontBase,mathFontOrDefault} from './document-typography';
 import documentPrintCss from './document-print.css' with {type:'text'};
 import {installUnicodeFonts} from './mathjax-unicode-fonts';
-import {installMathLayout,mathLinebreaks,typesetAtLineWidth} from './mathjax-layout';
+import {installIntegralGroups,installMathLayout,mathLinebreaks,typesetAtLineWidth} from './mathjax-layout';
 import {installMathDelimiters} from './install-math-delimiters';
 import {installDinishInput} from './dinish-tex-input';
 import {checkBlockEquationRange} from './block/style';
@@ -84,7 +84,13 @@ export function preparePrintTables(root:HTMLElement,contentWidth:number):void {
     const widths=columns.map(col=>parseFloat(col.style.width)||0),total=widths.reduce((sum,n)=>sum+n,0);
     const original=parseFloat(table.style.width)||total;
     table.style.width=Math.min(original||contentWidth,contentWidth)+'px';
-    if(total&&widths.every(n=>n>0))columns.forEach((col,i)=>col.style.width=(100*widths[i]/total)+'%');
+    if(total&&widths.every(n=>n>0))columns.forEach((col,i)=>{
+      // Plate pins both limits to the live column size. Leaving the minimum
+      // in place defeats percentage widths on a narrower sheet, so MathJax
+      // would break the formula using a cell wider than its printed column.
+      col.style.removeProperty('min-width');col.style.removeProperty('max-width');
+      col.style.width=(100*widths[i]/total)+'%';
+    });
     for(const cell of table.querySelectorAll<HTMLElement>('td,th')){
       cell.style.removeProperty('width');cell.style.removeProperty('min-width');cell.style.removeProperty('max-width');
     }
@@ -152,6 +158,7 @@ async function typesetPrintMath(frame:HTMLIFrameElement,owner:Document,signal:Ab
           installMathDelimiters(math._);
           if(!equationNumberingEnabled)installUnnumberedTags(math._);
           math.startup.defaultReady();
+          installIntegralGroups(math.startup.input?.[0]);
           bindMhchemArrows(math.startup.output?.font);
           installMathLayout(math.startup.output,font);
           if(font==='mathjax-dinish')installDinishInput(math);
@@ -294,7 +301,10 @@ async function preparePrintLayout<T>(source:HTMLElement,content:HtmlExportOption
   const block=document.body.dataset.embeddedEditor==='block';
   const styles=printStyles(options)+(block?blockContentCss:'')+blockPrintStyles(renderOptions);
   const frame=document.createElement('iframe');frame.title='PDF preparation';frame.setAttribute('aria-hidden','true');
-  frame.style.cssText=`position:fixed;left:-20000px;top:0;width:${geometry.contentWidth}px;height:${geometry.contentHeight}px;border:0;opacity:0;pointer-events:none`;
+  // An iframe viewport uses whole CSS pixels. Leave room for the exact
+  // fractional page width in --vn-print-width instead of clipping it to
+  // the lower integer via max-width: 100% before MathJax measures the line.
+  frame.style.cssText=`position:fixed;left:-20000px;top:0;width:${Math.ceil(geometry.contentWidth)}px;height:${geometry.contentHeight}px;border:0;opacity:0;pointer-events:none`;
   document.body.append(frame);
   const abort=new AbortController();
   let timer:ReturnType<typeof setTimeout>|undefined;

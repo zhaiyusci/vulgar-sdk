@@ -29,6 +29,8 @@ body>h2,#documentHome,#documentZoomDock[hidden]{display:none!important}
 #plateMount > .ignore-click-outside\/toolbar,#plateMount [data-slate-editor]{height:auto!important;max-height:none!important;overflow:visible!important}
 #plateMount [data-slate-editor]{padding:0!important;min-height:0!important;line-height:var(--block-leading,1.2)!important;color:var(--block-color,#202124)!important}
 #plateMount .slate-p{padding-block:0!important;margin-block:0!important}
+/* The sheet and vector export need all paragraphs, even before scrolling. */
+#plateMount [data-slate-chunk]{content-visibility:visible!important}
 #documentTools .office-prose-toolbar{display:flex;flex-direction:column;width:100%;gap:6px}
 #documentTools .office-prose-row{display:flex;flex-wrap:wrap;align-items:center;gap:2px;min-width:0}
 #error{flex:none;margin:0;max-height:36px;overflow:auto}

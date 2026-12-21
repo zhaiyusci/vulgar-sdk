@@ -11,14 +11,11 @@ import { resizeLengthClampStatic } from '@platejs/resizable';
 import {
   getTableColumnCount,
   setCellBackground,
-  setTableColSize,
-  setTableMarginLeft,
   setTableRowSize,
 } from '@platejs/table';
 import {
   TablePlugin,
   TableProvider,
-  roundCellSizeToStep,
   useCellIndices,
   useOverrideColSize,
   useOverrideMarginLeft,
@@ -119,11 +116,15 @@ type TableResizeStartOptions = {
 
 type TableResizeDragState = {
   colIndex: number;
+  columnScale: number;
   direction: TableResizeDirection;
+  initialOffset: number;
   initialPosition: number;
   initialSize: number;
   marginLeft: number;
+  maxGrowth: number;
   rowIndex: number;
+  zoom: number;
 };
 
 type TableResizeContextValue = {
@@ -143,6 +144,11 @@ const TABLE_CONTROL_COLUMN_WIDTH = 8;
 const TABLE_DEFAULT_COLUMN_WIDTH = 120;
 const TABLE_DEFERRED_COLUMN_RESIZE_CELL_COUNT = 1200;
 const TABLE_MULTI_SELECTION_TOOLBAR_DELAY_MS = 150;
+
+function tableZoom(element: HTMLElement) {
+  const zoom = Number(element.closest<HTMLElement>('[data-editor-zoom]')?.dataset.editorZoom);
+  return zoom > 0 ? zoom / 100 : 1;
+}
 
 const TableResizeContext = React.createContext<TableResizeContextValue | null>(
   null
@@ -256,9 +262,10 @@ function useTableResizeController({
     clearFrozenRowHeights();
 
     const frozenRowIndices: number[] = [];
+    const zoom = tableZoom(table);
 
     Array.from(table.rows).forEach((row, rowIndex) => {
-      const height = row.getBoundingClientRect().height;
+      const height = row.getBoundingClientRect().height / zoom;
 
       if (!height) return;
 
@@ -299,7 +306,7 @@ function useTableResizeController({
       const boundaryOffset =
         handleRect.left - wrapperRect.left + handleRect.width / 2;
 
-      showResizeIndicatorAtOffset(boundaryOffset);
+      showResizeIndicatorAtOffset(boundaryOffset / tableZoom(wrapper));
     },
     [showResizeIndicatorAtOffset, wrapperRef]
   );
@@ -328,151 +335,90 @@ function useTableResizeController({
     [hideResizeIndicator]
   );
 
-  const commitColSize = React.useCallback(
-    (colIndex: number, width: number) => {
-      setTableColSize(editor, { colIndex, width }, { at: tablePath });
-      setTimeout(() => overrideColSize(colIndex, null), 0);
-    },
-    [editor, overrideColSize, tablePath]
-  );
-
-  const commitRowSize = React.useCallback(
-    (rowIndex: number, height: number) => {
-      setTableRowSize(editor, { height, rowIndex }, { at: tablePath });
-      setTimeout(() => overrideRowSize(rowIndex, null), 0);
-    },
-    [editor, overrideRowSize, tablePath]
-  );
-
-  const commitMarginLeft = React.useCallback(
-    (nextMarginLeft: number) => {
-      setTableMarginLeft(
-        editor,
-        { marginLeft: nextMarginLeft },
-        { at: tablePath }
-      );
-      setTimeout(() => overrideMarginLeft(null), 0);
-    },
-    [editor, overrideMarginLeft, tablePath]
-  );
-
-  const getColumnBoundaryOffset = React.useCallback(
-    (colIndex: number, currentWidth: number) =>
-      controlColumnWidth +
-      effectiveColSizesRef.current
-        .slice(0, colIndex)
-        .reduce((total, colSize) => total + colSize, 0) +
-      currentWidth,
-    [controlColumnWidth]
-  );
-
   const applyResize = React.useCallback(
     (event: PointerEvent, finished: boolean) => {
-      const dragState = dragStateRef.current;
+      const drag = dragStateRef.current;
+      if (!drag) return;
 
-      if (!dragState) return;
+      const { colIndex, columnScale, direction, rowIndex } = drag;
+      const pointer = direction === 'bottom' ? event.clientY : event.clientX;
+      const delta = event.type === 'pointercancel'
+        ? 0
+        : (pointer - drag.initialPosition) / drag.zoom;
 
-      const currentPosition =
-        dragState.direction === 'bottom' ? event.clientY : event.clientX;
-      const delta = currentPosition - dragState.initialPosition;
-
-      if (dragState.direction === 'bottom') {
-        const newHeight = roundCellSizeToStep(
-          dragState.initialSize + delta,
-          undefined
-        );
-
+      if (direction === 'bottom') {
+        const height = Math.max(0, drag.initialSize + delta);
         if (finished) {
-          commitRowSize(dragState.rowIndex, newHeight);
+          if (delta) setTableRowSize(editor, { height, rowIndex }, { at: tablePath });
+          setTimeout(() => overrideRowSize(rowIndex, null), 0);
         } else {
-          overrideRowSize(dragState.rowIndex, newHeight);
+          overrideRowSize(rowIndex, height);
         }
-
         return;
       }
 
-      if (dragState.direction === 'left') {
-        const initial =
-          effectiveColSizesRef.current[dragState.colIndex] ??
-          dragState.initialSize;
-        const complement = (width: number) =>
-          initial + dragState.marginLeft - width;
-        const nextMarginLeft = roundCellSizeToStep(
-          resizeLengthClampStatic(dragState.marginLeft + delta, {
-            max: complement(minColumnWidth),
-            min: 0,
-          }),
-          undefined
-        );
-        const nextWidth = complement(nextMarginLeft);
-
-        if (finished) {
-          commitMarginLeft(nextMarginLeft);
-          commitColSize(dragState.colIndex, nextWidth);
-        } else if (deferColumnResize) {
-          showDeferredResizeIndicator(
-            controlColumnWidth + (nextMarginLeft - dragState.marginLeft)
-          );
-        } else {
-          showResizeIndicatorAtOffset(
-            controlColumnWidth + (nextMarginLeft - dragState.marginLeft)
-          );
-          overrideMarginLeft(nextMarginLeft);
-          overrideColSize(dragState.colIndex, nextWidth);
-        }
-
+      const left = direction === 'left';
+      const sizes = effectiveColSizesRef.current;
+      const internal = !left && colIndex + 1 < sizes.length;
+      const width = drag.initialSize * columnScale;
+      const adjacent = internal ? sizes[colIndex + 1] * columnScale : 0;
+      // Clamp in the same CSS pixels as the visible handle. A column that
+      // already fits below the minimum must not jump on the first movement.
+      const shrink = Math.max(0, width - minColumnWidth);
+      const growth = internal ? Math.max(0, adjacent - minColumnWidth) : drag.maxGrowth;
+      const movement = left
+        ? resizeLengthClampStatic(delta, { min: -drag.marginLeft, max: shrink })
+        : resizeLengthClampStatic(delta, { min: -shrink, max: growth });
+      const boundary = drag.initialOffset + movement;
+      if (!finished && deferColumnResize) {
+        showDeferredResizeIndicator(boundary);
         return;
       }
 
-      const currentInitial =
-        effectiveColSizesRef.current[dragState.colIndex] ??
-        dragState.initialSize;
-      const nextInitial = effectiveColSizesRef.current[dragState.colIndex + 1];
-      const complement = (width: number) =>
-        currentInitial + nextInitial - width;
-      const currentWidth = roundCellSizeToStep(
-        resizeLengthClampStatic(currentInitial + delta, {
-          max: nextInitial ? complement(minColumnWidth) : undefined,
-          min: minColumnWidth,
-        }),
-        undefined
-      );
-      const nextWidth = nextInitial ? complement(currentWidth) : undefined;
-
-      if (finished) {
-        commitColSize(dragState.colIndex, currentWidth);
-
-        if (nextWidth !== undefined) {
-          commitColSize(dragState.colIndex + 1, nextWidth);
-        }
-      } else if (deferColumnResize) {
-        showDeferredResizeIndicator(
-          getColumnBoundaryOffset(dragState.colIndex, currentWidth)
-        );
+      // An internal divider redistributes the original widths. Dragging the
+      // outside edge changes the table's actual size, so start from the
+      // fitted widths and keep all other visible dividers in place.
+      const fitEdges = !internal && columnScale < 1;
+      const widths = fitEdges
+        ? sizes.map(size => size * columnScale)
+        : [...colSizes];
+      const indices = fitEdges ? sizes.map((_, i) => i)
+        : internal ? [colIndex, colIndex + 1] : [colIndex];
+      if (internal) {
+        widths[colIndex] = drag.initialSize + movement / columnScale;
+        widths[colIndex + 1] = sizes[colIndex + 1] - movement / columnScale;
       } else {
-        showResizeIndicatorAtOffset(
-          getColumnBoundaryOffset(dragState.colIndex, currentWidth)
-        );
-        overrideColSize(dragState.colIndex, currentWidth);
-
-        if (nextWidth !== undefined) {
-          overrideColSize(dragState.colIndex + 1, nextWidth);
+        widths[colIndex] = width + (left ? -movement : movement);
+      }
+      const margin = drag.marginLeft + movement;
+      if (finished) {
+        if (movement) {
+          editor.tf.setNodes(
+            { colSizes: widths, ...(left && { marginLeft: margin }) },
+            { at: tablePath }
+          );
         }
+        setTimeout(() => {
+          for (const index of indices) overrideColSize(index, null);
+          if (left) overrideMarginLeft(null);
+        }, 0);
+      } else {
+        showResizeIndicatorAtOffset(left ? drag.initialOffset : boundary);
+        for (const index of indices) overrideColSize(index, widths[index]);
+        if (left) overrideMarginLeft(margin);
       }
     },
     [
-      commitColSize,
-      commitMarginLeft,
-      commitRowSize,
-      controlColumnWidth,
+      colSizes,
       deferColumnResize,
-      getColumnBoundaryOffset,
-      showDeferredResizeIndicator,
-      showResizeIndicatorAtOffset,
+      editor,
       minColumnWidth,
       overrideColSize,
       overrideMarginLeft,
       overrideRowSize,
+      showDeferredResizeIndicator,
+      showResizeIndicatorAtOffset,
+      tablePath,
     ]
   );
 
@@ -500,13 +446,32 @@ function useTableResizeController({
       event: React.PointerEvent<HTMLDivElement>,
       { colIndex, direction, handleKey, rowIndex }: TableResizeStartOptions
     ) => {
-      const rowHeight =
-        tableRef.current?.rows.item(rowIndex)?.getBoundingClientRect().height ??
-        0;
+      const table = tableRef.current;
+      if (!table) return;
+      const zoom = tableZoom(table);
+      const rowElement = table.rows.item(rowIndex);
+      const rowHeight = (rowElement?.getBoundingClientRect().height ?? 0) / zoom;
+      // Viewport pixels include zoom. Only the data columns shrink to fit
+      // the page, while the control strip keeps its original CSS width.
+      const stored = parseFloat(table.style.width) - controlColumnWidth;
+      const rect = table.getBoundingClientRect();
+      const visible = rect.width / zoom - controlColumnWidth;
+      const columnScale = visible > 0 && visible < stored - 0.01 ? visible / stored : 1;
+      const wrapper = wrapperRef.current;
+      if (!wrapper) return;
+      const handle = event.currentTarget.getBoundingClientRect();
+      const initialOffset =
+        (handle.left + handle.width / 2 - wrapper.getBoundingClientRect().left) / zoom;
+      const frame = wrapper.parentElement;
+      const maxGrowth = frame && getComputedStyle(table).maxWidth !== 'none'
+        ? Math.max(0, (frame.getBoundingClientRect().right - rect.right) / zoom)
+        : Infinity;
 
       dragStateRef.current = {
         colIndex,
+        columnScale,
         direction,
+        initialOffset,
         initialPosition: direction === 'bottom' ? event.clientY : event.clientX,
         initialSize:
           direction === 'bottom'
@@ -514,12 +479,12 @@ function useTableResizeController({
             : (effectiveColSizesRef.current[colIndex] ??
               TABLE_DEFAULT_COLUMN_WIDTH),
         marginLeft: marginLeftRef.current,
+        maxGrowth,
         rowIndex,
+        zoom,
       };
       activeHandleKeyRef.current = handleKey;
       previewHandleKeyRef.current = null;
-
-      const rowElement = tableRef.current?.rows.item(rowIndex) ?? null;
 
       if (
         activeRowElementRef.current &&
@@ -561,15 +526,7 @@ function useTableResizeController({
 
       if (deferColumnResize && direction !== 'bottom') {
         hideResizeIndicator();
-        showDeferredResizeIndicator(
-          direction === 'left'
-            ? controlColumnWidth
-            : getColumnBoundaryOffset(
-                colIndex,
-                effectiveColSizesRef.current[colIndex] ??
-                  TABLE_DEFAULT_COLUMN_WIDTH
-              )
-        );
+        showDeferredResizeIndicator(initialOffset);
       } else {
         showResizeIndicator({ direction, event });
       }
@@ -580,7 +537,7 @@ function useTableResizeController({
     [
       controlColumnWidth,
       deferColumnResize,
-      getColumnBoundaryOffset,
+      wrapperRef,
       hideResizeIndicator,
       showDeferredResizeIndicator,
       showResizeIndicator,
@@ -662,15 +619,10 @@ export const TableElement = withHOC(
         ),
       } as React.CSSProperties;
     }, [resolvedColSizes]);
+    const dataWidth = resolvedColSizes.reduce((total, size) => total + size, 0);
     const tableStyle = React.useMemo(
-      () =>
-        ({
-          width: `${
-            resolvedColSizes.reduce((total, colSize) => total + colSize, 0) +
-            controlColumnWidth
-          }px`,
-        }) as React.CSSProperties,
-      [controlColumnWidth, resolvedColSizes]
+      () => ({ width: `${dataWidth + controlColumnWidth}px` }),
+      [controlColumnWidth, dataWidth]
     );
 
     const isSelectingTable = useBlockSelected(props.element.id as string);
@@ -688,6 +640,7 @@ export const TableElement = withHOC(
           <div
             ref={wrapperRef}
             className="group/table relative w-fit"
+            data-table-wrapper=""
             style={tableVariableStyle}
           >
             <div
@@ -727,11 +680,13 @@ export const TableElement = withHOC(
                   {resolvedColSizes.map((colSize, index) => (
                     <col
                       key={index}
+                      className="table-data-column"
                       style={{
+                        '--table-column-share': `${(100 * colSize) / dataWidth}%`,
                         maxWidth: colSize,
                         minWidth: colSize,
                         width: colSize,
-                      }}
+                      } as React.CSSProperties}
                     />
                   ))}
                 </colgroup>

@@ -2,6 +2,21 @@
    The editor's 40px gutters sit outside the 720pt text measure. CSS zoom scales
    this document measure together with its content; controls remain unscaled. */
 .document-zoom-surface { min-width: 0; max-inline-size: calc(720pt + 80px); margin-inline: auto; }
+/* A host-specified page uses the same column ratios as print. Keep the
+   editing controls outside the text measure and the saved widths intact. */
+:root[style*="--vn-embed-width"] #plateMount [data-table-wrapper] {
+  max-width: 100%;
+}
+:root[style*="--vn-embed-width"] #plateMount [data-table-wrapper] > table {
+  max-width: calc(100% - 1px);
+}
+:root[style*="--vn-embed-width"] #plateMount .table-data-column {
+  width: var(--table-column-share) !important;
+}
+:root[style*="--vn-embed-width"] #plateMount :is(.table-data-column, [data-table-cell-id]) {
+  min-width: 0 !important;
+  max-width: none !important;
+}
 @media (max-width: 850px) {
   .document-zoom-surface { max-inline-size: calc(720pt + 48px); }
 }

@@ -138,11 +138,20 @@ async function checkWrapping(page, output) {
   assert.equal(await page.evaluate(() => window.vulgarEditor.saveBlock().document), saved, 'Reflow edited the document');
   for (const [i, lines] of live.rows.entries()) {
     const formula = page.locator('#plateMount .inline-formula').nth(i);
+    const first = formula.locator('mjx-linebox').first();
+    const last = await first.locator('.math-item').last().boundingBox();
+    await page.mouse.click(last.x + last.width * .8, last.y + last.height / 2);
+    const end = await formula.locator('.math-caret').boundingBox();
+    assert.equal(await page.locator('#mathInput').evaluate(input => input.selectionStart), lines[0]);
+    close(end.x, last.x + last.width, 'Clicking the end of row one jumped to row two');
+    assert.ok(end.y >= last.y && end.y <= last.y + last.height + .5);
     const line = formula.locator('mjx-linebox').nth(1);
     const area = await formula.boundingBox(), r = await line.boundingBox();
     await page.mouse.click(area.x + 1, r.y + r.height / 2);
     assert.equal(await page.locator('#mathInput').evaluate(input => input.selectionStart), lines[0],
       'Clicking the left edge of row two moved to the start of the formula');
+    const start = await formula.locator('.math-caret').boundingBox();
+    assert.ok(start.y >= r.y && start.y <= r.y + r.height, 'Same offset must also be reachable on row two');
     const glyph = await line.locator('.math-item').nth(2).boundingBox();
     await page.mouse.click(glyph.x + glyph.width / 4, glyph.y + glyph.height / 2);
     const index = lines[0] + 2;
@@ -167,6 +176,154 @@ async function checkWrapping(page, output) {
   await checkVector(page, await compare(page, output, 267), 267);
 }
 
+async function checkLongBlock(page, output) {
+  // Plate starts another chunk after 32 paragraphs. Measuring an off-screen
+  // chunk as empty used to clip the PDF after its first 32 paragraphs.
+  const value = Array.from({length: 65}, (_, i) => p(text('Row ' + (i + 1))));
+  value[32] = row('middle', 'a^2+b^2=c^2');
+  await loadBlock(page, value, 315);
+  const live = await compare(page, output, 315, true);
+  assert.equal(live.paragraphs.length, 65);
+  const [, y, , height] = live.paragraphs.at(-1);
+  close(live.heightPt, (y + height) * .75 + 1, 'Page height must include the last paragraph', 1);
+  const vector = await page.evaluate(async () => {
+    const {vectorScene: scene} = await window.vulgarEditor.exportVectorBlock();
+    return {height: scene.heightPt, last: scene.items.filter(item => item.kind === 'text').at(-1)};
+  });
+  assert.equal(vector.height, live.heightPt);
+  assert.equal(vector.last.text, 'Row 65');
+  assert.ok(vector.last.y >= y * .75 && vector.last.y < vector.height);
+}
+
+async function checkMathTokens(page, output) {
+  // Removing block padding must not clip ink above MathJax's text box.
+  const ink = [row('ink', '\\text{汉字测试 jQéĀ}', true)];
+  await loadBlock(page, ink, 360);
+  const initial = await compare(page, output, 360, true);
+  // Changing the active font and returning must not alter the advance
+  // of a space in a prose run when MathJax's helper font is now cached.
+  await loadBlock(page, ink, 360, 'mathjax-newcm');
+  await compare(page, output, 360);
+  await loadBlock(page, ink, 360);
+  assert.deepEqual((await compare(page, output, 360, true)).boxes, initial.boxes);
+  const display = '#plateMount .inline-formula.display-formula';
+  for (const target of [page, output]) {
+    assert.equal(await target.locator(display).evaluate(el => getComputedStyle(el).overflowY), 'visible');
+  }
+  await loadBlock(page, [row('wide', '\\text{ABCDEFGHIJKLMNOPQRSTUVWXYZ}', true)], 137.5);
+  assert.ok(await page.locator(display).evaluate(el => {
+    el.scrollLeft = el.scrollWidth;
+    return getComputedStyle(el).overflowX === 'auto' && el.scrollLeft > 0;
+  }), 'An indivisible wide term must remain scrollable');
+  await loadBlock(page, [
+    row('parens', '\\left(a+b+c+d+e+f+g+h+i+j+k+l\\right)^2'),
+    row('integral', '\\int_0^T x(t)\\mathrm{d}t=\\idotsint_F x\\mathrm{d}x', true),
+    row('limits', 'a+b+c+d+e+f+g=\\idotsint\\limits_D f', true),
+  ], 137.5);
+  await compare(page, output, 137.5, true);
+  for (const target of [page, output]) {
+    const dots = target.locator('#plateMount mjx-c.mjx-c22EF');
+    assert.deepEqual(await dots.evaluateAll(nodes => nodes.map(dot =>
+      (dot.closest('mjx-linebox') || dot.closest('mjx-math')).querySelectorAll('.mjx-c222B').length)), [2, 2]);
+  }
+  await loadBlock(page, [row('decimal', '123.45'), row('digits', '1+2+3+4+5+6+7+8+9+10+11+12+13+14+15', true)], 162);
+  await checkVector(page, await compare(page, output, 162), 162);
+  const number = page.locator('#plateMount .inline-formula').first();
+  assert.equal(await number.locator('mjx-mn').count(), 1);
+  assert.equal(await number.locator('.math-item').count(), 6);
+  const dot = await number.locator('.math-item').nth(3).boundingBox();
+  await page.mouse.click(dot.x + dot.width / 4, dot.y + dot.height / 2);
+  const input = page.locator('#mathInput');
+  assert.equal(await input.evaluate(el => el.selectionStart), 3);
+  await page.keyboard.insertText('8');
+  assert.equal(await input.inputValue(), '1238.45');
+  await page.keyboard.press('Control+z');
+  await page.evaluate(() => window.vulgarEditor.settle());
+  assert.equal(await input.inputValue(), '123.45');
+  // A two-digit label leaves just enough space for a break inside the
+  // fenced power. Editing marks must not make it an extra level deeper.
+  await loadBlock(page, [row('variance', '\\sum_{i=1}^n\\left(x_i-\\bar x\\right)^2=\\sum_{i=1}^n x_i^2-n\\bar x^2', true)], 162);
+  await page.evaluate(async () => {
+    window.vulgarEditor.setEquationNumberOffset(18);
+    await window.vulgarEditor.settle();
+  });
+  await checkVector(page, await compare(page, output, 162), 162);
+  await loadBlock(page, [row('fractions', '\\frac{a+b+c+d}{e+f+h}+\\frac{b}{d}+x+\\sqrt{a^2+b^2+c^2}', true)], 162, 'mathjax-noto');
+  await compare(page, output, 162);
+}
+
+async function checkTable(page, output) {
+  const cell = child => ({type: 'td', children: [child]});
+  const table = {type: 'table', colSizes: [237, 290], children: [
+    {type: 'tr', children: [cell(p(text('Key'))), cell(row('cell', long))]},
+  ]};
+  await page.evaluate(async doc => {
+    window.vulgarEditor.setWidth(510);
+    window.vulgarEditor.load(doc);
+    await window.vulgarEditor.settle();
+  }, file([p(text('Before')), table, p(text('After')), row('aligned', '\\begin{aligned}a+b&=c+d\\\\x&=y\\end{aligned}', true)]));
+  await compare(page, output, 510);
+  const saved = await page.evaluate(() => window.vulgarEditor.save());
+  const narrow = await page.evaluate(() => window.vulgarEditor.print({widthPt: 260}));
+  await outputGeometry(output, narrow, 260);
+  const metrics = await output.evaluate(() => {
+    const root = document.querySelector('#plateMount').getBoundingClientRect();
+    const table = document.querySelector('table');
+    const cells = Array.from(table.querySelectorAll('td'), td => td.getBoundingClientRect());
+    return {width: root.width, right: table.getBoundingClientRect().right - root.left,
+      ratio: cells[0].width / cells[1].width, lines: table.querySelectorAll('mjx-linebox').length};
+  });
+  close(metrics.right, metrics.width, 'Resized table must fit on the page');
+  close(metrics.ratio, 237 / 290, 'Printed column ratio', .001);
+  assert.ok(metrics.lines > 1);
+  assert.equal(await page.evaluate(() => window.vulgarEditor.save()), saved);
+  await page.evaluate(async () => {
+    window.vulgarEditor.setWidth(260);
+    await window.vulgarEditor.settle();
+  });
+  await compare(page, output, 260);
+  assert.equal(await page.evaluate(() => window.vulgarEditor.save()), saved, 'Page fit changed the saved widths');
+
+  const zoom = page.locator('#documentZoomDock select');
+  await zoom.selectOption('125');
+  await page.locator('#plateMount .slate-p').first().click();
+  const cellNode = page.locator('#plateMount td[data-table-cell-id]').first();
+  const resize = async (handle, dx, dy) => {
+    await page.evaluate(() => window.vulgarEditor.settle());
+    const start = await handle.boundingBox();
+    // The outermost handle straddles the edge of the scroll container.
+    const x = start.x + start.width / 4, y = start.y + start.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, {steps: 4});
+    await page.mouse.up();
+    await page.evaluate(() => window.vulgarEditor.settle());
+    const end = await handle.boundingBox();
+    if (dx) close(end.x - start.x, dx, 'Column handle must follow the pointer', 1.5);
+    if (dy) close(end.y - start.y, dy, 'Row handle must follow the pointer', 1.5);
+  };
+  const right = page.locator('#plateMount td[data-table-cell-id]').last().locator('.cursor-col-resize').first();
+  const divider = cellNode.locator('.cursor-col-resize').first();
+  const original = await divider.boundingBox();
+  await resize(right, -40, 0);
+  close((await divider.boundingBox()).x, original.x, 'Dragging the outside edge moved another divider');
+  await page.keyboard.press('Control+z');
+  await page.evaluate(() => window.vulgarEditor.settle());
+  assert.equal(await page.evaluate(() => window.vulgarEditor.save()), saved, 'Undo must restore all columns');
+  await resize(divider, 40, 0);
+  await resize(cellNode.locator('.cursor-row-resize').first(), 0, 40);
+  await zoom.selectOption('100');
+  await page.evaluate(() => window.vulgarEditor.settle());
+  await compare(page, output, 260);
+  const resized = await page.evaluate(() => window.vulgarEditor.save());
+  await page.evaluate(async doc => {
+    window.vulgarEditor.load(doc);
+    await window.vulgarEditor.settle();
+  }, resized);
+  assert.equal(await page.evaluate(() => window.vulgarEditor.save()), resized, 'Resized table changed on reopen');
+  await compare(page, output, 260);
+}
+
 async function main() {
   const server = await startDemoServer();
   let browser;
@@ -183,6 +340,8 @@ async function main() {
     await open('block');
     await checkParagraphs(page, output);
     await checkWrapping(page, output);
+    await checkLongBlock(page, output);
+    await checkMathTokens(page, output);
     await open('document');
     await page.evaluate(async doc => {
       window.vulgarEditor.setWidth(236);
@@ -191,6 +350,7 @@ async function main() {
     }, file([p(text('Before')), p(text('', {fontSize: '24pt'})), p(text('After')), row('display', long, true, false)]));
     const doc = await compare(page, output, 236);
     assert.ok(doc.paragraphs[1][3] > doc.paragraphs[0][3], 'Blank line lost its type size');
+    await checkTable(page, output);
     await open('formula');
     for (const display of [true, false]) {
       await page.evaluate(async ({long, display}) => {

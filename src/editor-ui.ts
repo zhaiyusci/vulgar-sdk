@@ -180,6 +180,29 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
       return blank?'\\phantom{'+token+'}':token;
     }).join('');
   }
+  // Match the plain TeX number token. A separate class around every digit
+  // turns a decimal point into an operator and can break a number in two.
+  function numberRun(items:Region['items'],start:number){
+    let digits='',point=false;
+    for(let i=start;i<items.length;i++){
+      const part=items[i];
+      if(typeof part!=='string'||(dinish&&joinsDinishBase(part,items[i+1])))break;
+      if(part==='.'&&!point)point=true;
+      else if(!/^[0-9]$/.test(part))break;
+      digits+=part;
+    }
+    return digits;
+  }
+  function markNumberDigits(stage:HTMLElement){
+    for(const token of stage.querySelectorAll('mjx-mn.math-item')){
+      const markers=[...token.classList].filter(name=>name.startsWith('item-'));
+      if(markers.length<2)continue;
+      const glyphs=token.querySelectorAll(':scope > mjx-c');
+      if(glyphs.length!==markers.length)continue;
+      token.classList.remove('math-item',...markers);
+      glyphs.forEach((glyph,i)=>glyph.classList.add('math-item',markers[i]));
+    }
+  }
   function regionTex(region:Region,editor=model,isEditing=editing):string {
     const parent=editor.parents.get(region.id),parentType=parent?.node.type;
     // A numbered-cases body is an alignment preamble, not a grouped math atom.
@@ -208,10 +231,14 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
       command=!descriptive&&typeof item==='string'&&(item==='\\'||command&&/^[a-zA-Z]$/.test(item));
       let content:string,marker='item-'+region.id+'-'+i;
       if(typeof item==='string'){
+        const number=!descriptive&&!command&&/^[0-9.]$/.test(item)?numberRun(region.items,i):'';
         if(descriptive)content=code&&literalSource?sourceCharacter(item):textNormal(item==='\n'||item==='\r'?'↵':item,true);
         else if(command){
           const glyph=literalSource?sourceCharacter(item):'\\texttt{'+textNormal(item,true)+'}';
           content='\\class{math-code}{'+glyph+'}';
+        }else if(number.length>1){
+          content=number;consumed=i+number.length;
+          for(let j=i+1;j<consumed;j++)marker+=' item-'+region.id+'-'+j;
         }else if(dinish){
           const next=region.items[i+1],script=dinishScript(item);
           if(script){
@@ -246,7 +273,7 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     if (!region.items.length) tex += placeholderTex;
     // The editable region wrapper separates a leading relation from the
     // ordinary atom that AMS inserts at the start of a right-hand cell.
-    if(blockEditor&&parent&&parent.childIndex%2===1&&
+    if(parent&&parent.childIndex%2===1&&
       (parentType==='aligned'||parentType==='alignedat'||catalog.find(item=>item.type===parentType)?.formula?.kind==='align'))tex='{}'+tex;
     const result=`\\class{math-region region-${region.id}${code?' math-code':''}}{${tex}}`;
     return code?(literalSource?result:`\\texttt{${result}}`):descriptive?`\\textnormal{${result}}`:result;
@@ -299,11 +326,15 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     const active=warnings.find(w=>w.region===model.cursor.region && (w.index===model.cursor.offset || w.index===model.cursor.offset-1));
     fontHint.textContent=locale==='en'?(warnings.length?'Some style commands do not change these characters under the default unicode-math mapping. Marked with a red underline; input and export are preserved.':''):active?.message || (warnings.length?`${warnings.length} 处数学样式命令未作用于字符（按 unicode-math 默认映射），已标红线；悬停可查看原因。输入不受影响。`:'');
   }
-  function begin(id:string, offset:number, anchor = offset) {
+  // A soft wrap has two visual positions for the same model offset. Track
+  // the clicked side only for this cursor, never in the saved expression.
+  let trailingCursor:EditorModel['cursor']|undefined;
+  function begin(id:string, offset:number, anchor = offset, trailing = false) {
     if(flow?.readOnly)return;
     model.pendingFont=undefined;
     if (!editing) sessionStart = model.snapshot();
     editing = true; model.setCursor(id, offset, anchor);
+    trailingCursor=trailing?model.cursor:undefined;
     input.hidden = false; syncInput(); input.focus({preventScroll:true}); update();
   }
   function finish(cancel = false) {
@@ -696,11 +727,12 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
   }
   function positionCaret(){
     if(!editing||disposed||!formula.isConnected){caret.hidden=true;return;}
-    const next=formula.querySelector<HTMLElement>(`.item-${model.cursor.region}-${model.cursor.offset}`);
+    let next=formula.querySelector<HTMLElement>(`.item-${model.cursor.region}-${model.cursor.offset}`);
     const previous=model.cursor.offset?formula.querySelector<HTMLElement>(`.item-${model.cursor.region}-${model.cursor.offset-1}`):null;
     // MathJax repeats the region wrapper on each line. Probe the baseline
     // of the fragment containing the insertion point, including at the end.
     const selector='.region-'+model.cursor.region;
+    if(trailingCursor===model.cursor&&previous&&next&&previous.closest(selector)!==next.closest(selector))next=null;
     const region=(next??previous)?.closest<HTMLElement>(selector)??formula.querySelector<HTMLElement>(selector);
     if(!region){caret.hidden=true;return;}
     const empty=region.querySelector<HTMLElement>('.math-placeholder');
@@ -829,7 +861,10 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
             else if(equationNumberOffset!==null)throw Error('MathJax could not count the rendered equation numbers.');
           }
           equationNumber+=count;
+          markNumberDigits(stage);
           MathJax.typesetClear([entry.element]);entry.element.replaceChildren(...stage.childNodes);
+          if(blockEditor)entry.element.toggleAttribute('data-math-scroll',
+            display&&entry.element.scrollWidth>entry.element.clientWidth);
           renderedSources.set(entry.element,{key:definitions.active?null:cacheKey,count,
             formula:{source,display,firstNumber,containerWidthPx:width,mathFont:font,
               ...(blockEditor&&metrics?.size?{textMetrics:new Map(metrics)}:{})}});
@@ -870,7 +905,7 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     const prefix = 'item-' + id + '-';
     return Number([...element.classList].find(c => c.startsWith(prefix))?.slice(prefix.length));
   }
-  function hit(target:Element, x:number, y:number) {
+  function hit(target:Element, x:number, y:number):{id:string;offset:number;trailing?:boolean}|null {
     if(!formula.contains(target))return null;
     const rows=formula.querySelectorAll<HTMLElement>('.region-'+model.root.id);
     if(rows.length<=1&&!formula.classList.contains('display-formula')){
@@ -899,17 +934,18 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
       if (typeof item !== 'string' && item && !item.atom && item.regions.length) return {id: item.regions[0].id, offset: 0};
       const rect = itemElement.getBoundingClientRect();
       const count=itemElement.classList.contains('item-'+id+'-'+(index+1))?2:1;
-      return {id, offset: index + (x > (rect.left + rect.right) / 2 ? count : 0)};
+      const trailing=x>(rect.left+rect.right)/2;
+      return {id, offset:index+(trailing?count:0),trailing};
     }
-    let offset = 0, distance = Infinity;
+    let offset = 0, distance = Infinity, trailing=false;
     region.items.forEach((_, i) => {
       const el = regionElement.querySelector('.item-' + id + '-' + i); if (!el) return;
       const rect = el.getBoundingClientRect();
       for (const [px, pos] of [[rect.left, i], [rect.right, i + 1]]) {
-        if (Math.abs(x - px) < distance) { distance = Math.abs(x - px); offset = pos; }
+        if (Math.abs(x - px) < distance) { distance = Math.abs(x - px); offset = pos; trailing=pos>i; }
       }
     });
-    return {id, offset};
+    return {id, offset, trailing};
   }
   let drag:{id:string;anchor:number;x:number;y:number}|null = null;
   listen(preview,'pointerdown', event => {
@@ -921,7 +957,7 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     const point = hit(eventElement(event), event.clientX, event.clientY) || {id:model.root.id,offset:model.root.items.length};
     event.preventDefault(); event.stopPropagation();
     const anchor = event.shiftKey && editing && model.cursor.region === point.id ? model.cursor.anchor : point.offset;
-    begin(point.id, point.offset, anchor);
+    begin(point.id, point.offset, anchor, point.trailing);
     drag = {id: point.id, anchor, x: event.clientX, y: event.clientY};
     formula.setPointerCapture(event.pointerId);
   });
@@ -929,7 +965,11 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     if (!drag || Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 3) return;
     const target = document.elementFromPoint(event.clientX, event.clientY); if (!target) return;
     const point = hit(target, event.clientX, event.clientY);
-    if (point?.id === drag.id) { model.setCursor(point.id, point.offset, drag.anchor); update(); }
+    if (point?.id === drag.id) {
+      model.setCursor(point.id, point.offset, drag.anchor);
+      trailingCursor=point.trailing?model.cursor:undefined;
+      update();
+    }
   });
   listen(preview,'pointerup', () => { drag = null; });
   listen(preview,'pointercancel', () => { drag = null; });

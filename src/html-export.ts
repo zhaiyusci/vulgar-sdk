@@ -222,7 +222,13 @@ export async function cloneExportContent(root:HTMLElement,options:HtmlExportOpti
     element.removeAttribute('data-heading-path');element.removeAttribute('data-editor-zoom');
     element.removeAttribute('data-metadata-placeholder');element.removeAttribute('data-caption-placeholder');
     element.removeAttribute('data-formula-source');element.removeAttribute('data-formula-reader-active');
-    if(element instanceof view.HTMLElement)element.style.removeProperty('zoom');
+    if(element instanceof view.HTMLElement){
+      element.style.removeProperty('zoom');
+      // The print frame is off screen. Slate's viewport optimization can
+      // collapse every chunk to zero height while measuring a full page.
+      if(element.hasAttribute('data-slate-chunk')&&element.style.contentVisibility==='auto')
+        element.style.removeProperty('content-visibility');
+    }
     if(element.tagName.toLowerCase()==='a'){
       const href=staticLink(element.getAttribute('href')??'',base);
       if(href)element.setAttribute('href',href);else element.removeAttribute('href');

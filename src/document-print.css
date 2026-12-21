@@ -165,6 +165,12 @@ table {
   page-break-inside: auto;
 }
 
+/* Keep the editor's one-pixel table inset inside the printable width. */
+table.ml-px {
+  margin-left: 1px !important;
+  max-width: calc(100% - 1px) !important;
+}
+
 thead {
   display: table-header-group !important;
 }

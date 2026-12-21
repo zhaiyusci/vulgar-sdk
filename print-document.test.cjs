@@ -54,10 +54,14 @@ test('wide saved tables retain column ratios and semantic repeated headers witho
   const window=new Window();t.after(()=>window.happyDOM.abort());
   window.document.body.innerHTML='<article><figure class="document-float" data-float-kind="table"><div class="overflow-x-auto"><table style="width:1000px"><colgroup><col style="width:250px"><col style="width:750px"></colgroup><tbody><tr><th>Key</th><th>Result</th></tr><tr><th>Subkey</th><th>Unit</th></tr><tr><td style="min-width:200px">A</td><td><a href="#eq-1">(1)</a></td></tr></tbody></table></div></figure></article>';
   const root=window.document.querySelector('article');
+  for(const col of root.querySelectorAll('col')){
+    col.style.minWidth=col.style.maxWidth=col.style.width;
+  }
   preparePrintTables(root,640);
   const table=root.querySelector('table');
   assert.equal(table.style.width,'640px');
   assert.deepEqual([...table.querySelectorAll('col')].map(col=>col.style.width),['25%','75%']);
+  assert.ok([...table.querySelectorAll('col')].every(col=>!col.style.minWidth&&!col.style.maxWidth));
   assert.equal(table.tHead.querySelectorAll('tr').length,2);assert.equal(table.tBodies[0].querySelectorAll('tr').length,1);
   assert.equal(table.rows.length,3);assert.equal(table.querySelector('a').getAttribute('href'),'#eq-1');
   assert.equal(table.querySelector('td').style.minWidth,'');

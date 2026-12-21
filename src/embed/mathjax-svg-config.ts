@@ -1,5 +1,5 @@
 import {installUnicodeFonts} from '../mathjax-unicode-fonts';
-import {installMathLayout,mathLinebreaks} from '../mathjax-layout';
+import {installIntegralGroups,installMathLayout,mathLinebreaks} from '../mathjax-layout';
 import {installMathDelimiters} from '../install-math-delimiters';
 import {bindMhchemArrows} from '../mathjax-mhchem-arrows';
 import {installUnnumberedTags,mathJaxTags} from '../mathjax-unnumbered-tags';
@@ -27,6 +27,7 @@ const configuration={
       installMathDelimiters(MathJax._);
       if(!equationNumberingEnabled)installUnnumberedTags(MathJax._);
       MathJax.startup.defaultReady();
+      installIntegralGroups(MathJax.startup.input?.[0]);
       if(block)installMathLayout(MathJax.startup.output,'mathjax-newcm');
       bindMhchemArrows(MathJax.startup.output?.font);
     },

@@ -1,6 +1,9 @@
 /* MathJax's browser display padding is UI spacing, not authored Office padding.
    Keep the formula's own line box and inter-paragraph display margins. */
 #plateMount .inline-formula.display-formula{padding:0!important}
+/* Without display padding the ink of CJK text and accented capitals can
+   extend beyond the line box. Keep scrolling for genuinely overwide math. */
+#plateMount .inline-formula.display-formula:not([data-math-scroll]){overflow:visible!important}
 #plateMount .inline-formula mjx-container[display]{padding:0!important}
 #plateMount .office-list-layout{margin-left:calc(var(--office-list-indent,0px) + var(--office-list-marker,0px))!important}
 
