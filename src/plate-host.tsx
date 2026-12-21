@@ -694,10 +694,10 @@ export class PlateMathHost implements DocumentHost {
     const node=formulaNode(model,display||!!model.formulaLayout());node.numbered=equationNumberingEnabled&&numbered;this.models.set(node.id,model);
     flushSync(()=>this.editor.tf.withNewBatch(()=>{
       if(!this.editor.selection)this.editor.tf.select(this.editor.api.end([]));
-      if(this.blockEditor){
-        const size=this.editor.api.marks()?.fontSize;
-        if(size!==undefined)node.children[0].fontSize=size;
-      }
+      const marks=this.editor.api.marks();
+      if(this.blockEditor&&marks?.fontSize!==undefined)node.children[0].fontSize=marks.fontSize;
+      if(typeof marks?.color==='string')node.children[0].color=marks.color;
+      if(typeof marks?.backgroundColor==='string')node.children[0].backgroundColor=marks.backgroundColor;
       this.editor.tf.insertNodes(node,{select:true});
       this.editor.api.onChange();
     }));
@@ -712,6 +712,14 @@ export class PlateMathHost implements DocumentHost {
     // otherwise a later Slate render clears the textarea's native caret.
     this.editor.tf.blur();
     flushSync(()=>{this.editor.tf.deselect();this.editor.api.onChange();});this.activeFormula=element;this.hooks.activate(element,model,edge);
+  }
+  selectDocument(){
+    // A normal formula exit can insert a paragraph at a document edge.
+    // Select the original document, including boundary voids, without editing it.
+    this.activeFormula=undefined;
+    this.hooks.leave();
+    this.editor.tf.focus();
+    flushSync(()=>{this.editor.tf.select([]);this.editor.api.onChange();});
   }
   exit(element:HTMLElement,direction:-1|1,focus=true){
     this.activeFormula=undefined;

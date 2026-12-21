@@ -99,6 +99,8 @@ Noto Sans Math uses Playwrite CU for `\mathscr`, `\mathbfscr` and the correspond
 
 ## Edit and render a content block
 
+In a content block or document, press `Ctrl+A` (`⌘A` on macOS) in prose to select the entire document. Inside a formula, the first press selects the current math region and the second selects the document. The toolbar's text and background colors apply to prose, inline math and display equations in the selection. Explicit colors in the TeX source are preserved.
+
 To disable equation numbering for a host, pass `features: { equationNumbering: false }` in the options for each editor and renderer. The setting applies to that instance, including imported formulas and typeset output. Editable snapshots can retain their original numbering settings. Numbering is enabled by default.
 
 Use the same editor and preview elements as above, with a separate editor mount.

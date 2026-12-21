@@ -18,9 +18,9 @@ function mathNodePlugin<K extends typeof KEYS.equation|typeof KEYS.inlineEquatio
     node:{isElement:true,isVoid:true,isInline},
     parsers:{html:{deserializer:{toNodeProps:({element})=>({texExpression:element.getAttribute('data-slate-tex-expression')??''})}}},
   }).overrideEditor(({editor,type,api:{markableVoid},tf:{normalizeNode}})=>({
-    // The embed entry chooses its mode after the plugin modules have loaded.
+    // A mixed range stores formatting on the equation's empty Slate text leaf.
     api:{markableVoid(element){
-      return (element.type===type&&typeof document!=='undefined'&&document.body?.dataset.embeddedEditor==='block')||markableVoid(element);
+      return element.type===type||markableVoid(element);
     }},
     transforms:{normalizeNode(entry){
     const [node,path]=entry;

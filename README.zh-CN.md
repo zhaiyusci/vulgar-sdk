@@ -61,6 +61,8 @@ const options = { baseUrl: '/vulgar/', features: { mathFonts: 'default' } }
 
 ## 在网页里使用内容块
 
+内容块和长文档都支持混排全选。在正文中按一次 `Ctrl+A`（macOS 上为 `⌘A`）即可选中全文。在公式内，第一次按键选中当前公式编辑区域，再按一次选中全文。用工具栏的文字颜色或背景色可以同时设置选区内的正文、行内公式和独立公式。公式源码中显式指定的局部颜色会保留。
+
 在页面上放置 `<div id="editor" style="height:70vh"></div>` 和 `<iframe id="preview"></iframe>`。在前端模块中运行以下代码。
 
 ```js

@@ -217,6 +217,102 @@ async function checkTrailingDisplay(page) {
   assert.equal((await state()).last,'Mor','Normal text editing must not remove a paragraph.');
 }
 
+async function checkParagraphEndClick(page, block) {
+  const prefix = 'Several words fill most of this line and ';
+  const value = [paragraph('Before'), {
+    type: 'p', align: 'justify', ...(block ? {listStyleType: 'decimal', indent: 1} : {}),
+    children: [
+      {text: prefix},
+      {type: 'inline_equation', id: 'end', texExpression: 'x+y', children: [{text: ''}]},
+      {text: ''},
+    ],
+  }];
+  if (block) {
+    await load(page, value, {layoutWidthPt: 250});
+    await page.locator('#documentZoomDock select').selectOption('125');
+  } else {
+    await page.evaluate(async source => {
+      window.vulgarEditor.load(source);
+      await window.vulgarEditor.settle();
+    }, JSON.stringify({version: 1, value}));
+  }
+  const formula = page.locator('#textFlow .inline-formula');
+  await formula.click();
+  const point = await formula.evaluate(el => {
+    const line = el.getBoundingClientRect();
+    const paragraph = el.closest('.slate-p');
+    const x = paragraph.getBoundingClientRect().right - 20;
+    return {x, y: line.top + line.height / 2, gap: x - line.right,
+      wrapped: line.top > paragraph.querySelector('[data-slate-string]').getClientRects()[0].bottom};
+  });
+  assert.ok(point.gap > 10, 'Click must land in the blank part of the line');
+  if (block) assert.ok(point.wrapped, 'The list paragraph must wrap');
+  await page.mouse.click(point.x, point.y);
+  const afterFormula = await formula.evaluate(el => {
+    const selection = window.getSelection();
+    if (!selection.isCollapsed || !selection.rangeCount) return false;
+    const caret = selection.getRangeAt(0).getBoundingClientRect();
+    const math = el.getBoundingClientRect();
+    return caret.height > 0 && Math.abs(caret.left - math.right) < 2 &&
+      caret.top < math.bottom && caret.bottom > math.top;
+  });
+  assert.ok(afterFormula, 'The caret must be visible immediately after the formula');
+  await page.keyboard.insertText('!');
+  const children = await page.evaluate(block => {
+    const editor = window.vulgarEditor;
+    return JSON.parse(block ? editor.saveBlock().document : editor.save()).value[1].children;
+  }, block);
+  assert.deepEqual(children.map(node => node.text ?? node.texExpression), [prefix, 'x+y', '!']);
+  if (block) await page.locator('#documentZoomDock select').selectOption('100');
+}
+
+async function checkDocumentColor(page) {
+  const value = [
+    {type: 'p', children: [
+      {text: 'Start', bold: true},
+      {type: 'inline_equation', id: 'inline', texExpression: 'x', children: [{text: ''}]},
+      {text: ' in prose'},
+    ]},
+    display,
+    paragraph('End', {italic: true}),
+  ];
+  await page.evaluate(async source => {
+    window.vulgarEditor.load(source);
+    await window.vulgarEditor.settle();
+  }, JSON.stringify({version: 1, value}));
+  const content = page.locator('#textFlow [data-slate-string], #textFlow .inline-formula mjx-math');
+  const colors = () => content.evaluateAll(nodes => nodes.map(node => getComputedStyle(node).color));
+  const initial = await colors();
+  assert.equal(initial.length, 5);
+  await page.getByText('Start', {exact: true}).click();
+  await page.keyboard.press('Control+a');
+  await page.waitForFunction(() => /Start[\s\S]*End/.test(window.getSelection().toString()));
+  await page.locator('[aria-label="Text color"]').click();
+  await page.locator('[role="menuitem"][style*="rgb(254, 0, 0)"]').click();
+  await page.waitForFunction(() => document.activeElement?.matches('[data-slate-editor]'));
+  await page.evaluate(() => window.vulgarEditor.settle());
+  assert.deepEqual(await colors(), Array(5).fill('rgb(254, 0, 0)'), 'Select all must color both prose and math');
+  const saved = await page.evaluate(() => JSON.parse(window.vulgarEditor.save()).value);
+  assert.equal(saved[0].children[0].bold, true);
+  assert.equal(saved[2].children[0].italic, true);
+  await page.keyboard.press('Control+z');
+  await page.evaluate(() => window.vulgarEditor.settle());
+  assert.deepEqual(await colors(), initial, 'One undo must restore the complete mixed selection');
+  const table = {type: 'table', children: [{type: 'tr', children: [
+    {type: 'td', children: [paragraph('Cell')]},
+  ]}]};
+  await page.evaluate(async source => {
+    window.vulgarEditor.load(source);
+    await window.vulgarEditor.settle();
+  }, JSON.stringify({version: 1, value: [paragraph('Before'), table, paragraph('After')]}));
+  await page.getByText('Cell', {exact: true}).click();
+  await page.keyboard.press('Control+a');
+  await page.waitForFunction(() => window.getSelection().toString().trim() === 'Cell');
+  await page.keyboard.press('Control+a');
+  await page.waitForFunction(() => /Before[\s\S]*After/.test(window.getSelection().toString()));
+  await page.evaluate(() => window.vulgarEditor.dispose());
+}
+
 async function main() {
   const server = await startDemoServer();
   let browser;
@@ -241,7 +337,14 @@ async function main() {
     console.log('Passed formatting marks zoom and clipping checks.');
     await checkReuse(page);
     console.log('Passed block replacement focus, selection, scroll, dialog and history checks.');
+    await checkParagraphEndClick(page, true);
     await page.evaluate(() => window.vulgarEditor.dispose());
+    await page.goto(origin + '/assets/document.html?locale=en');
+    await page.waitForFunction(() => window.vulgarEditor?.version === 1);
+    await checkParagraphEndClick(page, false);
+    console.log('Passed paragraph-end clicks after inline math in blocks and documents.');
+    await checkDocumentColor(page);
+    console.log('Passed document-wide text and formula color and undo checks.');
     assert.deepEqual(errors, []);
   } finally {
     try { await browser?.close(); } finally { server.close(); }

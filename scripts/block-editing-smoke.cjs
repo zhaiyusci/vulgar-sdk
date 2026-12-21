@@ -63,6 +63,8 @@ async function checkEditing(page) {
   await openImport();
   assert.equal(await page.locator('#latexImportMode').inputValue(),'replace');
   await source.fill('$$x');
+  await press('Control+a');
+  assert.equal(await source.evaluate(el=>el.selectionEnd-el.selectionStart),3);
   await page.locator('#latexImportApply').click();
   assert.ok(await page.locator('#latexImportError').textContent());
   await source.fill('\\[x^2+y^2=z^2\\]');
@@ -133,16 +135,90 @@ async function checkEditing(page) {
   await page.evaluate(()=>window.vulgarEditor.setStyle({mathFontSize:30}));
   await settle();
   assert.equal(await size(),40);
-  await load(block(paragraph({text:'新公式',fontSize:'10pt'})));
+  await load(block(paragraph({text:'新公式',fontSize:'10pt',color:'#0000ff',backgroundColor:'#ffff00'})));
   await page.getByText('新公式',{exact:true}).click();
   await press('End');
   await page.locator('#blockInline').click();
   await page.keyboard.insertText('x');
   await settle();
-  assert.equal(formulas(await save())[0].children[0].fontSize,'10pt');
+  const inserted = formulas(await save())[0].children[0];
+  assert.equal(inserted.fontSize,'10pt');
+  assert.equal(inserted.color,'#0000ff');
+  assert.equal(inserted.backgroundColor,'#ffff00');
   assert.ok(Math.abs(await size()-40/3)<.01);
   assert.equal(await page.locator('#plateMount mjx-merror').count(),0);
   console.log('通过旧公式局部字号、跨选区改字号、独立字号与新公式继承检查');
+
+  const display = id => paragraph({text:''},{...formula(true),id},{text:''});
+  const selectionBlock = block(display('first'),paragraph({text:'前文'},formula(false),{text:'后文'}),display('last'));
+  const colors = () => page.locator('#textFlow [data-slate-string], #textFlow .inline-formula mjx-math')
+    .evaluateAll(elements=>elements.map(element=>getComputedStyle(element).color));
+  const selectAll = async () => {
+    await press('Control+a');
+    await page.waitForFunction(()=>document.querySelectorAll('#textFlow [data-formula-selected="true"]').length===3);
+  };
+  await load(selectionBlock);
+  const initialColors = await colors();
+  assert.equal(initialColors.length,5);
+  await selectAll(); // The host just loaded a block and left focus on the page.
+  await page.getByText('前文',{exact:true}).click();
+  await selectAll();
+  await paint('text','#FF0000');
+  await settle();
+  const red = Array(5).fill('rgb(255, 0, 0)');
+  assert.deepEqual(await colors(),red);
+  await press('Control+z');
+  await settle();
+  assert.deepEqual(await colors(),initialColors);
+  await press('Control+y');
+  await settle();
+  assert.deepEqual(await colors(),red);
+  await math.click();
+  await press('Control+a');
+  await selectAll();
+  await paint('background','#FFFF00');
+  const colored = await save();
+  assert.equal(nodes(colored).length,3);
+  for(const equation of formulas(colored)){
+    assert.equal(equation.texExpression,'x+y');
+    assert.match(equation.children[0].color,/^#ff0000$/i);
+    assert.match(equation.children[0].backgroundColor,/^#ffff00$/i);
+  }
+  await load(colored);
+  assert.deepEqual(await colors(),red);
+  const backgrounds = await page.evaluate(async ()=>{
+    const {html} = await window.vulgarEditor.exportBlock();
+    const doc = new DOMParser().parseFromString(html,'text/html');
+    return Array.from(doc.querySelectorAll('.math-mount-wrapper'),el=>el.style.backgroundColor);
+  });
+  assert.deepEqual(backgrounds,Array(3).fill('rgb(255, 255, 0)'));
+  const items = await page.evaluate(async ()=>(await window.vulgarEditor.exportVectorBlock()).vectorScene.items);
+  const drawings = items.filter(item=>item.kind==='svg');
+  assert.equal(drawings.length,3);
+  for(const item of drawings)assert.match(item.svg,/fill="rgb\(255, 0, 0\)"/);
+  for(const item of items.filter(item=>item.kind==='text'))assert.equal(item.color,'#ff0000');
+  assert.ok(items.filter(item=>item.kind==='rect'&&item.color==='#ffff00').length>=5);
+  await page.getByText('后文',{exact:true}).click();
+  await press('End');
+  await press('Shift+Home');
+  await paint('text','#0000FF');
+  await settle();
+  assert.deepEqual(await colors(),[red[0],...Array(3).fill('rgb(0, 0, 255)'),red[4]]);
+  await selectAll();
+  for(const [target,label] of [['text','默认文字颜色'],['background','无背景色']]){
+    await page.locator('[data-office-color-target="'+target+'"]').click();
+    await page.getByRole('button',{name:label,exact:true}).click();
+  }
+  await settle();
+  assert.deepEqual(await colors(),initialColors);
+  for(const equation of formulas(await save()))assert.equal(equation.children[0].backgroundColor,undefined);
+  await selectAll();
+  await page.keyboard.insertText('替换全文');
+  assert.deepEqual(nodes(await save()).map(p=>p.children.map(n=>n.text)),[['替换全文']]);
+  await press('Control+z');
+  await settle();
+  assert.deepEqual(await colors(),initialColors);
+  console.log('通过正文与公式全选、局部改色、撤销、重开、矢量导出和颜色重置检查');
 
   // Inherited text uses mjx-utext. Only a zero typed by the user should paint.
   await load({latex:'U_{\\textnormal{}}',bodyFont:'Arial',fontSize:20});
@@ -153,6 +229,8 @@ async function checkEditing(page) {
   const {vectorScene} = await page.evaluate(()=>window.vulgarEditor.exportVectorBlock());
   assert.doesNotMatch(vectorScene.items.find(item=>item.kind==='svg').svg,/>0<\/text>/);
   await slot.click();
+  await press('Control+a');
+  assert.equal(await page.evaluate(()=>document.activeElement?.id),'mathInput');
   await page.keyboard.insertText('0');
   await settle();
   assert.equal(await slot.count(),0);

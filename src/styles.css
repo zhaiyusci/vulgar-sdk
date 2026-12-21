@@ -32,6 +32,13 @@
 #plateMount [role=toolbar]>div { flex-wrap:wrap; }
 .math-inline-node { display:inline; }
 .math-block-node { display:block; }
+/* Chromium can resolve a click past the last inline formula inside its
+   noneditable math. Give the trailing Slate caret a hit box with zero net width. */
+.math-inline-node + [data-empty-text="true"]:last-child {
+  display:inline-block;
+  inline-size:1px;
+  margin-inline-end:-1px;
+}
 /* Empty insertion points belong beside a display, never on an extra row. */
 .math-block-node + [data-empty-text="true"],
 [data-empty-text="true"]:has(+ .math-block-node) {
