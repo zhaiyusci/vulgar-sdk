@@ -51,7 +51,9 @@ function copyRuntime(out, bundles) {
   blockFonts.copyBlockFonts(modules, out);
   writeNotices(out, bundles, [...blockFonts.packages.map(([name]) => name), ...packages.map(([name]) => name),
     'tailwindcss', 'tailwind-scrollbar-hide', 'tw-animate-css']);
-  fs.copyFileSync(path.join(root, 'src/standalone-math-editor.css'), path.join(out, 'standalone-math-editor.css'));
+  const formulaStyles = ['standalone-math-editor.css', 'color-picker.css']
+    .map(file => fs.readFileSync(path.join(root, 'src', file), 'utf8'));
+  fs.writeFileSync(path.join(out, 'standalone-math-editor.css'), formulaStyles.join('\n'));
 }
 
 function writePages(out) {

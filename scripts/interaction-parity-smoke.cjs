@@ -266,10 +266,85 @@ async function checkParagraphEndClick(page, block) {
   if (block) await page.locator('#documentZoomDock select').selectOption('100');
 }
 
-async function checkDocumentColor(page) {
+async function readPresets(page) {
+  const grid = page.locator('.color-picker:visible [data-palette="presets"]');
+  await grid.waitFor();
+  const swatches = await grid.locator('button').evaluateAll(buttons => buttons.map(button => ({
+    name: button.dataset.colorName,
+    value: button.dataset.officeColor ?? button.dataset.mathColor,
+    top: button.getBoundingClientRect().top,
+  })));
+  assert.equal(swatches.length, 47);
+  const rows = new Set(swatches.map(item => item.top));
+  assert.deepEqual(Array.from(rows, top => swatches.filter(item => item.top === top).length), [7, 7, 7, 7, 7, 7, 5]);
+  const primary = ['red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'magenta'];
+  const secondary = ['brown', 'olive', 'lime', 'teal', 'violet', 'purple', 'pink'];
+  const shades = hues => ['', '!75!black', '!25'].flatMap(suffix => hues.map(name => name + suffix));
+  assert.deepEqual(swatches.map(item => item.name), [
+    ...shades(primary), ...shades(secondary),
+    'black', 'darkgray', 'gray', 'lightgray', 'white',
+  ]);
+  return swatches.map(item => item.value);
+}
+
+async function blockPresets(page) {
+  await load(page, [paragraph('Sample')]);
+  await page.getByText('Sample', {exact: true}).click();
+  await page.keyboard.press('Control+a');
+  const text = page.locator('[data-office-color-target="text"]');
+  await text.click();
+  const presets = await readPresets(page);
+  assert.equal(new Set(presets).size, 46, 'red!25 and pink are distinct xcolor names for the same RGB value');
+  assert.deepEqual([presets[14], presets[27]], ['#FFBFBF', '#FFBFBF']);
+  assert.deepEqual([presets[5], presets[12], presets[19]], ['#0000FF', '#0000BF', '#BFBFFF']);
+  assert.deepEqual(presets.slice(-5), ['#000000', '#404040', '#808080', '#BFBFBF', '#FFFFFF']);
+  await page.keyboard.press('Escape');
+  await page.locator('[data-office-color-target="background"]').click();
+  assert.deepEqual(await readPresets(page), presets, 'Text and background must share all swatches in the same order');
+  await page.keyboard.press('Escape');
+  await text.focus();
+  await page.keyboard.press('Enter');
+  const focusedName = () => page.evaluate(() => document.activeElement.dataset.colorName);
+  assert.equal(await focusedName(), 'red');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await focusedName(), 'orange!75!black');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await focusedName(), 'orange!25');
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await focusedName(), 'red!25');
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await focusedName(), 'red!75!black');
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.officeColor), '#FF0000');
+  await page.keyboard.press('Enter');
+  const saved = await page.evaluate(() => JSON.parse(window.vulgarEditor.saveBlock().document).value);
+  assert.equal(saved[0].children[0].color.toUpperCase(), '#FF0000');
+  return presets;
+}
+
+async function checkFormulaPresets(page, presets) {
+  await page.evaluate(async () => {
+    const editor = window.vulgarEditor;
+    editor.latex('x+y', {display: false});
+    editor.focus();
+    await editor.settle();
+  });
+  await page.keyboard.press('End');
+  await page.keyboard.press('Shift+ArrowLeft');
+  await page.getByRole('button', {name: 'Formula color', exact: true}).click();
+  const target = page.getByRole('combobox', {name: 'Color target'});
+  for (const key of ['text', 'background']) {
+    await target.selectOption(key);
+    assert.deepEqual(await readPresets(page), presets, 'Formula and block ' + key + ' colors must match');
+  }
+  await page.evaluate(() => window.vulgarEditor.dispose());
+}
+
+async function checkDocumentColor(page, presets) {
   const value = [
     {type: 'p', children: [
-      {text: 'Start', bold: true},
+      {text: 'Start', bold: true, color: '#FE0000'}, // Former long-document red.
       {type: 'inline_equation', id: 'inline', texExpression: 'x', children: [{text: ''}]},
       {text: ' in prose'},
     ]},
@@ -288,16 +363,29 @@ async function checkDocumentColor(page) {
   await page.keyboard.press('Control+a');
   await page.waitForFunction(() => /Start[\s\S]*End/.test(window.getSelection().toString()));
   await page.locator('[aria-label="Text color"]').click();
-  await page.locator('[role="menuitem"][style*="rgb(254, 0, 0)"]').click();
+  assert.deepEqual(await readPresets(page), presets);
+  await page.locator('[data-palette="presets"] [data-office-color="#FF0000"]').click();
   await page.waitForFunction(() => document.activeElement?.matches('[data-slate-editor]'));
   await page.evaluate(() => window.vulgarEditor.settle());
-  assert.deepEqual(await colors(), Array(5).fill('rgb(254, 0, 0)'), 'Select all must color both prose and math');
+  assert.deepEqual(await colors(), Array(5).fill('rgb(255, 0, 0)'), 'Select all must color both prose and math');
   const saved = await page.evaluate(() => JSON.parse(window.vulgarEditor.save()).value);
   assert.equal(saved[0].children[0].bold, true);
   assert.equal(saved[2].children[0].italic, true);
   await page.keyboard.press('Control+z');
   await page.evaluate(() => window.vulgarEditor.settle());
   assert.deepEqual(await colors(), initial, 'One undo must restore the complete mixed selection');
+  await page.keyboard.press('Control+a');
+  await page.waitForFunction(() => /Start[\s\S]*End/.test(window.getSelection().toString()));
+  await page.locator('[data-office-color-target="background"]').click();
+  assert.deepEqual(await readPresets(page), presets);
+  await page.locator('[data-palette="presets"] [data-office-color="#FFFFBF"]').click();
+  await page.evaluate(() => window.vulgarEditor.settle());
+  const highlighted = await page.evaluate(() => JSON.parse(window.vulgarEditor.save()).value);
+  assert.match(highlighted[0].children[0].color, /^#fe0000$/i);
+  assert.match(highlighted[0].children[0].backgroundColor, /^#ffffbf$/i);
+  const equations = highlighted.flatMap(p => p.children).filter(node => node.type === 'inline_equation');
+  assert.equal(equations.length, 2);
+  for (const equation of equations) assert.match(equation.children[0].backgroundColor, /^#ffffbf$/i);
   const table = {type: 'table', children: [{type: 'tr', children: [
     {type: 'td', children: [paragraph('Cell')]},
   ]}]};
@@ -338,13 +426,17 @@ async function main() {
     await checkReuse(page);
     console.log('Passed block replacement focus, selection, scroll, dialog and history checks.');
     await checkParagraphEndClick(page, true);
+    const presets = await blockPresets(page);
     await page.evaluate(() => window.vulgarEditor.dispose());
     await page.goto(origin + '/assets/document.html?locale=en');
     await page.waitForFunction(() => window.vulgarEditor?.version === 1);
     await checkParagraphEndClick(page, false);
     console.log('Passed paragraph-end clicks after inline math in blocks and documents.');
-    await checkDocumentColor(page);
-    console.log('Passed document-wide text and formula color and undo checks.');
+    await checkDocumentColor(page, presets);
+    await page.goto(origin + '/assets/formula.html?locale=en');
+    await page.waitForFunction(() => window.vulgarEditor?.version === 1);
+    await checkFormulaPresets(page, presets);
+    console.log('Passed shared xcolor palette with shades, tints and grays, mixed document colors and undo checks.');
     assert.deepEqual(errors, []);
   } finally {
     try { await browser?.close(); } finally { server.close(); }

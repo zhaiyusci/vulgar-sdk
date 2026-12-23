@@ -114,14 +114,11 @@ export function FixedToolbarButtons() {
               <Code2Icon />
             </MarkToolbarButton>
 
-            <FontColorToolbarButton nodeType={KEYS.color} tooltip="Text color">
+            <FontColorToolbarButton nodeType={KEYS.color}>
               <BaselineIcon />
             </FontColorToolbarButton>
 
-            <FontColorToolbarButton
-              nodeType={KEYS.backgroundColor}
-              tooltip="Background color"
-            >
+            <FontColorToolbarButton nodeType={KEYS.backgroundColor}>
               <PaintBucketIcon />
             </FontColorToolbarButton>
           </ToolbarGroup>

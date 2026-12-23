@@ -23,7 +23,7 @@ async function checkEditing(page) {
   const text = page.getByText('选中正文',{exact:true});
   const paint = async (target,color) => {
     await page.locator('[data-office-color-target="'+target+'"]').click();
-    await page.locator('[data-office-color="'+color+'"]').click();
+    await page.locator('[data-palette="presets"] [data-office-color="'+color+'"]').click();
   };
 
   const mixed = block(paragraph({text:'选中正文'}),paragraph({text:''},formula(true),{text:''}));
@@ -34,18 +34,33 @@ async function checkEditing(page) {
   await press('Shift+End');
   await page.waitForFunction(()=>window.getSelection()?.toString()==='选中正文');
   await paint('text','#FF0000');
-  await paint('background','#FFFF00');
+  await paint('background','#FFFFBF');
   const prose = await save();
   assert.match(nodes(prose)[0].children[0].color,/^#ff0000$/i);
-  assert.match(nodes(prose)[0].children[0].backgroundColor,/^#ffff00$/i);
+  assert.match(nodes(prose)[0].children[0].backgroundColor,/^#ffffbf$/i);
   assert.equal(formulas(prose)[0].texExpression,'x+y');
+  await paint('text','#BF0000');
+  assert.match(nodes(await save())[0].children[0].color,/^#bf0000$/i);
+  // The same base and tint can be used in either role.
+  await paint('background','#FF0000');
+  await paint('text','#FFFFBF');
+  const reversed = nodes(await save())[0].children[0];
+  assert.match(reversed.color,/^#ffffbf$/i);
+  assert.match(reversed.backgroundColor,/^#ff0000$/i);
+  await paint('background','#0000BF');
+  assert.match(nodes(await save())[0].children[0].backgroundColor,/^#0000bf$/i);
+  await paint('text','#BFBFFF');
+  await paint('background','#404040');
+  const onGray = nodes(await save())[0].children[0];
+  assert.match(onGray.color,/^#bfbfff$/i);
+  assert.match(onGray.backgroundColor,/^#404040$/i);
   await math.click();
   await press('Control+a');
   await paint('text','#0000FF');
-  await paint('background','#FFFF00');
+  await paint('background','#FFFFBF');
   const painted = await save();
-  assert.match(formulas(painted)[0].texExpression,/\\textcolor/);
-  assert.match(formulas(painted)[0].texExpression,/\\bbox\[0px,#FFFF00\]/);
+  assert.match(formulas(painted)[0].texExpression,/\\textcolor\[RGB\]\{0,0,255\}/);
+  assert.match(formulas(painted)[0].texExpression,/\\bbox\[0px,#FFFFBF\]/);
   await load(painted);
   assert.equal(formulas(await save())[0].texExpression,formulas(painted)[0].texExpression);
   await math.click();
@@ -55,6 +70,17 @@ async function checkEditing(page) {
   const cleared = formulas(await save())[0].texExpression;
   assert.doesNotMatch(cleared,/\\bbox/);
   assert.match(cleared,/\\textcolor/);
+  // Moving focus to the custom input must keep this formula selection active.
+  await page.locator('[data-office-color-target="background"]').click();
+  const picker = page.locator('.color-picker:visible');
+  const hex = picker.locator('input[type="text"]');
+  const apply = picker.getByRole('button',{name:'应用',exact:true});
+  await hex.fill('#c3de');
+  assert.ok(await apply.isDisabled());
+  await hex.fill('#c3defa');
+  await apply.click();
+  assert.match(formulas(await save())[0].texExpression,/\\bbox\[0px,#C3DEFA\]/);
+  await page.waitForFunction(()=>document.activeElement?.id==='mathInput');
   console.log('通过正文和公式选区配色、保存与重开检查');
 
   const openImport = () => page.getByRole('button',{name:'导入 LaTeX',exact:true}).click();
@@ -176,13 +202,13 @@ async function checkEditing(page) {
   await math.click();
   await press('Control+a');
   await selectAll();
-  await paint('background','#FFFF00');
+  await paint('background','#FFFFBF');
   const colored = await save();
   assert.equal(nodes(colored).length,3);
   for(const equation of formulas(colored)){
     assert.equal(equation.texExpression,'x+y');
     assert.match(equation.children[0].color,/^#ff0000$/i);
-    assert.match(equation.children[0].backgroundColor,/^#ffff00$/i);
+    assert.match(equation.children[0].backgroundColor,/^#ffffbf$/i);
   }
   await load(colored);
   assert.deepEqual(await colors(),red);
@@ -191,13 +217,13 @@ async function checkEditing(page) {
     const doc = new DOMParser().parseFromString(html,'text/html');
     return Array.from(doc.querySelectorAll('.math-mount-wrapper'),el=>el.style.backgroundColor);
   });
-  assert.deepEqual(backgrounds,Array(3).fill('rgb(255, 255, 0)'));
+  assert.deepEqual(backgrounds,Array(3).fill('rgb(255, 255, 191)'));
   const items = await page.evaluate(async ()=>(await window.vulgarEditor.exportVectorBlock()).vectorScene.items);
   const drawings = items.filter(item=>item.kind==='svg');
   assert.equal(drawings.length,3);
   for(const item of drawings)assert.match(item.svg,/fill="rgb\(255, 0, 0\)"/);
   for(const item of items.filter(item=>item.kind==='text'))assert.equal(item.color,'#ff0000');
-  assert.ok(items.filter(item=>item.kind==='rect'&&item.color==='#ffff00').length>=5);
+  assert.ok(items.filter(item=>item.kind==='rect'&&item.color==='#ffffbf').length>=5);
   await page.getByText('后文',{exact:true}).click();
   await press('End');
   await press('Shift+Home');

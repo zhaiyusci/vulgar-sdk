@@ -85,11 +85,9 @@ import {
 } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 
+import { paletteRows } from '../../color-palette';
+import { t } from '../../i18n';
 import { blockSelectionVariants } from './block-selection';
-import {
-  ColorDropdownMenuItems,
-  DEFAULT_COLORS,
-} from './font-color-toolbar-button';
 import {
   BorderAllIcon,
   BorderBottomIcon,
@@ -1063,7 +1061,7 @@ function ColorDropdownMenu({
   const editor = useEditorRef();
 
   const onUpdateColor = React.useCallback(
-    (color: string) => {
+    (color: string | null) => {
       setOpen(false);
       setCellBackground(editor, {
         color,
@@ -1074,14 +1072,6 @@ function ColorDropdownMenu({
     [editor]
   );
 
-  const onClearColor = React.useCallback(() => {
-    setOpen(false);
-    setCellBackground(editor, {
-      color: null,
-      selectedCells: editor.getApi(TablePlugin).table.getSelectedCells() ?? [],
-    });
-  }, [editor]);
-
   return (
     <DropdownMenu open={open} onOpenChange={setOpen} modal={false}>
       <DropdownMenuTrigger asChild>
@@ -1089,17 +1079,29 @@ function ColorDropdownMenu({
       </DropdownMenuTrigger>
 
       <DropdownMenuContent align="start">
-        <ToolbarMenuGroup label="Colors">
-          <ColorDropdownMenuItems
-            className="px-2"
-            colors={DEFAULT_COLORS}
-            updateColor={onUpdateColor}
-          />
+        <ToolbarMenuGroup label={t('Background color')}>
+          <div className="w-[min(18rem,calc(100vw-2rem))] px-2 py-1">
+            {paletteRows.map(row => (
+              <div key={row[0].name} className="picker-row">
+                {row.map(({ name, color }) => (
+                  <DropdownMenuItem
+                    key={name}
+                    title={name + ' · ' + color}
+                    aria-label={name + ' · ' + color}
+                    textValue={name}
+                    className="h-6 cursor-pointer border border-foreground/20 p-0 ring-foreground hover:ring-2 focus:ring-2"
+                    style={{ backgroundColor: color }}
+                    onSelect={() => onUpdateColor(color)}
+                  />
+                ))}
+              </div>
+            ))}
+          </div>
         </ToolbarMenuGroup>
         <DropdownMenuGroup>
-          <DropdownMenuItem className="p-2" onClick={onClearColor}>
+          <DropdownMenuItem className="p-2" onSelect={() => onUpdateColor(null)}>
             <EraserIcon />
-            <span>Clear</span>
+            <span>{t('Remove background')}</span>
           </DropdownMenuItem>
         </DropdownMenuGroup>
       </DropdownMenuContent>

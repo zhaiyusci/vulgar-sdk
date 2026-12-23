@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "./themes.css";
+@import "./color-picker.css";
 @import "./document-type.css";
 @import "./themes-catppuccin.css";
 @import "./themes-community.css";

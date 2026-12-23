@@ -5,7 +5,7 @@ export interface MathPaletteColor {readonly name:string;readonly color:string}
  * RGB components are rounded to bytes; application/export use these explicit
  * values so CSS and MathJax named-color differences cannot change the result.
  */
-export const palette:readonly MathPaletteColor[]=[
+export const palette=[
   {name:'black',color:'#000000'},
   {name:'blue',color:'#0000FF'},
   {name:'brown',color:'#BF8040'},
@@ -25,4 +25,4 @@ export const palette:readonly MathPaletteColor[]=[
   {name:'violet',color:'#800080'},
   {name:'white',color:'#FFFFFF'},
   {name:'yellow',color:'#FFFF00'},
-];
+] as const satisfies readonly MathPaletteColor[];

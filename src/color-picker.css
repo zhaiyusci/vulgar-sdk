@@ -1,0 +1,56 @@
+/* Shared by the Plate toolbars and the standalone formula editor. */
+.math-color-button {
+  display:inline-flex; align-items:center; justify-content:center; flex:none;
+  width:28px; height:28px; padding:3px; border:1px solid transparent; border-radius:4px;
+  background:transparent; color:var(--app-ink,#202124); font:16px Georgia,serif; cursor:pointer;
+}
+.math-color-button span { line-height:19px; border-bottom:3px solid; min-width:14px; }
+.math-color-button:hover:not(:disabled) { background:var(--app-hover,#e8eff9); }
+.math-color-button:disabled { opacity:.35; cursor:default; }
+
+.color-picker {
+  position:fixed; z-index:1001; box-sizing:border-box; width:min(312px,calc(100vw - 16px));
+  max-height:calc(100vh - 16px); overflow:auto; overscroll-behavior:contain;
+  padding:12px; border:1px solid var(--app-border,#d8dfe8); border-radius:9px;
+  background:var(--app-surface,#fff); color:var(--app-ink,#202124);
+  box-shadow:0 6px 22px var(--app-shadow,#0002); font:13px/1.45 system-ui,sans-serif;
+  text-align:left; user-select:none;
+}
+.color-picker :is(button,input,select) {
+  box-sizing:border-box; min-width:0; margin:0; padding:4px 7px; font:inherit; color:inherit;
+  border:1px solid var(--app-border,#d8dfe8); border-radius:5px; background:var(--app-surface,#fff);
+}
+.color-picker :is(button,select,input[type=color]) { cursor:pointer; }
+.color-picker :disabled { opacity:.45; cursor:default; }
+.color-picker :is(button,select,input):focus-visible,
+.color-picker [data-palette] button:is(:hover:not(:disabled),[aria-pressed=true]) {
+  outline:2px solid var(--app-link,#246ec2); outline-offset:1px;
+}
+.color-picker .picker-header, .color-picker .picker-custom {
+  display:flex; justify-content:space-between; align-items:center; gap:8px;
+}
+.color-picker .picker-header { margin-bottom:10px; }
+.color-picker .picker-header strong { font-weight:600; }
+.color-picker .picker-header button { border:0; color:var(--app-link,#246ec2); }
+.color-picker .picker-header button:hover:not(:disabled) { background:var(--app-hover,#e8eff9); }
+.picker-row { display:grid; grid-auto-columns:minmax(0,1fr); grid-auto-flow:column; gap:5px; }
+.picker-row + .picker-row { margin-top:5px; }
+.picker-row:nth-child(3n+4) { margin-top:11px; }
+.color-picker [data-palette=recent] .picker-row { grid-template-columns:repeat(10,minmax(0,1fr)); }
+.color-picker [data-palette] button {
+  width:100%; height:25px; padding:0; border:1px solid #59677830; border-radius:4px;
+}
+.color-picker [data-palette=recent]:not(:empty) {
+  border-top:1px solid var(--app-border,#d8dfe8); margin-top:10px; padding-top:10px;
+}
+.color-picker .picker-custom { border-top:1px solid var(--app-border,#d8dfe8); margin-top:11px; padding-top:10px; }
+.color-picker .picker-custom > * { height:30px; }
+.color-picker input[type=color] { width:36px; padding:1px; }
+.color-picker input[type=color]::-webkit-color-swatch-wrapper { padding:2px; }
+.color-picker input[type=color]::-webkit-color-swatch { border:0; border-radius:3px; }
+.color-picker input[type=text] { flex:1; user-select:text; font:13px/1.4 Consolas,monospace; }
+.color-picker input[aria-invalid=true] { border-color:var(--app-error,#b42318); }
+.color-picker .picker-custom button {
+  padding-inline:12px; background:var(--app-action,#263b5b); color:var(--app-action-ink,#fff); border:0;
+}
+.color-picker .picker-custom button:hover:not(:disabled) { filter:brightness(1.2); }

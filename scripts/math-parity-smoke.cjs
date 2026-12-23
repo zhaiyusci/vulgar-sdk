@@ -311,21 +311,35 @@ async function checkStandaloneFormula(page, origin) {
   const source = () => page.evaluate(() => window.vulgarEditor.content().source);
   await colorButton.click();
   await palette.getByRole('combobox',{name:'Color target'}).selectOption('background');
-  await palette.locator('[data-math-color="#FFFF00"]').click();
-  assert.equal(await source(),'x+\\bbox[0px,#FFFF00]{y}');
+  await palette.locator('[data-palette="presets"] [data-math-color="#FFFFBF"]').click();
+  assert.equal(await source(),'x+\\bbox[0px,#FFFFBF]{y}');
   assert.equal(await page.locator('#mathInput').evaluate(input => input === document.activeElement),true);
   await page.keyboard.press('ControlOrMeta+z');
   assert.equal(await source(),'x+y');
   await page.keyboard.press('ControlOrMeta+y');
-  assert.equal(await source(),'x+\\bbox[0px,#FFFF00]{y}');
+  assert.equal(await source(),'x+\\bbox[0px,#FFFFBF]{y}');
+  await colorButton.click();
+  await palette.locator('[data-palette="presets"] [data-math-color="#BF0000"]').click();
+  assert.equal(await source(),'x+\\bbox[0px,#BF0000]{y}');
   await colorButton.click();
   await palette.getByRole('button',{name:'Remove background',exact:true}).click();
   assert.equal(await source(),'x+y');
 
   await colorButton.click();
   await palette.getByRole('combobox',{name:'Color target'}).selectOption('text');
-  await palette.locator('[data-math-color="#0000FF"]').click();
+  await palette.locator('[data-palette="presets"] [data-math-color="#FFFFBF"]').click();
+  assert.equal(await source(),'x+\\textcolor[RGB]{255,255,191}{y}');
+  await colorButton.click();
+  await palette.locator('[data-palette="presets"] [data-math-color="#0000FF"]').click();
   assert.equal(await source(),'x+\\textcolor[RGB]{0,0,255}{y}');
+  await colorButton.click();
+  await palette.locator('[data-palette="presets"] [data-math-color="#0000BF"]').click();
+  assert.equal(await source(),'x+\\textcolor[RGB]{0,0,191}{y}');
+
+  await colorButton.click();
+  assert.equal(await palette.locator('details').count(),0);
+  await palette.locator('[data-palette="presets"] [data-math-color="#008080"]').click();
+  assert.equal(await source(),'x+\\textcolor[RGB]{0,128,128}{y}');
 
   await page.evaluate(() => {
     window.testFormulaFiles = {opened:0,written:''};

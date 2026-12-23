@@ -9,7 +9,6 @@ import {installViewZoom} from '../block/view-zoom';
 import {installLatexImport} from '../block/latex-import';
 import {resetTransientUi} from '../block/reset-transient';
 import {installOfficeBridge} from '../block/office-bridge';
-import {resetBlockColors} from '../block/colors';
 import {installControls} from '../block/controls';
 import {checkBlockEquationRange,defaults,parseStyle,readBlock,typography,type BlockSource,type BlockStyle,type BlockContext} from '../block/style';
 import {blockHtml} from '../block/snapshot';
@@ -174,7 +173,7 @@ function styleKey({equationNumberOffset,color,fillColor,borderColor,...authored}
 }
 function loadBlock(input:BlockSource){
   const next=readBlock(input);
-  resetBlockColors();latexImport.reset();resetTransientUi();math.hooks.leave();
+  latexImport.reset();resetTransientUi();math.hooks.leave();
   session.load(next.document);
   if(next.latex)session.insertFormula(next.latex,true);
   context=next.context;

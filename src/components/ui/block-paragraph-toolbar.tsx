@@ -7,7 +7,7 @@ import {KEYS} from 'platejs';
 import {UndoToolbarButton,RedoToolbarButton} from './history-toolbar-button';
 import {FontSizeToolbarButton} from './font-size-toolbar-button';
 import {MarkToolbarButton} from './mark-toolbar-button';
-import {BlockColorToolbarButton} from './block-color-toolbar';
+import {FontColorToolbarButton} from './font-color-toolbar-button';
 import {AlignToolbarButton} from './align-toolbar-button';
 import {NumberedListToolbarButton,BulletedListToolbarButton} from './list-toolbar-button';
 import {IndentToolbarButton,OutdentToolbarButton} from './indent-toolbar-button';
@@ -23,8 +23,8 @@ export function BlockParagraphToolbar(){
       <MarkToolbarButton nodeType={KEYS.italic} tooltip="Italic (Ctrl+I)"><ItalicIcon/></MarkToolbarButton>
       <MarkToolbarButton nodeType={KEYS.underline} tooltip="Underline (Ctrl+U)"><UnderlineIcon/></MarkToolbarButton>
       <MarkToolbarButton nodeType={KEYS.strikethrough} tooltip="Strikethrough"><StrikethroughIcon/></MarkToolbarButton>
-      <BlockColorToolbarButton nodeType={KEYS.color}><BaselineIcon/></BlockColorToolbarButton>
-      <BlockColorToolbarButton nodeType={KEYS.backgroundColor}><PaintBucketIcon/></BlockColorToolbarButton>
+      <FontColorToolbarButton nodeType={KEYS.color}><BaselineIcon/></FontColorToolbarButton>
+      <FontColorToolbarButton nodeType={KEYS.backgroundColor}><PaintBucketIcon/></FontColorToolbarButton>
     </div>
     <div className="office-prose-row"><AlignToolbarButton/><NumberedListToolbarButton/><BulletedListToolbarButton/><LinkToolbarButton/></div>
     <div className="office-prose-row"><LineHeightToolbarButton/><OutdentToolbarButton/><IndentToolbarButton/></div>

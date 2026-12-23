@@ -38,6 +38,7 @@ import {effectiveFormulaLayoutType} from './formula-layouts';
 import {standaloneMathEnvironmentBounds} from './tex-display-environment';
 import {formulaLocations} from './formula-locations';
 import {ProofreadingController} from './proofreading-controller';
+import {resetBlockColors} from './block/colors';
 
 /** Empty/manual notifications and every non-text mutation take the full path. */
 function documentChangeKind(operations:readonly Operation[]):'text'|'selection'|'other'{
@@ -506,6 +507,8 @@ export class PlateMathHost implements DocumentHost {
     this.proofreader.reset();
     this.persist();
     if(this.options.recovery!==false)draftStorage().setItem(documentStorageKey+'-before-open',this.serializeDocument());
+    // A toolbar popup must never apply its captured range to a replacement document.
+    resetBlockColors();
     this.clipboardDocumentId=newId();
     this.hooks.leave();this.activeFormula=undefined;this.pendingActivation.clear();this.models.clear();
     this.checkedFormulaSources.clear();this.formulaMigrations.clear();
