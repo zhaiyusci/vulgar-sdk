@@ -10,6 +10,8 @@
 
 在内容块的公式内按一次 `Ctrl+A` 选中当前公式编辑区域，再按一次选中全文。用工具栏统一修改文字颜色或背景色，按 `Ctrl+Z` 撤销。单击段末行内公式右侧的空白，可以接着输入正文。
 
+选中一段带公式的正文，将文字颜色设为 `blue!75!black`，背景颜色设为 `blue!25`。鼠标悬停在色块上可以核对色值，分别是 `#0000BF` 和 `#BFBFFF`。切换到单公式模式后也可以用同一张色表。
+
 在单公式模式中选择 DINish Math SemiCondensed、Lete Sans Math 或 Noto Sans Math，输入 `\mathcal{Algebra} \quad \mathscr{Algebra}` 对比两套花体。输入 `\mathbfcal{Graph} \quad \mathbfscr{Graph}` 可对比粗体。
 
 窗口顶部可以切换「内容块」和「单公式」。单公式示例以 `E=mc^2` 打开，可以编辑并保存为 `.vulgar-math`，下次通过「打开」继续编辑。运行 `VulgarDemo.exe --formula` 可直接进入单公式模式。

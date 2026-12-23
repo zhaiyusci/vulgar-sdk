@@ -1,18 +1,18 @@
 # Vulgar SDK 中文快速开始
 
-v0.7.4 修复了自动高度 PDF 在第 32 段后截断的问题，并改进了编辑区、HTML、打印和 SVG 中长公式的换行。宽表格会按指定页宽等比例缩窄，缩放页面后拖动行列边界也能跟随鼠标。
+v0.7.5 统一了内容块、长文档和单公式的选色器。文字颜色和背景高亮都可以选用 `xcolor` 原色、加深色（`!75!black`）和浅色（`!25`）。表格单元格填色也使用同一张色表。
 
-正文、行内公式和独立公式可以一起选中，统一修改文字颜色或背景色。在公式内连续按两次 `Ctrl+A` 即可选中全文，按一次 `Ctrl+Z` 可以撤销整次改色。
+要与插图配色一致，可以直接选择正红（`#FF0000`）或正蓝（`#0000FF`），也可以输入六位十六进制色值。旧文档会保留已保存的颜色。
 
 ## 直接试用
 
-- 使用 [Windows x64 安装包](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.4/VulgarDemo-0.7.4-win-x64-Setup.exe) 为当前用户安装，或完整解压[免安装包](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.4/VulgarDemo-0.7.4-win-x64.zip)后双击 `VulgarDemo.exe`。系统要求见 [Windows 示例说明](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.4/examples/windows/README.md)。
+- 使用 [Windows x64 安装包](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.5/VulgarDemo-0.7.5-win-x64-Setup.exe) 为当前用户安装，或完整解压[免安装包](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.5/VulgarDemo-0.7.5-win-x64.zip)后双击 `VulgarDemo.exe`。系统要求见 [Windows 示例说明](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.5/examples/windows/README.md)。
 - 选择“简谐运动”或“积分与级数”，在白色内容块里修改正文与公式。左右拖动右侧边缘可调整宽度。高度始终随内容与上下留白变化。缩放只作用于视图。
 - 尺寸和缩放位于编辑区右下角，公式字号默认跟随正文。“保存内容块”下载可重新打开的 `.vblock` 文件。“导出 HTML”生成静态页面。“导出矢量数据”保存文字、矩形与公式 SVG 的排版数据，供宿主继续绘制。带图片的内容块请导出为 HTML，矢量场景不支持嵌入图片。
-- [网页示例](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.4/examples/index.html)和 Windows 示例使用同一套编辑与渲染接口。[长文档示例](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.4/examples/document.html)适合带图片的文档。原生 C 接口说明见 [native](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.4/native/README.md)。
+- [网页示例](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.5/examples/index.html)和 Windows 示例使用同一套编辑与渲染接口。[长文档示例](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.5/examples/document.html)适合带图片的文档。原生 C 接口说明见 [native](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.5/native/README.md)。
 
 
-## 从 v0.5.x 至 v0.7.3 升级
+## 从 v0.5.x 至 v0.7.4 升级
 
 请同步升级客户端和静态资源，并把资源部署到新的空目录。原有字体设置可以继续使用。使用 DINish、Lete Sans Math 和 Noto Sans Math 需要完整部署，仅部署默认数学字体时仍使用 New Computer Modern。
 
@@ -27,7 +27,7 @@ v0.7.4 修复了自动高度 PDF 在第 32 段后截断的问题，并改进了�
 在应用目录执行以下命令，直接安装 GitHub Release 中的 SDK。
 
 ```sh
-npm install https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.4/vulgar-sdk-0.7.4.tgz
+npm install https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.5/vulgar-sdk-0.7.5.tgz
 npx vulgar-sdk-assets public/vulgar
 ```
 
@@ -62,6 +62,10 @@ const options = { baseUrl: '/vulgar/', features: { mathFonts: 'default' } }
 ## 在网页里使用内容块
 
 内容块和长文档都支持混排全选。在正文中按一次 `Ctrl+A`（macOS 上为 `⌘A`）即可选中全文。在公式内，第一次按键选中当前公式编辑区域，再按一次选中全文。用工具栏的文字颜色或背景色可以同时设置选区内的正文、行内公式和独立公式。公式源码中显式指定的局部颜色会保留。
+
+内容块、长文档和单公式共用一张 `xcolor` 色表。14 个彩色分为两组，每组从上到下依次为原色、加深色（`!75!black`，混入 25% 黑色）和浅色（`!25`，混入 75% 白色）。例如蓝色三档依次是 `#0000FF`、`#0000BF`、`#BFBFFF`。最后一行是从黑到白的五档灰阶。任意一格都可以用作文字色或背景色。
+
+将鼠标悬停在色块上可查看色名和色值。也可以输入六位十六进制色值，按回车或点击“应用”。选色器用明确的 RGB 值保存和导出颜色。打开旧文档时，已保存的色值会保留。
 
 在页面上放置 `<div id="editor" style="height:70vh"></div>` 和 `<iframe id="preview"></iframe>`。在前端模块中运行以下代码。
 
@@ -121,7 +125,7 @@ const result = await editor.exportVectorBlock()
 `editor.measureEquationNumberCount()` 可单独读取当前块的计数。等待偏移时仍能编辑，保存和导出暂时不可用。计算失败后可通过 `editor.setEquationNumberPending(true, message)` 显示原因，重试成功后传入新偏移。异步计算需对应当前会话，切块后丢弃旧回复。
 
 - Windows 示例如需放到幻灯片中，使用“导出 SVG”。[Windows 库](windows/README.md)的 `VulgarSdk.BlockSvg.Export(vectorBlockJson)` 把文字、公式、背景、边框和留白合成单个 SVG，文字转为轮廓。保留 `.vblock` 供下次编辑。
-- [Qt 与 C API](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.4/native/README.md) 通过 `VN_BLOCK` 挂载编辑器，使用 `vn_measure_equation_count`、`vn_export_vector_block` 和 `vn_export_block_html` 取结果。
+- [Qt 与 C API](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.5/native/README.md) 通过 `VN_BLOCK` 挂载编辑器，使用 `vn_measure_equation_count`、`vn_export_vector_block` 和 `vn_export_block_html` 取结果。
 - 单公式编辑器可调用 `setMathFont('mathjax-lete')` 后等待 `settle()`。单公式 SVG 请求也接受 `mathFont`，例如 `svg.formula({ latex: 'x_g', fontSizePt: 18, mathFont: 'mathjax-fira' })`。
 - 单公式色板支持设置和清除选区背景色。需要可移植 SVG 轮廓时，调用 `svg.formula()` 并传入 `outlineOnly: true`。此模式校验 SVG、去掉链接并拒绝依赖系统字体的文本或图像。遇到需要字体回退的字符时，错误信息会指出其 Unicode 码位。颜色使用六位十六进制值，默认为黑色。
 - 本地 Tormulaext 的 PowerPoint 项目可传入 MSBuild 属性 `/p:VulgarSdkRoot=SDK根目录`，指向含有 `dist/powerpoint` 和 `dist/assets` 的目录。前者提供专用会话入口，后者提供共享运行文件。插件继续负责全篇顺序、幻灯片形状和写回。普通网页使用上面的同源挂载接口。
@@ -179,7 +183,7 @@ try {
 | 独立编辑公式 | `mountFormulaEditor` | 公式源码、结构化快照和打印接口 |
 | 生成单公式矢量图 | `createSvgRenderer` → `formula` | SVG 字符串、宽高和基线下方的深度 |
 
-嵌入 Office 或批注时，可以在回调中读取文字行、图片和公式的位置。DOM 矩形以 CSS 像素计，页面宽高以 pt 计。回调结束前完成测量，返回普通数据。`heightPt` 省略时按内容高度适配单页。完整示例见[英文文档](README.md)、[可运行示例](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.4/examples/index.html)和[类型定义](client/index.d.ts)。
+嵌入 Office 或批注时，可以在回调中读取文字行、图片和公式的位置。DOM 矩形以 CSS 像素计，页面宽高以 pt 计。回调结束前完成测量，返回普通数据。`heightPt` 省略时按内容高度适配单页。完整示例见[英文文档](README.md)、[可运行示例](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.5/examples/index.html)和[类型定义](client/index.d.ts)。
 
 ## PowerPoint 接入自检
 
