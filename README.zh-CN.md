@@ -1,18 +1,18 @@
 # Vulgar SDK 中文快速开始
 
-v0.7.6 为 14 款数学字体的根号和伸展括号采用连续轮廓，消除编辑区、SVG 和打印 PDF 中的拼接缝。向下取整、向上取整符号与方括号采用相同的尺寸分档，修正了 DINish 和 Lete Sans Math 中取整符号偏短的问题。
+v0.7.7 修复了 Noto Sans Math 的 10 pt 行内分式 `\frac{a}{b}` 在屏幕上显示时，分母 `b` 有时贴住分数线的问题。编辑器和导出的 HTML 现在以分母基线定位分数线，缩小预览时也保留细线。
 
-内容块和长文档可以放大到 1500%，便于检查公式细节。缩放不改变保存和导出的尺寸。数学输入板的矩阵预览也修复了括号压住单元格的问题。
+这条分式在 SVG 和打印 PDF 中保留原有的约 0.71 pt 间距。屏幕像素对齐不影响排版尺寸和保存的文档。
 
 ## 直接试用
 
-- 使用 [Windows x64 安装包](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.6/VulgarDemo-0.7.6-win-x64-Setup.exe) 为当前用户安装，或完整解压[免安装包](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.6/VulgarDemo-0.7.6-win-x64.zip)后双击 `VulgarDemo.exe`。系统要求见 [Windows 示例说明](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.6/examples/windows/README.md)。
+- 使用 [Windows x64 安装包](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.7/VulgarDemo-0.7.7-win-x64-Setup.exe) 为当前用户安装，或完整解压[免安装包](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.7/VulgarDemo-0.7.7-win-x64.zip)后双击 `VulgarDemo.exe`。系统要求见 [Windows 示例说明](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.7/examples/windows/README.md)。
 - 选择“简谐运动”或“积分与级数”，在白色内容块里修改正文与公式。左右拖动右侧边缘可调整宽度。高度始终随内容与上下留白变化。缩放只作用于视图。
 - 尺寸和缩放位于编辑区右下角，公式字号默认跟随正文。“保存内容块”下载可重新打开的 `.vblock` 文件。“导出 HTML”生成静态页面。“导出矢量数据”保存文字、矩形与公式 SVG 的排版数据，供宿主继续绘制。带图片的内容块请导出为 HTML，矢量场景不支持嵌入图片。
-- [网页示例](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.6/examples/index.html)和 Windows 示例使用同一套编辑与渲染接口。[长文档示例](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.6/examples/document.html)适合带图片的文档。原生 C 接口说明见 [native](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.6/native/README.md)。
+- [网页示例](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.7/examples/index.html)和 Windows 示例使用同一套编辑与渲染接口。[长文档示例](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.7/examples/document.html)适合带图片的文档。原生 C 接口说明见 [native](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.7/native/README.md)。
 
 
-## 从 v0.5.x 至 v0.7.5 升级
+## 从 v0.5.x 至 v0.7.6 升级
 
 请同步升级客户端和静态资源，并把资源部署到新的空目录。原有字体设置可以继续使用。使用 DINish、Lete Sans Math 和 Noto Sans Math 需要完整部署，仅部署默认数学字体时仍使用 New Computer Modern。
 
@@ -27,7 +27,7 @@ v0.7.6 为 14 款数学字体的根号和伸展括号采用连续轮廓，消除
 在应用目录执行以下命令，直接安装 GitHub Release 中的 SDK。
 
 ```sh
-npm install https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.6/vulgar-sdk-0.7.6.tgz
+npm install https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.7/vulgar-sdk-0.7.7.tgz
 npx vulgar-sdk-assets public/vulgar
 ```
 
@@ -125,7 +125,7 @@ const result = await editor.exportVectorBlock()
 `editor.measureEquationNumberCount()` 可单独读取当前块的计数。等待偏移时仍能编辑，保存和导出暂时不可用。计算失败后可通过 `editor.setEquationNumberPending(true, message)` 显示原因，重试成功后传入新偏移。异步计算需对应当前会话，切块后丢弃旧回复。
 
 - Windows 示例如需放到幻灯片中，使用“导出 SVG”。[Windows 库](windows/README.md)的 `VulgarSdk.BlockSvg.Export(vectorBlockJson)` 把文字、公式、背景、边框和留白合成单个 SVG，文字转为轮廓。保留 `.vblock` 供下次编辑。
-- [Qt 与 C API](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.6/native/README.md) 通过 `VN_BLOCK` 挂载编辑器，使用 `vn_measure_equation_count`、`vn_export_vector_block` 和 `vn_export_block_html` 取结果。
+- [Qt 与 C API](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.7/native/README.md) 通过 `VN_BLOCK` 挂载编辑器，使用 `vn_measure_equation_count`、`vn_export_vector_block` 和 `vn_export_block_html` 取结果。
 - 单公式编辑器可调用 `setMathFont('mathjax-lete')` 后等待 `settle()`。单公式 SVG 请求也接受 `mathFont`，例如 `svg.formula({ latex: 'x_g', fontSizePt: 18, mathFont: 'mathjax-fira' })`。
 - 单公式色板支持设置和清除选区背景色。需要可移植 SVG 轮廓时，调用 `svg.formula()` 并传入 `outlineOnly: true`。此模式校验 SVG、去掉链接并拒绝依赖系统字体的文本或图像。遇到需要字体回退的字符时，错误信息会指出其 Unicode 码位。颜色使用六位十六进制值，默认为黑色。
 - 本地 Tormulaext 的 PowerPoint 项目可传入 MSBuild 属性 `/p:VulgarSdkRoot=SDK根目录`，指向含有 `dist/powerpoint` 和 `dist/assets` 的目录。前者提供专用会话入口，后者提供共享运行文件。插件继续负责全篇顺序、幻灯片形状和写回。普通网页使用上面的同源挂载接口。
@@ -183,7 +183,7 @@ try {
 | 独立编辑公式 | `mountFormulaEditor` | 公式源码、结构化快照和打印接口 |
 | 生成单公式矢量图 | `createSvgRenderer` → `formula` | SVG 字符串、宽高和基线下方的深度 |
 
-嵌入 Office 或批注时，可以在回调中读取文字行、图片和公式的位置。DOM 矩形以 CSS 像素计，页面宽高以 pt 计。回调结束前完成测量，返回普通数据。`heightPt` 省略时按内容高度适配单页。完整示例见[英文文档](README.md)、[可运行示例](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.6/examples/index.html)和[类型定义](client/index.d.ts)。
+嵌入 Office 或批注时，可以在回调中读取文字行、图片和公式的位置。DOM 矩形以 CSS 像素计，页面宽高以 pt 计。回调结束前完成测量，返回普通数据。`heightPt` 省略时按内容高度适配单页。完整示例见[英文文档](README.md)、[可运行示例](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.7/examples/index.html)和[类型定义](client/index.d.ts)。
 
 ## PowerPoint 接入自检
 
