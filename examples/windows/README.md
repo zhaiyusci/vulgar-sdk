@@ -2,6 +2,8 @@
 
 安装后从开始菜单打开 Vulgar Demo。使用免安装包时，请完整解压后双击 `VulgarDemo.exe`，保留旁边的 `app` 目录、DLL 和许可文件。程序适用于 Windows 10/11 x64，需要 .NET Framework 4.6.2 或更高版本及 Microsoft Edge WebView2 Runtime。运行示例无需安装 Node.js、npm 或 Office。
 
+在内容块或长文档的右下角选择 1500%，检查 `\sqrt{a^2+b^2}` 的接头。再切换到 DINish 或 Lete，输入 `\left[\frac{a}{b}\right]\quad\left\lfloor\frac{a}{b}\right\rfloor\quad\left\lceil\frac{a}{b}\right\rceil` 对比三组括号的高度。缩放只影响编辑区，导出时保留原始尺寸。
+
 选择 DINish 后，输入 `Il1`，对比大写 I、小写 l 和数字 1。也可以输入 `f'(x)`、`g''(x)` 和 `I_1'` 检查单撇、双撇与上下标的位置。
 
 在内容块的同一行插入 `NP(2\pi\tau m)^{D/2} C_1'` 和 `C_1'` 两个行内公式，中间输入正文 “and”。导出 SVG 后，两处 `C` 应该等高，且与正文基线对齐。
