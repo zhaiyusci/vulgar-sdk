@@ -1,3 +1,10 @@
+// Available after the asset build. Also type-check a clean checkout.
+declare module '*/math-outlines.json' {
+  interface Contour {left:number;inner:number;weight:number;x:number;rise:number;hook:string}
+  interface Fence {min:number;contours:{x:number;anchor:number;y:number;curve:string}[][]}
+  const paths:Record<import('./mathjax-font-assets').MathFont,{sizes:Contour[];tall:Contour;fences:Record<string,Fence>}>;
+  export default paths;
+}
 type MathJaxTextMetrics=Map<string,Map<string,{w:number;h:number;d:number}>>;
 interface MathJaxRuntime {
   _:import('./mathjax-font-types').FontInternals;

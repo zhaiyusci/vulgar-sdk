@@ -40,7 +40,7 @@ For integrals, the adapters split the original advance into a base width and an 
 
 The SDK uses the OpenType radical clearances of 0.096 em inline and 0.142 em in display style. It shares any larger excess height of a fixed radical between the two ends. The outer padding beyond a large operator's limits matches the 0.1 em used by MathJax CHTML. This keeps space above a sum from being counted twice when sizing a radical.
 
-CHTML reserves the same fractional heights as SVG for fraction rules and radical bars. A separate pseudo-element paints the rule in the current color, with a one-pixel minimum so thin lines remain visible. This prevents rounded CSS border widths from changing the enclosing formula's dimensions. Each fraction carries its own rule thickness, including nested fractions and custom `\genfrac` rules. The small denominator clearance for a subpixel rule is capped by the font's rule factor.
+CHTML reserves the same fractional heights as SVG for fraction rules and radical bars. A pseudo-element paints the fraction rule in the current color, with a one-pixel minimum so thin lines remain visible. This prevents rounded CSS border widths from changing the enclosing formula's dimensions. Each fraction carries its own rule thickness, including nested fractions and custom `\genfrac` rules. The small denominator clearance for a subpixel rule is capped by the font's rule factor.
 
 ## Delimiters and accents
 
@@ -48,7 +48,9 @@ CHTML reserves the same fractional heights as SVG for fraction rules and radical
 
 `scripts/lete-horizontal.cjs` fits the ends of arrows and braces to MathJax's assembly model and supplies continuous rules for overlines and underlines. It also gives standalone combining marks a layout width and extends wide hats and tildes up to 6.4 em. The adapters omit empty middle pieces in both directions so SVG draws the entire extender.
 
-`src/install-math-delimiters.ts` installs the radical spacing and rounding delimiter rules on each Lete output instance. For automatically sized pairs of floor or ceiling signs around asymmetric content, the SDK uses the vertical center of the content. Explicit sizes and mixed pairs keep their original alignment.
+`src/install-math-delimiters.ts` installs the radical spacing and delimiter rules on each Lete output instance. Automatically sized pairs of square brackets, floor signs and ceiling signs share size thresholds. They may center on an asymmetric nested fraction if a whole glyph fits. Taller assemblies and other operands use the math axis. Explicit sizes and mixed pairs keep their original alignment.
+
+`scripts/math-outlines.cjs` traces the font's radical hooks and vertical delimiter ends for the SDK. `src/math-outlines.ts` extends these outlines to their final dimensions. CHTML and SVG use the same closed contours, including the radical's horizontal rule and the straight sections of tall delimiters.
 
 ## Other adapter changes
 

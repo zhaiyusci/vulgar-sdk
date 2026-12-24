@@ -79,7 +79,7 @@ async function checkPaperZoom(page) {
   });
   const zoom = page.locator('#documentZoomDock select');
   const original = await page.evaluate(async () => (await window.vulgarEditor.exportBlock()).heightPt);
-  for (const percent of [200, 50, 125, 100]) {
+  for (const percent of [200, 500, 1500, 50, 125, 100]) {
     await zoom.selectOption(String(percent));
     const {heightPt, stage, paper} = await page.evaluate(async () => {
       const {heightPt} = await window.vulgarEditor.exportBlock();
@@ -89,9 +89,43 @@ async function checkPaperZoom(page) {
     });
     assert.equal(heightPt, original, 'View zoom changed exported height');
     const expected = original * 96 / 72 * percent / 100;
-    assert.ok(Math.abs(stage - expected) < 0.1 && Math.abs(paper - expected) < 0.1,
+    // The sheet's CSS height is rounded to layout pixels before scaling.
+    assert.ok(Math.abs(stage - expected) < 0.1 && Math.abs(paper - expected) < Math.max(0.1, percent / 100 / 64),
       percent + '% zoom: expected ' + expected + 'px, stage ' + stage + 'px, paper ' + paper + 'px');
   }
+  const plus = page.locator('#documentZoomDock select + button');
+  await zoom.selectOption('200');
+  await plus.click();
+  assert.equal(await zoom.inputValue(), '250');
+  await zoom.selectOption('1400');
+  await page.keyboard.press('Control+=');
+  assert.equal(await zoom.inputValue(), '1500');
+  assert.ok(await plus.isDisabled());
+  await page.keyboard.press('Control+-');
+  assert.equal(await zoom.inputValue(), '1400');
+  await page.locator('#blockViewport').dispatchEvent('wheel', {ctrlKey:true, deltaY:-100});
+  assert.equal(await zoom.inputValue(), '1500');
+  await page.keyboard.press('Control+0');
+  assert.equal(await zoom.inputValue(), '100');
+}
+
+async function checkDocumentZoom(page) {
+  const zoom = page.locator('#documentZoomDock select');
+  await zoom.selectOption('1500');
+  await page.evaluate(() => window.vulgarEditor.settle());
+  const column = await page.locator('#textFlow .slate-p').first().evaluate(p => {
+    const {width, left, top} = p.getBoundingClientRect();
+    const surface = p.closest('.document-zoom-surface').getBoundingClientRect();
+    return {width, gutter:left-surface.left, inset:top-surface.top};
+  });
+  assert.ok(column.width > 0 && column.gutter <= 81 && column.inset <= 57,
+    'Zoomed document gutters obscured the text column: ' + JSON.stringify(column));
+  assert.ok(await page.locator('#preview').evaluate(el => {
+    el.scrollLeft = el.scrollWidth;
+    return el.scrollLeft > 0;
+  }), 'The magnified document must scroll horizontally');
+  await page.locator('#documentZoomDock button').last().click();
+  assert.equal(await zoom.inputValue(), '100');
 }
 
 async function checkMarks(page) {
@@ -431,6 +465,7 @@ async function main() {
     await page.goto(origin + '/assets/document.html?locale=en');
     await page.waitForFunction(() => window.vulgarEditor?.version === 1);
     await checkParagraphEndClick(page, false);
+    await checkDocumentZoom(page);
     console.log('Passed paragraph-end clicks after inline math in blocks and documents.');
     await checkDocumentColor(page, presets);
     await page.goto(origin + '/assets/formula.html?locale=en');

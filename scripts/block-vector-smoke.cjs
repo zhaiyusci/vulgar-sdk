@@ -102,11 +102,14 @@ async function checkEditor(page) {
   const zoom = page.locator('#documentZoomDock select');
   const paper = page.locator('#preview');
   const originalWidth = (await paper.boundingBox()).width;
-  await zoom.selectOption('175');
-  await page.waitForFunction(width => Math.abs(document.getElementById('preview').getBoundingClientRect().width - width * 1.75) < 1, originalWidth);
-  const zoomed = await page.evaluate(() => window.vulgarEditor.exportVectorBlock());
-  assert.equal(zoomed.document, saved.document);
-  checkGeometry(zoomed.vectorScene, scene);
+  for (const percent of [175, 1500]) {
+    await zoom.selectOption(String(percent));
+    await page.waitForFunction(width => Math.abs(document.getElementById('preview').getBoundingClientRect().width - width) < 1,
+      originalWidth * percent / 100);
+    const zoomed = await page.evaluate(() => window.vulgarEditor.exportVectorBlock());
+    assert.equal(zoomed.document, saved.document);
+    checkGeometry(zoomed.vectorScene, scene);
+  }
   await zoom.selectOption('100');
 
   const switchFont = font => page.evaluate(async mathFont => {

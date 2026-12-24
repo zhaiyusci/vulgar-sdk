@@ -59,7 +59,8 @@ textarea{width:100%;box-sizing:border-box;padding:10px;font-family:monospace}
 .variant-preview{display:flex;align-items:center;justify-content:center;min-width:48px;font-size:18px;pointer-events:none}
 .rendered-variant code{font:12px ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;flex:1;min-width:0}
 .variant-menu .menu-heading{padding:7px 12px;font-size:12px;color:#64748b}.variant-menu [role=separator]{border-top:1px solid #e2e8f0;margin:4px 0}
-.structure-preview{font-size:14px;display:flex;align-items:center;justify-content:center;pointer-events:none}.structure-label{display:none}
+/* Flex shrinks MathJax's width probe to zero alongside the raw TeX. */
+.structure-preview{font-size:14px;display:grid;align-items:center;justify-content:center;pointer-events:none}.structure-label{display:none}
 .structure-group[data-group="矩阵与多行"] .structure-preview{font-size:12px}
 .structure-card[data-insert="matrix3"] .structure-preview{font-size:8.5px}
 body>details{margin:22px 0;font-size:14px;line-height:1.6}summary{cursor:pointer;font-weight:600}body>details table{border-collapse:collapse;width:100%;margin:12px 0}body>details th,body>details td{border-bottom:1px solid #e5e7eb;text-align:left;padding:9px;vertical-align:top}body>details th{background:#f8fafc}a{color:#246ec2}

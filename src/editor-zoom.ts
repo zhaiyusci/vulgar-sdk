@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 export const EDITOR_ZOOM_KEY='editor.zoom';
-export const EDITOR_ZOOM_LEVELS=Object.freeze([50,75,90,100,110,125,150,175,200] as const);
+export const EDITOR_ZOOM_LEVELS=Object.freeze([
+  50,75,90,100,110,125,150,175,200,250,300,350,400,450,500,
+  600,700,800,900,1000,1100,1200,1300,1400,1500,
+] as const);
 export type EditorZoom=typeof EDITOR_ZOOM_LEVELS[number];
 
 export function isEditorZoom(value:unknown):value is EditorZoom {

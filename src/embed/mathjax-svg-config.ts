@@ -28,7 +28,7 @@ const configuration={
       if(!equationNumberingEnabled)installUnnumberedTags(MathJax._);
       MathJax.startup.defaultReady();
       installIntegralGroups(MathJax.startup.input?.[0]);
-      if(block)installMathLayout(MathJax.startup.output,'mathjax-newcm');
+      installMathLayout(MathJax.startup.output,'mathjax-newcm');
       bindMhchemArrows(MathJax.startup.output?.font);
     },
     pageReady:()=>MathJax.startup.defaultPageReady(),

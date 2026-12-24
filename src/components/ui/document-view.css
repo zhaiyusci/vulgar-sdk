@@ -2,6 +2,30 @@
    The editor's 40px gutters sit outside the 720pt text measure. CSS zoom scales
    this document measure together with its content; controls remain unscaled. */
 .document-zoom-surface { min-width: 0; max-inline-size: calc(720pt + 80px); margin-inline: auto; }
+@media screen {
+  /* At high zoom the gutters alone can exceed the viewport. Keep a usable
+     column within the host's page width and let #preview scroll both axes. */
+  body[data-embedded-editor="document"] .document-zoom-surface {
+    --gutter-scale: min(1, 2 / var(--editor-scale));
+    --page-gutter: calc(40px * var(--gutter-scale));
+    --page-inset: calc(28px * var(--gutter-scale));
+    inline-size: max(100%, 320px);
+    max-inline-size: calc(var(--vn-embed-width, 720pt) + 2 * var(--page-gutter));
+  }
+  @media (max-width: 850px) {
+    body[data-embedded-editor="document"] .document-zoom-surface {
+      --page-gutter: calc(24px * var(--gutter-scale));
+      --page-inset: var(--page-gutter);
+    }
+  }
+  /* Cap the visible margins at their 200% size. The minimum page height
+     should fill the viewport only once, even at 15x. */
+  body[data-embedded-editor="document"] #plateMount [data-slate-editor] {
+    padding: var(--page-inset) var(--page-gutter);
+    min-height: calc((100dvh - 36px) / var(--editor-scale));
+  }
+  body[data-embedded-editor="document"] #plateMount > .ignore-click-outside\/toolbar { overflow: visible; }
+}
 /* A host-specified page uses the same column ratios as print. Keep the
    editing controls outside the text measure and the saved widths intact. */
 :root[style*="--vn-embed-width"] #plateMount [data-table-wrapper] {
@@ -27,7 +51,7 @@
 .document-zoom-controls > button:disabled { opacity: .35; cursor: default; }
 .document-zoom-controls > button:hover:not(:disabled), .document-zoom-select:hover { background: var(--accent); color: var(--foreground); }
 .document-zoom-controls :is(button,select):focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
-.document-zoom-select { width: 4rem; height: 26px; padding: 0 .25rem; border: 1px solid transparent; border-radius: 4px; color: inherit; background: var(--background); font: inherit; cursor: pointer; }
+.document-zoom-select { width: 4.75rem; height: 26px; padding: 0 .25rem; border: 1px solid transparent; border-radius: 4px; color: inherit; background: var(--background); font: inherit; cursor: pointer; }
 .document-toc { margin: 1.5em 0; padding: .75em 0; }
 .document-toc-title { margin-bottom: .5em; font-size: 1.15em; font-weight: 600; }
 .document-toc-list { margin: 0; padding: 0; list-style: none; }

@@ -224,6 +224,7 @@ export async function cloneExportContent(root:HTMLElement,options:HtmlExportOpti
     element.removeAttribute('data-formula-source');element.removeAttribute('data-formula-reader-active');
     if(element instanceof view.HTMLElement){
       element.style.removeProperty('zoom');
+      element.style.removeProperty('--editor-scale');
       // The print frame is off screen. Slate's viewport optimization can
       // collapse every chunk to zero height while measuring a full page.
       if(element.hasAttribute('data-slate-chunk')&&element.style.contentVisibility==='auto')

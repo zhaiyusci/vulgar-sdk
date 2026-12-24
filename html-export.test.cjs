@@ -35,7 +35,7 @@ test('page rules retain paper size and margins as well as nested page-number box
 async function view(t,body,styles=''){
   const {Window}=await import('happy-dom');
   const window=new Window({url:'https://example.org/editor/index.html',settings:{disableCSSFileLoading:true}});
-  window.document.write('<!doctype html><html lang="zh-CN" class="dark" data-color-scheme="catppuccin-mocha"><head><title>Original title</title><style>'+styles+'</style></head><body><div id="plateMount"><div class="document-zoom-surface" data-editor-zoom="150" style="zoom:1.5">'+body+'</div></div></body></html>');
+  window.document.write('<!doctype html><html lang="zh-CN" class="dark" data-color-scheme="catppuccin-mocha"><head><title>Original title</title><style>'+styles+'</style></head><body><div id="plateMount"><div class="document-zoom-surface" data-editor-zoom="150" style="zoom:1.5;--editor-scale:1.5">'+body+'</div></div></body></html>');
   t.after(()=>window.happyDOM.abort());
   return {window,document:window.document,root:window.document.querySelector('.document-zoom-surface')};
 }
@@ -98,6 +98,7 @@ test('HTML export retains rendered mathematics, metadata, figures, tables and re
   assert.equal(doc.querySelector('mjx-container').getAttribute('aria-label'),'x divided by y','keep MathJax expression semantics');
   assert.ok(doc.querySelector('.metadata-author-flow > [data-slate-node="element"]'),'retain layout-only selectors used by metadata CSS');
   assert.equal(doc.querySelector('.document-zoom-surface').style.zoom,'');
+  assert.equal(doc.querySelector('.document-zoom-surface').style.getPropertyValue('--editor-scale'),'');
   assert.match(doc.querySelector('style').textContent,/\.document-zoom-surface\s*\{\s*zoom:\s*1\s*!important/);
   assert.match(doc.querySelector('style').textContent,/metadata-entry-grouped\s*\{\s*display:\s*block\s*!important/);
 });

@@ -3,6 +3,7 @@ import type {MathFont} from './mathjax-font-assets';
 import type {AbstractMmlTokenNode,MmlNode} from '@mathjax/src/js/core/MmlTree/MmlNode.js';
 import type ParseOptions from '@mathjax/src/js/input/tex/ParseOptions.js';
 import {installMathFontLayout} from './install-math-delimiters';
+import {installMathOutlines} from './math-outlines';
 
 // Use MathJax's line boxes for wide formulas. Browser-inserted breakpoints
 // can change the height of even a short inline formula and have no SVG peer.
@@ -211,4 +212,5 @@ export function installMathLayout(output:unknown,font:MathFont):void {
   // Standalone SVGs are sized to their contents and have no page width.
   if(options?.displayOverflow==='linebreak')installEditorLinebreaks(factory,linebreaks);
   installMathFontLayout(output,font);
+  installMathOutlines(output,font);
 }

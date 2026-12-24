@@ -17,7 +17,16 @@ async function checkPalette(page) {
   });
   assert.ok(before.deferred > 0 && before.ready > 0);
   assert.ok(!before.early && !before.late, JSON.stringify(before));
-  await page.evaluate(() => document.querySelector('button[data-category][aria-pressed="false"]').click());
+  const matrix = page.locator('button[data-category="矩阵与多行"]');
+  const bounds = await matrix.evaluate(async button => {
+    await document.fonts.ready;
+    const [open, close] = button.querySelectorAll('mjx-mo');
+    const table = button.querySelector('mjx-mtable').getBoundingClientRect();
+    return [open.getBoundingClientRect().right, table.left, table.right, close.getBoundingClientRect().left];
+  });
+  const [open, left, right, close] = bounds;
+  assert.ok(open <= left && left < right && right <= close, 'Matrix preview brackets overlap cells: '+bounds);
+  await matrix.click();
   await page.waitForFunction(() => {
     const samples = document.querySelectorAll('.structure-group:not([hidden]) .structure-preview');
     return samples.length && Array.from(samples).every(el => el.querySelector('mjx-container'));
@@ -164,7 +173,11 @@ async function checkFontCycle(page) {
     const editor = window.vulgarEditor;
     const ids = Array.from(document.querySelector('#mathFont').options, option => option.value);
     const value = ['E=mc^2','i\\hbar\\partial_t\\Psi=\\hat{H}\\Psi','\\mathbf{h}\\mathcal{h}\\mathbb{R}\\mathfrak{H}\\mathscr{h}\\mathbfcal{Az}\\mathbfscr{Az}',
-      "C'_1",'\\underbrace{x+y}_{k}']
+      "C'_1",'\\underbrace{x+y}_{k}',
+      '\\sqrt{x}+\\sqrt[123]{\\rule{1em}{1em}}+x^{\\sqrt{1+\\sqrt{2}}}+'+
+        '\\left(\\left[\\left\\{\\sqrt{\\rule{0pt}{8em}x}\\right\\}\\right]\\right)',
+      '\\left[\\rule{0pt}{4.1em}x\\right]\\left\\lfloor\\rule{0pt}{4.1em}x\\right\\rfloor'+
+        '\\left\\lceil\\rule{0pt}{4.1em}x\\right\\rceil']
       .map((texExpression,i) => ({type:'p',children:[
         {text:''},{type:'inline_equation',id:'cycle'+i,texExpression,children:[{text:''}]},{text:''},
       ]}));
@@ -194,7 +207,7 @@ async function checkFontCycle(page) {
           const svg = new DOMParser().parseFromString(item.svg,'image/svg+xml').documentElement;
           // The script stack and under-accent rows must allow negative glyph
           // metrics. Compare baselines, independent of the font's design.
-          if (index>=3) {
+          if (index===3 || index===4) {
             const root=svg, web=formulas[index];
             const base=web.querySelector('mjx-c');
             const mark=web.querySelector(index===3?'mjx-script mjx-c':'mjx-under mjx-c');
@@ -210,6 +223,75 @@ async function checkFontCycle(page) {
               if (Math.abs(distance-(svgY(mark)-svgY(base)))>0.008)
                 throw Error('Script or accent baseline drift: '+mathFont+' '+index);
             } finally { root.remove(); }
+          }
+          if (index===5) {
+            const web=formulas[index].querySelectorAll('mjx-sqrt');
+            const print=preview.contentDocument.querySelectorAll('mjx-sqrt');
+            const roots=svg.querySelectorAll('[data-mml-node="msqrt"],[data-mml-node="mroot"]');
+            if (web.length!==5 || print.length!==5 || roots.length!==5) throw Error('Missing radicals: '+mathFont);
+            const fences=svg.querySelectorAll('[data-mml-node="mo"] > path[fill-rule="evenodd"]');
+            if (fences.length!==6) throw Error('Missing tall parentheses, brackets or braces: '+mathFont);
+            for (const tree of [formulas[index],print[0].closest('mjx-math')]) {
+              const nodes=tree.querySelectorAll('mjx-stretchy-v');
+              if (nodes.length!==fences.length) throw Error('Missing web or print fences: '+mathFont);
+              for (const [i,node] of nodes.entries()) {
+                const path=node.querySelector(':scope > svg > path:only-child');
+                const d=path?.getAttribute('d');
+                if (!d || !/^M[^MmZz]+Z$/.test(d) || d!==fences[i].getAttribute('d') ||
+                    node.ownerDocument.defaultView.getComputedStyle(node).clipPath!=='none' ||
+                    Math.abs(path.getBoundingClientRect().height-node.getBoundingClientRect().height)>0.1)
+                  throw Error('Split, clipped or mismatched fence: '+mathFont+' '+i);
+              }
+            }
+            document.body.append(svg);
+            try {
+              for (const [i,root] of roots.entries()) {
+                const outline=root.querySelector(':scope > path[data-c="221A"]');
+                const d=outline?.getAttribute('d');
+                if (!d || !/^M[^MmZz]+Z$/.test(d) || root.querySelector(':scope > rect:not([data-bgcolor])'))
+                  throw Error('Expected one closed SVG radical: '+mathFont+' '+i);
+                // Compare the bar with the normal distance from its outside
+                // corner to the inner diagonal, in local SVG units.
+                const [left,,end,weight,inside,x,y]=d.match(/-?[\d.]+/g).map(Number);
+                const slope=(inside-x)/(y-weight);
+                const stroke=(inside-left+slope*weight)/Math.hypot(1,slope);
+                if (!(end>inside && weight>0 && Math.abs(stroke-weight)<0.01))
+                  throw Error('Uneven radical weight: '+mathFont+' '+i);
+                for (const sqrt of [web[i],print[i]]) {
+                  const view=sqrt.ownerDocument.defaultView;
+                  const paths=sqrt.querySelectorAll(':scope > mjx-surd > svg > path');
+                  const box=sqrt.querySelector(':scope > mjx-box');
+                  if (paths.length!==1 || paths[0].getAttribute('d')!==d ||
+                      parseFloat(view.getComputedStyle(box).borderTopWidth) ||
+                      view.getComputedStyle(box,'::before').content!=='none' ||
+                      Math.abs(paths[0].getBoundingClientRect().right-box.getBoundingClientRect().right)>0.1)
+                    throw Error('Web/print radical differs from SVG: '+mathFont+' '+i);
+                }
+                // Even with a wide index the rule must end at the right
+                // edge of the one-em radicand.
+                if (i===1 && Math.abs(root.querySelector('[data-bgcolor]').getBoundingClientRect().right-
+                    outline.getBoundingClientRect().right)>Math.abs(root.getScreenCTM().a))
+                  throw Error('Shifted SVG radical rule: '+mathFont);
+              }
+            } finally { svg.remove(); }
+          }
+          if (index===6) {
+            // The same asymmetric operand must span the same height in all
+            // three pairs. A clipped or shortened sign can still be connected.
+            document.body.append(svg);
+            try {
+              const web=formulas[index], printed=preview.contentDocument.querySelectorAll('mjx-math')[index];
+              for (const tree of [web,printed,svg]) {
+                const paths=tree.querySelectorAll(tree===svg?'[data-mml-node="mo"] > path':'mjx-stretchy-v path');
+                if (paths.length!==6) throw Error('Missing square, floor or ceiling outlines: '+mathFont);
+                const {top,bottom}=paths[0].getBoundingClientRect();
+                for (const path of paths) {
+                  const r=path.getBoundingClientRect();
+                  if (r.height<=0 || Math.abs(r.top-top)>0.1 || Math.abs(r.bottom-bottom)>0.1)
+                    throw Error('Floor or ceiling differs from square brackets: '+mathFont);
+                }
+              }
+            } finally { svg.remove(); }
           }
           return [item.width,item.height,Array.from(svg.querySelectorAll('path'),el => el.getAttribute('d'))];
         });
@@ -582,7 +664,7 @@ async function checkSingle(page, family) {
       try { editor.setMathFont('invalid-font'); } catch { invalid++; }
       try { await svg.formula({latex,mathFont:'invalid-font',fontSizePt:18}); } catch { invalid++; }
       const restored = current(), font = editor.content().mathFont;
-      // A tall matrix forces both braces to use the font's assembly parts.
+      // A tall matrix needs a continuous outline for each brace.
       const matrix = String.raw`\left\{\begin{matrix}\int_0^1 x^2\,dx\\\sum_{k=1}^{n}k\\\sqrt{\frac{a}{b}}\\\alpha\le\pi\\\mathbb{R}\to\mathcal{A}\end{matrix}\right\}`;
       editor.latex(matrix,{mathFont,display:true});
       await editor.settle();
@@ -594,8 +676,9 @@ async function checkSingle(page, family) {
       const image = new DOMParser().parseFromString(vector.svg,'image/svg+xml');
       return {initial,switched,dirty,restored,font,invalid,loaded,
         missing:preview.querySelectorAll('mjx-utext,mjx-merror').length,
-        assemblies:preview.querySelectorAll('mjx-stretchy-v').length,
-        outlined:image.querySelectorAll('[data-mml-node="mo"]:has(svg path)').length,
+        braces:Array.from(preview.querySelectorAll('mjx-stretchy-v > svg > path'),p=>p.getAttribute('d')),
+        outlined:Array.from(image.querySelectorAll('[data-mml-node="mo"] > path:is([data-c="7B"],[data-c="7D"])'),
+          p=>p.getAttribute('d')),
         printed:html.map(value => value.includes(prefix) && value.includes('mjx-container')),
         widths:rendered.map(item => item.widthPt)};
     } finally {
@@ -609,8 +692,9 @@ async function checkSingle(page, family) {
   assert.equal(result.font,'mathjax-'+family.toLowerCase());
   assert.ok(result.loaded, family+' WOFF2 was not loaded');
   assert.equal(result.missing,0, family+' used fallback text in a math expression');
-  assert.ok(result.assemblies >= 2, family+' did not assemble both CHTML braces');
-  assert.ok(result.outlined >= 2, family+' did not outline both SVG braces');
+  assert.equal(result.braces.length,2,family+' missing tall braces');
+  assert.ok(result.braces.every(d=>/^M[^MmZz]+Z$/.test(d)),family+' split brace');
+  assert.deepEqual(result.outlined,result.braces,family+' mismatched brace outlines');
   assert.equal(result.invalid,2);
   assert.deepEqual(result.printed,[true,true,true]);
   assert.equal(new Set(result.widths).size,3);
@@ -664,13 +748,16 @@ async function checkStandaloneSvg(page) {
     const renderer = await createSvgRenderer({baseUrl:'/assets/'});
     const rows = [];
     try {
-      for (const [font,latex] of [['noto','\\ddddot{I}'],['lete','\\check l'],['newcm','\\hat{j}'],
+      for (const [font,latex] of [['newcm','\\sqrt{x}'],['noto','\\ddddot{I}'],['lete','\\check l'],['newcm','\\hat{j}'],
           ['bonum','j'],['pagella',"f'"],['stix2','\\ddot i'],['dejavu','\\sqrt{x}']]) {
         const result = await renderer.formula({latex,mathFont:'mathjax-'+font,fontSizePt:18,outlineOnly:true});
         const root = new DOMParser().parseFromString(result.svg,'image/svg+xml').documentElement;
         document.body.append(root);
         try {
           const box=root.viewBox.baseVal, ink=root.getBBox();
+          if (latex==='\\sqrt{x}' && (!root.querySelector('[data-mml-node="msqrt"] > path[data-c="221A"]') ||
+              root.querySelector('rect')))
+            throw Error('Expected one standalone SVG radical outline: '+font);
           if (ink.width<=0 || ink.x<box.x-0.1 || ink.y<box.y-0.1 ||
               ink.x+ink.width>box.x+box.width+0.1 || ink.y+ink.height>box.y+box.height+0.1 ||
               Math.abs(result.depthPt-Math.max(0,box.y+box.height)*0.018)>0.0001) {

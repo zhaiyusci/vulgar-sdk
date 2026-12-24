@@ -21,13 +21,15 @@ export function installMathDelimiters(internals:unknown):void {
   }
 }
 
+interface Delimiter {sizes?:number[]}
 interface Operator {
   node:{
     attributes:{get(key:string):unknown;isSet(key:string):boolean};
     parent:{childNodes:{getText?():string}[]};
   };
-  font:{params:{axis_height:number;rule_thickness:number}};
-  stretch:{sizes?:number[]};
+  font:{params:{axis_height:number;rule_thickness:number};getDelimiter(code:number):Delimiter};
+  stretch:Delimiter;
+  size:number|null;
   getText():string;
   getStretchedVariant(size:number[],exact?:boolean):void;
   getCenterOffset(box?:unknown):number;
@@ -339,7 +341,9 @@ export function installMathFontLayout(output:unknown,font:MathFont):void {
     installScriptLayout(factory);
     installUnderLayout(factory);
   }
-  if(font!=='mathjax-lete' && font!=='mathjax-dinish')return;
+  const isLeteOrDinish=font==='mathjax-lete' || font==='mathjax-dinish';
+  installBracketSizing(factory,isLeteOrDinish);
+  if(!isLeteOrDinish)return;
   // RadicalVerticalGap and RadicalDisplayStyleVerticalGap from the MATH
   // table of the font supplying the radicals. DINish uses Noto Sans Math.
   const {inlineGap,displayGap,ruleProperty}=font==='mathjax-lete'
@@ -379,40 +383,67 @@ export function installMathFontLayout(output:unknown,font:MathFont):void {
       }
     });
   }
+}
+
+// Look through transparent groups added by TeX or the editor.
+function unwrapOperand(node:SpacingNode){
+  while(['mrow','inferredMrow','TeXAtom','mstyle'].includes(node.kind)&&node.childNodes.length===1){
+    node=node.childNodes[0];
+  }
+  return node;
+}
+
+function installBracketSizing(factory:OutputFactory,centerNested:boolean){
   const Base=factory.getNodeClass('mo');
   factory.setNodeClass('mo',class extends Base {
-    private roundingShift=0;
-
-    private isRoundingPair(){
-      if(!/^[⌊⌋⌈⌉]$/.test(this.getText()))return false;
-      // Editable TeX groups can replace an mrow with an inferred row
-      // without the parser's open and close properties.
-      const row=this.node.parent.childNodes;
-      const open=row[0]?.getText?.(),close=row.at(-1)?.getText?.();
-      return (open==='⌊' && close==='⌋') || (open==='⌈' && close==='⌉');
-    }
+    private centerShift=0;
 
     override getStretchedVariant(size:number[],exact=false){
-      this.roundingShift=0;
+      this.centerShift=0;
       const {attributes}=this.node;
       const [h,d]=size;
-      if(size.length!==2 || exact || !this.isRoundingPair() || !attributes.get('symmetric') ||
-        attributes.isSet('minsize') || attributes.isSet('maxsize') || h+d<=(this.stretch.sizes?.[0]??0)){
+      if(size.length!==2 || exact || !this.stretch.sizes || !attributes.get('symmetric') ||
+        attributes.isSet('minsize') || attributes.isSet('maxsize')){
         return super.getStretchedVariant(size,exact);
       }
+      const char=this.getText();
+      if(!/^[\[\]⌊⌋⌈⌉]$/.test(char))return super.getStretchedVariant(size,exact);
+      const row=this.node.parent.childNodes;
+      const open=row[0]?.getText?.(),close=row.at(-1)?.getText?.();
+      if(char!==open && char!==close)return super.getStretchedVariant(size,exact);
+      const rounding=(open==='⌊' && close==='⌋') || (open==='⌈' && close==='⌉');
+      if(!rounding && !(open==='[' && close===']'))return super.getStretchedVariant(size,exact);
+      if(rounding){
+        // In several fonts the missing foot changes the measured height by
+        // just enough to select a larger variant. Share the size thresholds
+        // of [] while retaining the actual glyphs and assembly of each sign.
+        const sizes=this.font.getDelimiter(open===char?0x5B:0x5D).sizes;
+        const delimiter=this.font.getDelimiter(char.codePointAt(0)!);
+        const native=delimiter.sizes;
+        if(sizes && sizes.length===native?.length && sizes.some((s,i)=>s!==native[i])){
+          this.stretch={...delimiter,sizes};
+          this.size=null; // The fresh delimiter has no previous size to undo.
+        }
+      }
+      const body=centerNested && row.length===3?unwrapOperand(row[1]):null;
+      if(body?.kind!=='mfrac' || !body.childNodes.some(part=>unwrapOperand(part).kind==='mfrac') ||
+          h+d<=(this.stretch.sizes?.[0]??0))return super.getStretchedVariant(size,exact);
       // A nested fraction can extend much farther on one side of the
       // fraction bar. Size to its full height, then center on its box.
       // Allow for the horizontal foot using this font's rule thickness.
       const {axis_height:axis,rule_thickness:rule}=this.font.params;
       const shift=(h-d)/2-axis;
-      if(Math.abs(shift)<=rule)return super.getStretchedVariant(size,exact);
-      this.roundingShift=shift;
+      // Assembled signs have no getCenterOffset step. Do not shorten a
+      // delimiter that cannot subsequently be moved to the content center.
+      if(Math.abs(shift)<=rule || h+d+3*rule>(this.stretch.sizes?.at(-1)??0))
+        return super.getStretchedVariant(size,exact);
+      this.centerShift=shift;
       const half=(h+d+3*rule)/2;
       super.getStretchedVariant([half+axis,half-axis],true);
     }
 
     override getCenterOffset(box?:unknown){
-      return super.getCenterOffset(box)+this.roundingShift;
+      return super.getCenterOffset(box)+this.centerShift;
     }
   });
 }

@@ -5,6 +5,7 @@ const {execFileSync} = require('node:child_process');
 const {build} = require('esbuild');
 const {reactDOMSelectionPlugin} = require('./react-dom-selection.cjs');
 const blockFonts = require('./block-fonts.cjs');
+const {mathOutlines} = require('./math-outlines.cjs');
 const {writeNotices} = require('./notices.cjs');
 
 const root = fs.realpathSync(path.resolve(__dirname, '..'));
@@ -141,6 +142,7 @@ async function main() {
   try {
     // The print renderer imports this compiled stylesheet as a string.
     stylesheet('src/print-content.css', path.join(dist, 'print-content.css'));
+    fs.writeFileSync(path.join(dist, 'math-outlines.json'), JSON.stringify(mathOutlines()));
     stylesheet('src/styles.css', path.join(out, 'plate.css'));
     const bundles = await bundle(out);
     copyRuntime(out, bundles);
