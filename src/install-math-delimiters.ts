@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type {MathFont} from './mathjax-font-assets';
+import type {DOMAdaptor} from '@mathjax/src/js/core/DOMAdaptor.js';
+import type {StyleJson} from '@mathjax/src/js/util/StyleJson.js';
 
 interface DelimiterInternals {
   input:{tex:{
@@ -47,6 +49,11 @@ interface Root {
 }
 interface Fraction {
   dom:HTMLElement[];
+  adaptor:DOMAdaptor<HTMLElement,Text,Document>;
+  font:{params:{axis_height:number}};
+  childNodes:{getOuterBBox():Dimensions & {rscale:number}}[];
+  em(n:number):string;
+  getTUV(display:boolean,thickness:number):{T:number;u:number;v:number};
   makeFraction(display:boolean,thickness:number):void;
 }
 interface SpacingNode {
@@ -340,6 +347,7 @@ export function installMathFontLayout(output:unknown,font:MathFont):void {
   if(name==='CHTML'){
     installScriptLayout(factory);
     installUnderLayout(factory);
+    if(font==='mathjax-noto')installNotoFractions(factory);
   }
   const isLeteOrDinish=font==='mathjax-lete' || font==='mathjax-dinish';
   installBracketSizing(factory,isLeteOrDinish);
@@ -383,6 +391,62 @@ export function installMathFontLayout(output:unknown,font:MathFont):void {
       }
     });
   }
+}
+
+// Keep MathJax's fraction box and the font's native offsets. A CSS border
+// can increase the height of the rule and round its edges independently
+// of the text. Paint it in the denominator baseline's coordinate system.
+function installNotoFractions(factory:OutputFactory){
+  const Base=factory.getNodeClass('mfrac') as Wrapper<'mfrac'> & {styles:StyleJson};
+  const svg='mjx-math.NOTO-N mjx-dstrut > svg';
+  const svgNS='http://www.w3.org/2000/svg';
+  factory.setNodeClass('mfrac',class extends Base {
+    static override styles:StyleJson={
+      ...Base.styles,
+      'mjx-math.NOTO-N mjx-line':{'border-top-width':'0!important','min-height':0},
+      [svg]:{'container-type':'size'},
+      // Hint horizontal edges only on screen, and only if the line is at
+      // least one device pixel thick. Snapping thinner strokes can erase them.
+      ...Object.fromEntries([1,1.25,1.5,2].map(scale=>[
+        `@media screen and (min-resolution: ${scale}dppx)`,{
+          [`@container (min-height: ${1/scale}px)`]:{[svg+' > rect']:{'shape-rendering':'crispEdges'}},
+        },
+      ])),
+    };
+    override makeFraction(display:boolean,t:number){
+      super.makeFraction(display,t);
+      const {T,u,v}=this.getTUV(display,t);
+      const d=this.childNodes[1].getOuterBBox();
+      const offset=this.em(T+t/2+Math.max(v,d.h*d.rscale));
+      const a=this.adaptor;
+      const [frac]=a.tags(this.dom[0],'mjx-frac');
+      const box=a.lastChild(frac) as HTMLElement;
+      const [strut]=a.tags(box,'mjx-dstrut');
+      // Use the bottom of the existing strut as the SVG's origin. Padding
+      // preserves its size and puts the empty content box on the baseline.
+      // Recomputing that position from the line can be off by a layout unit.
+      a.setStyle(a.parent(strut),'position','relative');
+      a.setStyle(strut,'height','0');
+      a.setStyle(strut,'paddingTop',this.em(Math.max(0,v)));
+      const thickness=this.em(t);
+      const rect=a.node('rect',{width:'100%',y:'-'+offset,height:thickness,fill:'currentColor'},[],svgNS);
+      a.append(strut,a.node('svg',{'aria-hidden':'true',focusable:'false',style:{
+        // Match mjx-line's negative horizontal margins.
+        position:'absolute',left:'-.1em',width:'calc(100% + .2em)','max-width':'none',
+        // Container queries use unzoomed CSS pixels. Only the viewport
+        // reflects zooming out, leaving the ink and layout in font units.
+        height:`calc(${thickness} * min(1, var(--editor-scale, 1)))`,
+        display:'block',overflow:'visible','pointer-events':'none',
+      }},[rect],svgNS));
+      // At exactly 0.06em MathJax uses its default TeX stylesheet instead
+      // of getTUV(). A custom \genfrac rule can hit that fast path in Noto.
+      if(t!==0.06)return;
+      const [num]=a.tags(frac,'mjx-nstrut');
+      a.setStyle(frac,'verticalAlign',this.em(this.font.params.axis_height-T));
+      a.setStyle(num,'height',this.em(Math.max(0,u)));
+      a.setStyle(num,'verticalAlign',this.em(-Math.max(0,u)));
+    }
+  });
 }
 
 // Look through transparent groups added by TeX or the editor.

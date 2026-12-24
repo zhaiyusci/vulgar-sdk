@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
+const {transformSync} = require('esbuild');
 const {mathjax} = require('@mathjax/src/cjs/mathjax.js');
 const {TeX} = require('@mathjax/src/cjs/input/tex.js');
 const {SVG} = require('@mathjax/src/cjs/output/svg.js');
@@ -63,6 +64,34 @@ const adaptor = liteAdaptor();
 RegisterHTMLHandler(adaptor);
 const vector = mathjax.document('', {InputJax: new TeX(), OutputJax: new SVG({fontData: svg, fontCache: 'none'})});
 const preview = mathjax.document('', {InputJax: new TeX(), OutputJax: new CHTML({fontData: chtml})});
+
+test('Noto fractions keep the native rule, clearance and baselines independent of point size', () => {
+  const source = fs.readFileSync(path.join(__dirname, 'src/install-math-delimiters.ts'), 'utf8');
+  const layout = {};
+  vm.runInNewContext(transformSync(source, {loader:'ts', format:'cjs'}).code, {module:layout});
+  const doc = mathjax.document('', {InputJax:new TeX(), OutputJax:new SVG({fontData:svg, fontCache:'none'})});
+  layout.exports.installMathFontLayout(doc.outputJax, 'mathjax-noto');
+  const attr = (node, name) => adaptor.getAttribute(node, name);
+  for (const tex of ['\\frac{a}{b}', '\\frac{g}{b}', 'x^{\\frac{a}{b}}', '\\frac{1}{\\frac{a}{b}}', '{a\\atop b}']) {
+    for (const display of [false, true]) {
+      const native = vector.convert(tex, {display, em:16, ex:8});
+      for (const size of [8, 10, 12, 18, 36]) {
+        const em = size * 96/72;
+        const root = doc.convert(tex, {display, em, ex:em/2});
+        assert.equal(adaptor.outerHTML(root), adaptor.outerHTML(native), tex + ' at ' + size + 'pt');
+      }
+    }
+  }
+  // The inline b needs exactly one rule of clearance (71/1000 em).
+  const frac = doc.convert('\\frac{a}{b}', {display:false});
+  const [line] = adaptor.tags(frac, 'rect');
+  const [,b] = adaptor.tags(frac, 'path');
+  const [,dy,scale] = attr(adaptor.parent(b),'transform').match(/translate\([^,]+,([-\d.]+)\) scale\(([\d.]+)\)/);
+  const top = +dy + svg.getChar('normal', 0x1D44F)[0]*scale*1000;
+  assert.equal(+attr(line, 'height'), 71);
+  assert.equal(+attr(line, 'y') + 71/2, 278);
+  assert.ok(Math.abs(+attr(line, 'y') - top - 71) < 0.1);
+});
 
 function alphabet(tex, variant) {
   const paths = adaptor.tags(vector.convert(tex, {display: false}), 'path');

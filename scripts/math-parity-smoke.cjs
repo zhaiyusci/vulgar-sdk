@@ -166,6 +166,86 @@ async function checkMathLayout(page, mathFont, {gap, rule, height, floorShift}) 
   }
 }
 
+async function checkNotoFractions(page) {
+  const rows = await page.evaluate(async () => {
+    const editor = window.vulgarEditor;
+    const expressions = ['\\frac{a}{b}', '\\frac{g}{b}', 'x^{\\frac{a}{b}}',
+      '\\frac{1}{\\frac{a}{b}}', '\\genfrac{}{}{0.06em}{}{a}{b}', '\\dfrac{a}{b}',
+      '\\genfrac{}{}{0.12em}{}{a}{b}'];
+    const value = expressions.map((texExpression, i) => ({type:'p', children:[
+      {text:''}, {type:'inline_equation', id:'frac'+i, texExpression, children:[{text:''}]}, {text:''},
+    ]}));
+    editor.loadBlock({fontSize:10, mathFont:'mathjax-noto', document:JSON.stringify({version:1,value})});
+    await editor.settle();
+    const {vectorScene} = await editor.exportVectorBlock();
+    const vectors = vectorScene.items.filter(item => item.kind === 'svg');
+    const html = await editor.print({widthPt:360});
+    const frame = document.createElement('iframe');
+    frame.style.cssText = 'position:absolute;left:-4000px;width:600px;height:800px';
+    document.body.append(frame);
+    try {
+      await new Promise(resolve => { frame.onload = resolve; frame.srcdoc = html; });
+      await Promise.all([document.fonts.ready, frame.contentDocument.fonts.ready]);
+      const gap = (b, line) => b.getBoundingClientRect().top - line.getBoundingClientRect().bottom;
+      const measure = doc => Array.from(doc.querySelectorAll('#plateMount mjx-math'), math => {
+        const b = math.querySelector('.mjx-c1D44F');
+        const line = b.closest('mjx-dtable').querySelector(':scope > mjx-line');
+        const strut = b.closest('mjx-den').querySelector(':scope > mjx-dstrut');
+        const rect = strut.querySelector(':scope > svg > rect');
+        const style = doc.defaultView.getComputedStyle(line);
+        const box = line.getBoundingClientRect(), ink = rect.getBoundingClientRect();
+        if (Math.abs(box.left-ink.left) > 0.04 || Math.abs(box.width-ink.width) > 0.04 ||
+            rect.ownerSVGElement.getBoundingClientRect().top !== strut.getBoundingClientRect().bottom) {
+          throw Error('Noto fraction rule lost its width or denominator baseline');
+        }
+        return {gap:gap(b,rect), boxGap:gap(b,line), thickness:rect.getBoundingClientRect().height,
+          em:parseFloat(style.fontSize), border:style.borderTopWidth,
+          hint:doc.defaultView.getComputedStyle(rect).shapeRendering.toLowerCase()};
+      });
+      const live = measure(document), print = measure(frame.contentDocument);
+      return expressions.map((tex, i) => {
+        const item = vectors[i];
+        const svg = new DOMParser().parseFromString(item.svg, 'image/svg+xml').documentElement;
+        svg.style.cssText = 'position:absolute;visibility:hidden;width:'+item.width+'pt;height:'+item.height+'pt';
+        document.body.append(svg);
+        try {
+          const b = svg.querySelector('use[data-c="1D44F"]');
+          const line = b.closest('[data-mml-node="mfrac"]').querySelector(':scope > rect');
+          return {tex, live:live[i], print:print[i], vector:gap(b,line)};
+        } finally { svg.remove(); }
+      });
+    } finally { frame.remove(); }
+  });
+  for (const {tex,live,print,vector} of rows) {
+    // Noto's b reaches the minimum clearance of one rule in text style
+    // and three rules in display style. Measure the ink as well as its box.
+    for (const sample of [live,print]) {
+      const rule = sample.em * Number(tex.match(/\{([\d.]+)em\}/)?.[1] ?? 0.071);
+      const clearance = rule * (tex.includes('dfrac') ? 3 : 1);
+      assert.ok(sample.border === '0px' && Math.abs(sample.thickness-rule) < 0.05 &&
+        Math.abs(sample.boxGap-sample.gap) < 0.05 && Math.abs(sample.gap-clearance) < 0.06 &&
+        Math.abs(sample.gap-vector) < 0.08, JSON.stringify({tex,live,print,vector}));
+    }
+    // The test page uses one screen pixel per CSS pixel. At this scale
+    // snapping a subpixel rule to the grid can make it disappear.
+    assert.equal(live.hint, live.thickness >= 1 ? 'crispedges' : 'auto', tex);
+  }
+  const zoom = page.locator('#documentZoomDock select');
+  const rule = page.locator('#plateMount mjx-dstrut > svg > rect').last();
+  const hint = () => rule.evaluate(el => getComputedStyle(el).shapeRendering.toLowerCase());
+  try {
+    await zoom.selectOption('50');
+    assert.equal(await hint(), 'auto');
+    await zoom.selectOption('100');
+    assert.equal(await hint(), 'crispedges');
+    await page.emulateMedia({media:'print'});
+    assert.equal(await hint(), 'auto');
+  } finally {
+    await page.emulateMedia({media:'screen'});
+    await zoom.selectOption('100');
+  }
+}
+
 async function checkFontCycle(page) {
   assert.equal(await page.locator('#mathFont option[value="mathjax-dinish"]').textContent(),'DINish Math SemiCondensed');
   assert.equal(await page.locator('#mathFont option[value="mathjax-noto"]').textContent(),'Noto Sans Math');
@@ -952,6 +1032,7 @@ async function main() {
         await checkBlock(page);
         await checkMathLayout(page,'mathjax-lete',{gap:0.142,rule:0.066,height:2959,floorShift:-0.4});
         await checkMathLayout(page,'mathjax-dinish',{gap:0.19,rule:0.071,height:2826,floorShift:-0.3});
+        await checkNotoFractions(page);
         await checkFontCycle(page);
       } else {
         await page.evaluate(() => {
