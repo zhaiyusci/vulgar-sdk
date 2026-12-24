@@ -2,6 +2,8 @@
 
 安装后从开始菜单打开 Vulgar Demo。使用免安装包时，请完整解压后双击 `VulgarDemo.exe`，保留旁边的 `app` 目录、DLL 和许可文件。程序适用于 Windows 10/11 x64，需要 .NET Framework 4.6.2 或更高版本及 Microsoft Edge WebView2 Runtime。运行示例无需安装 Node.js、npm 或 Office。
 
+在内容块中选择 Noto Sans Math 和 10 pt，插入 `\sqrt{1+\sqrt{5}}\quad\sqrt{\dfrac{1}{\dfrac{2}{\dfrac{3}{\dfrac{4}{5}}}}}`。导出 HTML，在 Edge 中按原始大小打印为 PDF，检查根号内四条分数线的中点是否与数字对齐。
+
 在内容块中选择 Noto Sans Math 和 10 pt，插入行内公式 `\frac{a}{b}`。在 100% 和 1500% 下观察分母与分数线的间距，再导出 SVG 检查轮廓。分母顶端到分数线下缘的距离应约等于一条分数线的厚度。
 
 在内容块或长文档的右下角选择 1500%，检查 `\sqrt{a^2+b^2}` 的接头。再切换到 DINish 或 Lete，输入 `\left[\frac{a}{b}\right]\quad\left\lfloor\frac{a}{b}\right\rfloor\quad\left\lceil\frac{a}{b}\right\rceil` 对比三组括号的高度。缩放只影响编辑区，导出时保留原始尺寸。
