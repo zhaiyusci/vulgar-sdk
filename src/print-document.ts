@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {cloneExportContent,embeddedStyles,escapeHtml,exportAssets,type HtmlExportOptions} from './html-export';
 import printContentCss from '../dist/print-content.css' with {type:'text'};
-import {t} from './i18n';
+import {positionFractionRules,printFrame,resourcesReady} from './print-frame';
 import {mathFontBase,mathFontOrDefault} from './document-typography';
 import documentPrintCss from './document-print.css' with {type:'text'};
 import {installUnicodeFonts} from './mathjax-unicode-fonts';
@@ -106,23 +106,6 @@ export function preparePrintTables(root:HTMLElement,contentWidth:number):void {
 }
 
 function nextLayout(view:Window):Promise<void>{return new Promise(resolve=>view.setTimeout(resolve,30));}
-async function resourcesReady(document:Document):Promise<void>{
-  for(const image of document.images)image.loading='eager';
-  void document.documentElement.offsetHeight;
-  await document.fonts.ready;
-  const failedFont=[...document.fonts].find(font=>font.status==='error');
-  if(failedFont)throw Error(t('Cannot load PDF font {name}',{name:failedFont.family}));
-  await Promise.all([...document.images].map(async (image,index)=>{
-    const failure=()=>Error(t('Cannot load PDF image {number}',{number:index+1})+(image.alt?' ('+image.alt+')':''));
-    if(!image.complete)await new Promise<void>((resolve,reject)=>{
-      image.addEventListener('load',()=>resolve(),{once:true});
-      image.addEventListener('error',()=>reject(failure()),{once:true});
-    });
-    if(image.hasAttribute('src')&&!image.naturalWidth)throw failure();
-    // Printing can paint a loaded image directly, including SVG. A separate
-    // bitmap decode can reject even when the rendering engine can display it.
-  }));
-}
 
 function mathAssets(document:Document,mathJaxEntry?:URL){
   const entry=mathJaxEntry?.href??[...document.scripts].find(script=>/\/tex-chtml\.js(?:[?#]|$)/.test(script.src))?.src;
@@ -270,6 +253,7 @@ export async function preparePrintHtml(source:HTMLElement,content:HtmlExportOpti
   return preparePrintLayout(source,content,options,renderOptions,async ({page,root,heightPt},sheet,assets)=>{
     const doc=page.ownerDocument;
     const mathCss=await collectPrintMath(doc,root,assets);
+    positionFractionRules(page);
     const dimensions='widthPt' in options?'<meta name="vn-page-height-pt" content="'+heightPt+'">':'';
     const css=(sheet.textContent+'\n'+mathCss).replace(/<\/style/gi,'<\\/style');
     const title=content.title??source.ownerDocument.title.replace(/^\* /,'');
@@ -300,11 +284,7 @@ async function preparePrintLayout<T>(source:HTMLElement,content:HtmlExportOption
   const geometry=layoutGeometry(options),owner=document.defaultView!;
   const block=document.body.dataset.embeddedEditor==='block';
   const styles=printStyles(options)+(block?blockContentCss:'')+blockPrintStyles(renderOptions);
-  const frame=document.createElement('iframe');frame.title='PDF preparation';frame.setAttribute('aria-hidden','true');
-  // An iframe viewport uses whole CSS pixels. Leave room for the exact
-  // fractional page width in --vn-print-width instead of clipping it to
-  // the lower integer via max-width: 100% before MathJax measures the line.
-  frame.style.cssText=`position:fixed;left:-20000px;top:0;width:${Math.ceil(geometry.contentWidth)}px;height:${geometry.contentHeight}px;border:0;opacity:0;pointer-events:none`;
+  const frame=printFrame(document,geometry.contentWidth,geometry.contentHeight);
   document.body.append(frame);
   const abort=new AbortController();
   let timer:ReturnType<typeof setTimeout>|undefined;

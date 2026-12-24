@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {exportRenderedHtml} from '../html-export';
+import {positionBlockFractions} from '../print-frame';
 import type {BlockStyle} from './style';
 
 /** Reuse the settled CHTML and font subset, including the exact inline line breaks. */
@@ -18,5 +19,7 @@ body::after{content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 ${border
 #plateMount{position:absolute!important;left:${pad}pt!important;top:${pad}pt!important;width:${width-2*pad}pt!important;max-width:none!important;margin:0!important;padding:0!important}
 #plateMount [data-slate-editor]{line-height:${lineSpacing}!important;color:${color}!important;padding:0!important}`;
   doc.head.append(sheet);
-  return '<!doctype html>\n'+doc.documentElement.outerHTML;
+  const page=doc.documentElement;
+  if(style.mathFont==='mathjax-noto')await positionBlockFractions(root.ownerDocument,page,width,height);
+  return '<!doctype html>\n'+page.outerHTML;
 }

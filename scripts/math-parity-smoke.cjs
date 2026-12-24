@@ -166,6 +166,52 @@ async function checkMathLayout(page, mathFont, {gap, rule, height, floorShift}) 
   }
 }
 
+async function checkPrintedFractionCenters(page) {
+  const snapshots = await page.evaluate(async () => {
+    const editor = window.vulgarEditor;
+    const texExpression = '\\sqrt{1+\\sqrt{5}}\\quad\\sqrt{\\dfrac{1}{\\dfrac{2}{\\dfrac{3}{\\dfrac{4}{5}}}}}';
+    const value = [{type:'p', children:[
+      {text:''}, {type:'inline_equation', id:'nested', texExpression, children:[{text:''}]}, {text:''},
+    ]}];
+    editor.loadBlock({fontSize:10, mathFont:'mathjax-noto', layoutWidthPt:204.82, paddingPt:3.2,
+      document:JSON.stringify({version:1,value})});
+    await editor.settle();
+    const block = await editor.exportBlock();
+    const print = await editor.print({widthPt:198.42});
+    if (document.querySelector('#plateMount mjx-dstrut > svg > rect[x], iframe[title="PDF preparation"]'))
+      throw Error('Export modified the live fractions or left a print frame behind');
+    return [block.html, print];
+  });
+  const output = await page.context().browser().newPage();
+  try {
+    await output.emulateMedia({media:'print'});
+    for (const html of snapshots) {
+      assert.doesNotMatch(html, /<script\b/i);
+      await output.setContent(html);
+      const rows = await output.evaluate(async () => {
+        await document.fonts.ready;
+        return Array.from(document.querySelectorAll('mjx-dstrut > svg > rect'), rect => {
+          const viewport = rect.ownerSVGElement.getBoundingClientRect();
+          const ink = rect.getBoundingClientRect();
+          // Compare the printed position to the original, unshifted SVG ink.
+          // mjx-line uses two margins, whose rounding may differ by 1/64 px
+          // from the SVG's single width calculation.
+          const printed = Math.round(viewport.left) + rect.x.baseVal.value + ink.width/2;
+          rect.removeAttribute('x');
+          rect.ownerSVGElement.style.left = '-.1em';
+          const original = rect.getBoundingClientRect();
+          return {layout:original.left+original.width/2, ink:ink.left+ink.width/2, printed};
+        });
+      });
+      assert.equal(rows.length, 4);
+      for (const {layout,ink,printed} of rows) {
+        assert.ok(Math.abs(ink-layout) < 0.001, JSON.stringify(rows));
+        assert.ok(Math.abs(printed-layout) < 0.001, JSON.stringify(rows));
+      }
+    }
+  } finally { await output.close(); }
+}
+
 async function checkNotoFractions(page) {
   const rows = await page.evaluate(async () => {
     const editor = window.vulgarEditor;
@@ -1033,6 +1079,7 @@ async function main() {
         await checkMathLayout(page,'mathjax-lete',{gap:0.142,rule:0.066,height:2959,floorShift:-0.4});
         await checkMathLayout(page,'mathjax-dinish',{gap:0.19,rule:0.071,height:2826,floorShift:-0.3});
         await checkNotoFractions(page);
+        await checkPrintedFractionCenters(page);
         await checkFontCycle(page);
       } else {
         await page.evaluate(() => {
