@@ -1,24 +1,26 @@
 # Vulgar SDK 中文快速开始
 
-v0.7.8 修复了 Noto Sans Math 嵌套分式在 PDF 中左右错位的问题。Chromium 和 WebView2 打印时会分别取整每条分数线所在的 SVG 起点。内容块导出和文档打印现在都把横向的小数位移保留在 SVG 内部，让分数线与分子、分母保持对齐。
+## Vulgar SDK v0.8.0
 
-分数线的宽度、粗细和上下间距保持原样。旧文档可以直接打开。已经生成的 PDF 需要重新导出才能看到修复。
+长文档、内容块和单公式编辑器都支持 `exportLayout()`。正文宽度和排版设置相同时，导出直接读取编辑区的文字和图片位置，复制已显示的公式 SVG。[网页、SVG 和 PDF 共用这份版面](#网页svg-和-pdf-共用版面)。
 
-## 源码版的统一排版
-
-在当前源码目录运行 `npm run build` 即可使用 `exportLayout()` 和配套资源。下方下载链接指向已经发布的 v0.7.8。新接口的使用方法见[网页、SVG 和 PDF 共用版面](#网页svg-和-pdf-共用版面)。
+长文档示例只保留一个编辑区。选择 A4、Letter 或自定义宽度后，可以直接看到换行变化。正文连续滚动，导出时分页。按 Ctrl+P 可打印当前文档或另存为 PDF。
 
 ## 直接试用
 
-- 使用 [Windows x64 安装包](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.8/VulgarDemo-0.7.8-win-x64-Setup.exe) 为当前用户安装，或完整解压[免安装包](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.8/VulgarDemo-0.7.8-win-x64.zip)后双击 `VulgarDemo.exe`。系统要求见 [Windows 示例说明](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.8/examples/windows/README.md)。
+- 使用 [Windows x64 安装包](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.8.0/VulgarDemo-0.8.0-win-x64-Setup.exe) 为当前用户安装，或完整解压[免安装包](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.8.0/VulgarDemo-0.8.0-win-x64.zip)后双击 `VulgarDemo.exe`。系统要求见 [Windows 示例说明](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.8.0/examples/windows/README.md)。
 - 选择“简谐运动”或“积分与级数”，在白色内容块里修改正文与公式。左右拖动右侧边缘可调整宽度。高度始终随内容与上下留白变化。缩放只作用于视图。
 - 尺寸和缩放位于编辑区右下角，公式字号默认跟随正文。“保存内容块”下载可重新打开的 `.vblock` 文件。“导出 HTML”生成静态页面。“导出矢量数据”保存文字、矩形与公式 SVG 的排版数据，供宿主继续绘制。带图片的内容块请导出为 HTML，矢量场景不支持嵌入图片。
-- [网页示例](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.8/examples/index.html)和 Windows 示例使用同一套编辑与渲染接口。[长文档示例](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.8/examples/document.html)适合带图片的文档。原生 C 接口说明见 [native](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.8/native/README.md)。
+- [网页示例](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.8.0/examples/index.html)和 Windows 示例使用同一套编辑与渲染接口。[长文档示例](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.8.0/examples/document.html)适合带图片的文档。原生 C 接口说明见 [native](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.8.0/native/README.md)。
 
 
-## 从 v0.5.x 至 v0.7.7 升级
+## 从 v0.5.x 至 v0.7.8 升级
 
 请同步升级客户端和静态资源，并把资源部署到新的空目录。原有字体设置可以继续使用。使用 DINish、Lete Sans Math 和 Noto Sans Math 需要完整部署，仅部署默认数学字体时仍使用 New Computer Modern。
+
+打印 HTML 现在内嵌静态 SVG 页面。原先解析打印 HTML 结构的宿主，可以从 `await editor.exportLayout()` 返回的 `pages` 读取逐页 SVG，或通过 `captureLayout()` 访问编辑区 DOM。可编辑文档仍用 `save()` 保存。原生宿主可用 `VN_SVG_PAGE` 导出保留可选文字的单页 SVG，`VN_SVG` 继续输出文字轮廓。
+
+SDK 只打包 MathJax 的 SVG 渲染组件。自定义部署脚本如果会检查 `tex-chtml.js`、`chtml.js` 或 CHTML 网页字体，请改为检查 `tex-svg.js` 和对应字体的 `svg.js`。建议使用 SDK 提供的入口页面加载配套资源。依赖 CHTML 标签读取公式编号的宿主也需要适配 SVG。
 
 ### 从 v0.4.0 升级的宿主
 
@@ -31,7 +33,7 @@ v0.7.8 修复了 Noto Sans Math 嵌套分式在 PDF 中左右错位的问题。C
 在应用目录执行以下命令，直接安装 GitHub Release 中的 SDK。
 
 ```sh
-npm install https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.8/vulgar-sdk-0.7.8.tgz
+npm install https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.8.0/vulgar-sdk-0.8.0.tgz
 npx vulgar-sdk-assets public/vulgar
 ```
 
@@ -122,7 +124,7 @@ const result = await editor.exportVectorBlock()
 `editor.measureEquationNumberCount()` 可单独读取当前块的计数。等待偏移时仍能编辑，保存和导出暂时不可用。计算失败后可通过 `editor.setEquationNumberPending(true, message)` 显示原因，重试成功后传入新偏移。异步计算需对应当前会话，切块后丢弃旧回复。
 
 - Windows 示例如需放到幻灯片中，使用“导出 SVG”。[Windows 库](windows/README.md)的 `VulgarSdk.BlockSvg.Export(vectorBlockJson)` 把文字、公式、背景、边框和留白合成单个 SVG，文字转为轮廓。保留 `.vblock` 供下次编辑。
-- [Qt 与 C API](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.8/native/README.md) 通过 `VN_BLOCK` 挂载编辑器，使用 `vn_measure_equation_count`、`vn_export_vector_block` 和 `vn_export_block_html` 取结果。
+- [Qt 与 C API](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.8.0/native/README.md) 通过 `VN_BLOCK` 挂载编辑器，使用 `vn_measure_equation_count`、`vn_export_vector_block` 和 `vn_export_block_html` 取结果。
 - 单公式编辑器可调用 `setMathFont('mathjax-lete')` 后等待 `settle()`。单公式 SVG 请求也接受 `mathFont`，例如 `svg.formula({ latex: 'x_g', fontSizePt: 18, mathFont: 'mathjax-fira' })`。
 - 单公式色板支持设置和清除选区背景色。需要可移植 SVG 轮廓时，调用 `svg.formula()` 并传入 `outlineOnly: true`。此模式校验 SVG、去掉链接并拒绝依赖系统字体的文本或图像。遇到需要字体回退的字符时，错误信息会指出其 Unicode 码位。颜色使用六位十六进制值，默认为黑色。
 - 本地 Tormulaext 的 PowerPoint 项目可传入 MSBuild 属性 `/p:VulgarSdkRoot=SDK根目录`，指向含有 `dist/powerpoint` 和 `dist/assets` 的目录。前者提供专用会话入口，后者提供共享运行文件。插件继续负责全篇顺序、幻灯片形状和写回。普通网页使用上面的同源挂载接口。
@@ -203,15 +205,17 @@ const a4 = await editor.exportLayout(paper)
 | 读取当前编辑器的布局 | `editor.captureLayout(callback)` | 真实文档根节点、公式元素与元数据映射、编号数、原生 JSON 和 LaTeX |
 | 指定宽度后重新排版 | `createPrintRenderer` → `captureDocument` | 排版后的整页 DOM、公式列表、页面宽高 |
 | 获取同一版面的网页和逐页 SVG | `editor.exportLayout()` | 静态 HTML、页面尺寸、各页 SVG |
-| 获取打印预览 | `print.document(json, layout)` | 可用于 `iframe.srcdoc` 的 HTML |
+| 打印已保存的文档 | `print.document(json, layout)` | 内嵌各页 SVG 的静态 HTML |
 | 独立编辑公式 | `mountFormulaEditor` | 公式源码、结构化快照和打印接口 |
 | 生成单公式矢量图 | `createSvgRenderer` → `formula` | SVG 字符串、宽高和基线下方的深度 |
 
-嵌入 Office 或批注时，可以在回调中读取文字行、图片和公式的位置。DOM 矩形以 CSS 像素计，页面宽高以 pt 计。回调结束前完成测量，返回普通数据。`heightPt` 省略时按内容高度适配单页。完整示例见[英文文档](README.md)、[可运行示例](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.8/examples/index.html)和[类型定义](client/index.d.ts)。
+嵌入 Office 或批注时，可以在回调中读取文字行、图片和公式的位置。DOM 矩形以 CSS 像素计，页面宽高以 pt 计。回调结束前完成测量，返回普通数据。`heightPt` 省略时按内容高度适配单页。完整示例见[英文文档](README.md)、[可运行示例](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.8.0/examples/index.html)和[类型定义](client/index.d.ts)。
 
 ## PowerPoint 接入自检
 
 准备好本机 Tormulaext 开发构建后，在 SDK 根目录执行 `npm run build`，再运行 `.\scripts\test-powerpoint.ps1 -TormulaextRoot ..\Tormulaext`。脚本在 `build/powerpoint-tests` 单独编译 PowerPoint 加载项，通过隐藏的 WebView2 验证保存、关闭、重开、会话复用和延迟编号。它不会注册插件或启动 Office。默认使用 Visual Studio 18 Community，也可传入 `-MSBuild` 指定工具路径。
+
+对于从 `artifacts/web` 加载离线资源的宿主，自检在独立目录组合宿主的公式适配器和当前 SDK 的页面、脚本与样式。旧测试用例通过 CHTML 读取编号时，自检只在测试副本中改为读取 SVG 字形。宿主项目的依赖版本和代码保持不变。
 
 ## 从源码运行
 
