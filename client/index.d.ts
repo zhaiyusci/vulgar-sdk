@@ -33,6 +33,29 @@ export interface PrintLayout {
   heightPt?: number;
 }
 
+/** For standard paper, set the editor width to the paper width less both
+ * margins, converted to points. The snapshot includes the full sheet. */
+export type DocumentLayout = PrintLayout | {
+  paper: 'a4' | 'letter';
+  landscape: boolean;
+  /** Margin on each edge, from 5 to 40 millimeters. */
+  marginMm: number;
+  pageNumbers: boolean;
+};
+
+/** A fixed, script-free drawing of one sheet. Dimensions are in points. */
+export interface DrawingPage { widthPt: number; heightPt: number; svg: string }
+export interface PaperSnapshot {
+  widthPt: number;
+  heightPt: number;
+  contentWidthPt: number;
+  contentHeightPt: number;
+  /** One standalone SVG per page, in reading order. */
+  pages: DrawingPage[];
+  /** Embeds the same SVG pages. Use this HTML as the input to PDF printing. */
+  html: string;
+}
+
 export interface PrintOptions {
   invalidFormula?: 'error' | 'literal';
   equationNumberOffset?: number;
@@ -48,7 +71,12 @@ export interface Editor extends FrameHandle {
   markSaved(snapshot: string): void;
   isDirty(): boolean;
   setWidth(points: number): void;
+  /** Wait for the visible editor to settle. Portable pages are built on demand. */
   settle(): Promise<void>;
+  /** Copy the mounted layout when its measure and settings match. Changing
+   * only the page height paginates the existing column. A different text
+   * width, style or numbering can require a new layout. */
+  exportLayout(layout?: PrintLayout, options?: PrintOptions): Promise<PaperSnapshot>;
   print(layout: PrintLayout, options?: PrintOptions): Promise<string>;
 }
 
@@ -84,6 +112,8 @@ export interface LiveDocumentLayout {
 }
 
 export interface DocumentEditor extends Editor {
+  exportLayout(layout?: DocumentLayout, options?: PrintOptions): Promise<PaperSnapshot>;
+  print(layout: DocumentLayout, options?: PrintOptions): Promise<string>;
   text(paragraph: string): void;
   insertFormula(source: string, display?: boolean): void;
   exportLatex(): string;
@@ -108,10 +138,12 @@ export interface RenderedPrintLayout {
 }
 
 export interface PrintRenderer extends FrameHandle {
+  formulaLayout(input: FormulaInput, layout: PrintLayout, options?: PrintOptions): Promise<PaperSnapshot>;
+  documentLayout(nativeJson: string, layout: DocumentLayout, options?: PrintOptions): Promise<PaperSnapshot>;
   formula(input: FormulaInput, layout: PrintLayout, options?: PrintOptions): Promise<string>;
-  document(nativeJson: string, layout: PrintLayout, options?: PrintOptions): Promise<string>;
+  document(nativeJson: string, layout: DocumentLayout, options?: PrintOptions): Promise<string>;
   /** The print iframe and its DOM are released when the callback finishes. */
-  captureDocument<T>(nativeJson: string, layout: PrintLayout, options: PrintOptions,
+  captureDocument<T>(nativeJson: string, layout: DocumentLayout, options: PrintOptions,
     capture: (view: RenderedPrintLayout) => T | Promise<T>): Promise<T>;
 }
 
@@ -197,6 +229,7 @@ export interface BlockLayout extends BlockSnapshot {
   equationNumberCount: number;
 }
 export interface RenderedBlock extends BlockLayout { html: string }
+export type DrawnBlock = RenderedBlock & PaperSnapshot & { svg: string };
 export interface VectorBlock extends BlockLayout { vectorScene: BlockVectorScene }
 export interface BlockPreviewFrame {
   /** Visible outer height including padding, from 1 to 14400 points. */
@@ -220,11 +253,15 @@ export interface BlockEditor extends DocumentEditor {
   /** Block saving and rendering until setEquationNumberOffset resolves the current request. */
   setEquationNumberPending(pending: boolean, message?: string): void;
   measureEquationNumberCount(): Promise<number>;
+  /** Fit one sheet to the block's current content height and padding. */
+  exportLayout(): Promise<DrawnBlock>;
+  exportLayout(layout: DocumentLayout, options?: PrintOptions): Promise<PaperSnapshot>;
   exportBlock(): Promise<RenderedBlock>;
   exportVectorBlock(): Promise<VectorBlock>;
 }
 export interface BlockRenderer extends FrameHandle {
   render(block: BlockSource): Promise<RenderedBlock>;
+  renderLayout(block: BlockSource): Promise<DrawnBlock>;
   renderVector(block: BlockSource): Promise<VectorBlock>;
   measureEquationNumberCount(block: BlockSource): Promise<number>;
 }

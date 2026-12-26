@@ -136,7 +136,7 @@ template<class Action> int run(vn_editor *ed,Action action) {
         QScopedValueRollback<bool> guard(ed->busy,true);
         // A hidden widget can otherwise suspend animation frames and font
         // loading. The page needs a live layout even for a headless export.
-        if(ed->mode==VN_BLOCK && !ed->view->isVisible())ed->view->page()->setVisible(true);
+        if(!ed->view->isVisible())ed->view->page()->setVisible(true);
         action();lastError.clear();return 1;
     } catch (const std::exception &e) {lastError=e.what();return 0;}
 }
@@ -152,7 +152,7 @@ QString blockHtml(vn_editor *ed) {
     return evaluate(ed->view->page(),"window.vulgarEditor.exportBlock().then(block=>block.html)").toString();
 }
 QByteArray render(vn_editor *ed, vn_format format, double width, double height) {
-    require(format==VN_PDF || format==VN_SVG,"Unknown output format.");
+    require(format==VN_PDF || format==VN_SVG || format==VN_SVG_PAGE,"Unknown output format.");
     const bool block=ed->mode==VN_BLOCK;
     if(block) {
         const auto authored=ed->call("getStyle").toMap().value("layoutWidthPt").toDouble();
@@ -162,10 +162,20 @@ QByteArray render(vn_editor *ed, vn_format format, double width, double height) 
     }
     require(std::isfinite(width) && width>=1 && width<=14400 && std::isfinite(height) &&
             (height==0 || (height>=1 && height<=14400)),"Page dimensions must be between 1 and 14400 pt.");
-    require(format!=VN_SVG || height==0,"SVG requires automatic sheet height.");
+    require(format==VN_PDF || height==0,"SVG requires automatic sheet height.");
     QJsonObject layout{{"widthPt",width}};
     const bool singleSheet=height==0;
     if(height) layout.insert("heightPt",height);
+    if(format==VN_SVG_PAGE) {
+        // Return just the page through the JS bridge, without serializing a
+        // second copy of the same SVG inside the HTML or the editable file.
+        const auto args=block ? QJsonArray{} : QJsonArray{layout};
+        const QByteArray svg=evaluate(ed->view->page(),
+            "window.vulgarEditor.exportLayout(..."+arguments(args)+")"
+            ".then(result=>result.pages.length===1 ? result.pages[0].svg : '')").toString().toUtf8();
+        require(svg.startsWith("<svg "),"The editor did not return a single SVG page.");
+        return svg;
+    }
     const QByteArray html=(block ? blockHtml(ed) : ed->call("print",{layout}).toString()).toUtf8();
     require(!html.isEmpty(),"The editor returned an empty print snapshot.");
     QTemporaryDir temp;
@@ -174,10 +184,25 @@ QByteArray render(vn_editor *ed, vn_format format, double width, double height) 
     writeFile(snapshot,html);
     QWebEnginePage printer(&ed->profile);
     loadPage(&printer,QUrl::fromLocalFile(snapshot));
-    height=evaluate(&printer,
-        "(async()=>{void document.body.offsetHeight;await document.fonts.ready;"
-        "if([...document.fonts].some(f=>f.status==='error')||[...document.images].some(i=>!i.complete||!i.naturalWidth))"
-        "throw Error('A print resource failed to load');return Number(document.querySelector('meta[name=vn-page-height-pt]').content)})()").toDouble();
+    // A page can declare local-only faces for consistent synthetic bold.
+    // The same fallback stack used in the editor applies on a host without
+    // those fonts. An embedded font or image must still load successfully.
+    height=evaluate(&printer,R"JS((async()=>{
+        void document.body.offsetHeight;
+        await document.fonts.ready;
+        function failedFont(face) {
+            if(face.status!=='error') return false;
+            for(const sheet of document.styleSheets) for(const rule of sheet.cssRules) {
+                if(rule.type!==CSSRule.FONT_FACE_RULE||rule.style.fontFamily!==face.family) continue;
+                const src=rule.style.getPropertyValue('src');
+                if(src.startsWith('local(')&&!src.includes('url(')) return false;
+            }
+            return true;
+        }
+        if([...document.fonts].some(failedFont)||[...document.images].some(i=>!i.complete||!i.naturalWidth))
+            throw Error('A print resource failed to load');
+        return Number(document.querySelector('meta[name=vn-page-height-pt]').content);
+    })())JS").toDouble();
     require(height>=1 && height<=14400,"The print snapshot has an invalid height.");
     QPageSize size(QSizeF(width,height),QPageSize::Point,"Custom",QPageSize::ExactMatch);
     QPageLayout sheet(size,QPageLayout::Portrait,QMarginsF(0,0,0,0),QPageLayout::Point);

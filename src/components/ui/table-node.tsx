@@ -138,7 +138,6 @@ type TableResizeContextValue = {
   ) => void;
 };
 
-const TABLE_CONTROL_COLUMN_WIDTH = 8;
 const TABLE_DEFAULT_COLUMN_WIDTH = 120;
 const TABLE_DEFERRED_COLUMN_RESIZE_CELL_COUNT = 1200;
 const TABLE_MULTI_SELECTION_TOOLBAR_DELAY_MS = 150;
@@ -167,7 +166,6 @@ function useTableResizeController({
   dragIndicatorRef,
   hoverIndicatorRef,
   marginLeft,
-  controlColumnWidth,
   tablePath,
   tableRef,
   wrapperRef,
@@ -176,7 +174,6 @@ function useTableResizeController({
   dragIndicatorRef: React.RefObject<HTMLDivElement | null>;
   hoverIndicatorRef: React.RefObject<HTMLDivElement | null>;
   marginLeft: number;
-  controlColumnWidth: number;
   tablePath: number[];
   tableRef: React.RefObject<HTMLTableElement | null>;
   wrapperRef: React.RefObject<HTMLDivElement | null>;
@@ -449,11 +446,10 @@ function useTableResizeController({
       const zoom = tableZoom(table);
       const rowElement = table.rows.item(rowIndex);
       const rowHeight = (rowElement?.getBoundingClientRect().height ?? 0) / zoom;
-      // Viewport pixels include zoom. Only the data columns shrink to fit
-      // the page, while the control strip keeps its original CSS width.
-      const stored = parseFloat(table.style.width) - controlColumnWidth;
+      // The handle floats in the gutter, outside the table's measure.
+      const stored = parseFloat(table.style.width);
       const rect = table.getBoundingClientRect();
-      const visible = rect.width / zoom - controlColumnWidth;
+      const visible = rect.width / zoom;
       const columnScale = visible > 0 && visible < stored - 0.01 ? visible / stored : 1;
       const wrapper = wrapperRef.current;
       if (!wrapper) return;
@@ -533,7 +529,6 @@ function useTableResizeController({
       event.stopPropagation();
     },
     [
-      controlColumnWidth,
       deferColumnResize,
       wrapperRef,
       hideResizeIndicator,
@@ -571,7 +566,6 @@ export const TableElement = withHOC(
     const hasControls = !readOnly && !isSelectionAreaVisible;
     const { marginLeft, props: tableProps } = useTableElement();
     const colSizes = useTableColSizes();
-    const controlColumnWidth = hasControls ? TABLE_CONTROL_COLUMN_WIDTH : 0;
     const dragIndicatorRef = React.useRef<HTMLDivElement>(null);
     const hoverIndicatorRef = React.useRef<HTMLDivElement>(null);
     const deferColumnResize =
@@ -584,7 +578,6 @@ export const TableElement = withHOC(
     const wrapperRef = React.useRef<HTMLDivElement>(null);
     useTableSelectionDom(tableRef);
     const resizeController = useTableResizeController({
-      controlColumnWidth,
       deferColumnResize,
       dragIndicatorRef,
       hoverIndicatorRef,
@@ -619,8 +612,8 @@ export const TableElement = withHOC(
     }, [resolvedColSizes]);
     const dataWidth = resolvedColSizes.reduce((total, size) => total + size, 0);
     const tableStyle = React.useMemo(
-      () => ({ width: `${dataWidth + controlColumnWidth}px` }),
-      [controlColumnWidth, dataWidth]
+      () => ({ width: `${dataWidth}px` }),
+      [dataWidth]
     );
 
     const isSelectingTable = useBlockSelected(props.element.id as string);
@@ -642,15 +635,19 @@ export const TableElement = withHOC(
             style={tableVariableStyle}
           >
             <div
-              ref={dragIndicatorRef}
-              className="-translate-x-[1.5px] pointer-events-none absolute inset-y-0 z-36 hidden w-[3px] bg-ring/70"
+              data-editor-ui=""
+              className="pointer-events-none absolute inset-0 overflow-x-clip"
               contentEditable={false}
-            />
-            <div
-              ref={hoverIndicatorRef}
-              className="-translate-x-[1.5px] pointer-events-none absolute inset-y-0 z-35 hidden w-[3px] bg-ring/80"
-              contentEditable={false}
-            />
+            >
+              <div
+                ref={dragIndicatorRef}
+                className="-translate-x-[1.5px] absolute inset-y-0 z-36 hidden w-[3px] bg-ring/70"
+              />
+              <div
+                ref={hoverIndicatorRef}
+                className="-translate-x-[1.5px] absolute inset-y-0 z-35 hidden w-[3px] bg-ring/80"
+              />
+            </div>
             <table
               ref={tableRef}
               className={cn(
@@ -666,15 +663,9 @@ export const TableElement = withHOC(
             >
               {resolvedColSizes.length > 0 && (
                 <colgroup>
-                  {hasControls && (
-                    <col
-                      style={{
-                        maxWidth: TABLE_CONTROL_COLUMN_WIDTH,
-                        minWidth: TABLE_CONTROL_COLUMN_WIDTH,
-                        width: TABLE_CONTROL_COLUMN_WIDTH,
-                      }}
-                    />
-                  )}
+                  {/* Keeping the control cell at zero width prevents the
+                      browser from rescaling every percentage data column. */}
+                  {hasControls && <col style={{ width: 0 }} />}
                   {resolvedColSizes.map((colSize, index) => (
                     <col
                       key={index}
@@ -1167,7 +1158,7 @@ export function TableRowElement({
     >
       {hasControls && (
         <td
-          className="w-2 min-w-2 max-w-2 select-none p-0"
+          className="w-0 min-w-0 max-w-0 select-none p-0"
           contentEditable={false}
         >
           <RowDragHandle dragRef={handleRef} />
@@ -1215,7 +1206,7 @@ function RowDragHandle({ dragRef }: { dragRef: React.Ref<any> }) {
       ref={dragRef}
       variant="outline"
       className={cn(
-        '-translate-y-1/2 absolute top-1/2 left-0 z-51 h-6 w-4 p-0 focus-visible:ring-0 focus-visible:ring-offset-0',
+        '-translate-y-1/2 absolute top-1/2 -left-2 z-51 h-6 w-4 p-0 focus-visible:ring-0 focus-visible:ring-offset-0',
         'cursor-grab active:cursor-grabbing',
         'opacity-0 transition-opacity duration-100 group-hover/row:opacity-100 group-data-[table-resizing=true]/row:opacity-0'
       )}
@@ -1236,7 +1227,7 @@ function RowDropLine() {
   return (
     <div
       className={cn(
-        'absolute inset-x-0 left-2 z-50 h-0.5 bg-brand/50',
+        'absolute inset-x-0 z-50 h-0.5 bg-brand/50',
         dropLine === 'top' ? '-top-px' : '-bottom-px'
       )}
     />

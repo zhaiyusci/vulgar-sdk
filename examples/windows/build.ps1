@@ -26,8 +26,8 @@ $examples = Join-Path $root 'examples'
 foreach ($file in @($Compiler, $core, $forms, $loader, $license, $notice)) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing build dependency $file" }
 }
-foreach ($file in @('examples\index.html', 'examples\document.html', 'client\index.js',
-                    'dist\assets\block.html', 'dist\assets\block-svg.html', 'dist\assets\document.html', 'dist\assets\formula.html')) {
+foreach ($file in @('examples\index.html', 'examples\document.html', 'examples\output.js', 'client\index.js',
+                    'dist\assets\block.html', 'dist\assets\block.js', 'dist\assets\document.html', 'dist\assets\formula.html')) {
     if (-not (Test-Path -LiteralPath (Join-Path $root $file) -PathType Leaf)) {
         throw "Missing $file. Build the SDK from its repository root before packaging the desktop example."
     }
@@ -57,7 +57,7 @@ if ($LASTEXITCODE -ne 0) { throw "C# compilation failed with exit code $LASTEXIT
 Copy-Item -LiteralPath $core,$forms,$loader -Destination $out -Force
 Copy-Item -LiteralPath $license -Destination (Join-Path $out 'WebView2-LICENSE.txt') -Force
 Copy-Item -LiteralPath $notice -Destination (Join-Path $out 'WebView2-NOTICE.txt') -Force
-Copy-Item -LiteralPath (Join-Path $examples 'index.html'),(Join-Path $examples 'document.html') -Destination $app -Force
+Copy-Item -LiteralPath (Join-Path $examples 'index.html'),(Join-Path $examples 'document.html'),(Join-Path $examples 'output.js') -Destination $app -Force
 Copy-Item -LiteralPath (Join-Path $root 'client\index.js') -Destination (Join-Path $app 'client') -Force
 
 # Replacing only the generated asset tree prevents old hashed chunks being shipped.

@@ -4,6 +4,10 @@ v0.7.8 修复了 Noto Sans Math 嵌套分式在 PDF 中左右错位的问题。C
 
 分数线的宽度、粗细和上下间距保持原样。旧文档可以直接打开。已经生成的 PDF 需要重新导出才能看到修复。
 
+## 源码版的统一排版
+
+在当前源码目录运行 `npm run build` 即可使用 `exportLayout()` 和配套资源。下方下载链接指向已经发布的 v0.7.8。新接口的使用方法见[网页、SVG 和 PDF 共用版面](#网页svg-和-pdf-共用版面)。
+
 ## 直接试用
 
 - 使用 [Windows x64 安装包](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.8/VulgarDemo-0.7.8-win-x64-Setup.exe) 为当前用户安装，或完整解压[免安装包](https://github.com/zhaiyusci/vulgar-sdk/releases/download/v0.7.8/VulgarDemo-0.7.8-win-x64.zip)后双击 `VulgarDemo.exe`。系统要求见 [Windows 示例说明](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.8/examples/windows/README.md)。
@@ -67,10 +71,10 @@ const options = { baseUrl: '/vulgar/', features: { mathFonts: 'default' } }
 
 将鼠标悬停在色块上可查看色名和色值。也可以输入六位十六进制色值，按回车或点击“应用”。选色器用明确的 RGB 值保存和导出颜色。打开旧文档时，已保存的色值会保留。
 
-在页面上放置 `<div id="editor" style="height:70vh"></div>` 和 `<iframe id="preview"></iframe>`。在前端模块中运行以下代码。
+在页面上放置 `<div id="editor" style="height:70vh"></div>`。编辑区直接显示排版结果。在前端模块中运行以下代码。
 
 ```js
-import { mountBlockEditor, createBlockRenderer } from 'vulgar-sdk'
+import { mountBlockEditor } from 'vulgar-sdk'
 
 const options = { baseUrl: '/vulgar/', locale: 'zh-CN' }
 const editor = await mountBlockEditor(document.getElementById('editor'), options)
@@ -86,17 +90,10 @@ editor.loadBlock({
     { type: 'equation', texExpression: 'F=ma', children: [{ text: '' }] }
   ] })
 })
-await editor.settle()
-const snapshot = editor.saveBlock()
-const renderer = await createBlockRenderer(options)
-try {
-  const preview = await renderer.render(snapshot)
-  document.getElementById('preview').srcdoc = preview.html
-  const { vectorScene } = await renderer.renderVector(snapshot)
-  console.log(vectorScene.items)
-} finally {
-  renderer.dispose()
-}
+const page = await editor.exportLayout()
+const svg = new Blob([page.svg], { type: 'image/svg+xml' })
+const { vectorScene } = await editor.exportVectorBlock()
+console.log(page.widthPt, page.heightPt, svg.size, vectorScene.items)
 ```
 
 `editor.save()` 返回整个内容块的 JSON 字符串，使用 `editor.load(json)` 恢复。`editor.saveBlock()` 返回对象，包含原生文档和整块样式。内容块高度由排版结果和上下留白共同决定，打开旧快照时忽略固定高度与垂直对齐。宿主通过 `setEquationNumberOffset` 提供跨块编号起点，改变编号起点不会标记文档为已修改。用完后调用 `editor.dispose()`。
@@ -136,13 +133,14 @@ const result = await editor.exportVectorBlock()
 
 拼写检查使用 LanguageTool，默认关闭。在“首选项”中启用校对，填写服务地址并选择正文语言。只有点击“检查当前段落”或“检查全文”才会按段发送相应的正文。默认地址为 `http://127.0.0.1:8081/v2`，服务需要自行运行。Windows 离线示例会拦截对服务的请求。
 
-以下代码使用相同的容器和预览框。
+为长文档准备一个同样设有高度的独立容器。加载文档前先设置正文宽度。
 
 ```js
-import { mountDocumentEditor, createPrintRenderer } from 'vulgar-sdk'
+import { mountDocumentEditor } from 'vulgar-sdk'
 
 const options = { baseUrl: '/vulgar/', locale: 'zh-CN' }
 const editor = await mountDocumentEditor(document.querySelector('#editor'), options)
+editor.setWidth(300)
 editor.load(JSON.stringify({
   version: 1,
   value: [
@@ -155,21 +153,46 @@ editor.load(JSON.stringify({
   ]
 }))
 
+// 在宿主的保存按钮事件中调用。
 const json = editor.save()
-const print = await createPrintRenderer(options)
-try {
-  document.querySelector('#preview').srcdoc = await print.document(json, { widthPt: 300 })
-} finally {
-  print.dispose()
-}
 // 宿主页面卸载时调用 editor.dispose()
 ```
 
 宿主负责保存 `editor.save()` 返回的原生 JSON。写入成功后用同一个快照调用 `editor.markSaved(json)`，这样写入期间的新编辑仍会标为未保存。再次打开时调用 `editor.load(json)`。
 
-通过程序替换文档 JSON 中的公式时，更新公式节点的 `texExpression`，同时移除该节点原来的 `snapshot`。编辑器依靠结构化快照编辑公式，打印时使用源码。打开仅有快照的旧文件时，SDK 会从快照补回缺失的源码。原样保存文档时应保留这两个字段。
+通过程序替换文档 JSON 中的公式时，更新公式节点的 `texExpression`，同时移除该节点原来的 `snapshot`。编辑和排版都优先使用结构化快照。移除过时的快照后，编辑器会重新解析新源码。打开仅有快照的旧文件时，SDK 会从快照补回缺失的源码。原样保存文档时应保留这两个字段。
 
 同一文档的后续公式可以使用前文定义的 TeX 宏、环境和颜色。新文档和每次独立的 `svg.formula()` 调用各自隔离这些定义。调用 `dispose()` 后，该实例尚未完成的异步调用会返回错误。
+
+## 网页、SVG 和 PDF 共用版面
+
+长文档和内容块的正文都在 HTML 的 `contenteditable` 区域内编辑，Plate 和 Slate 管理文档结构与选区。MathJax 生成内嵌的 SVG 公式。普通正文输入保留已有公式，修改一条普通公式只更新该式。改动 TeX 宏定义时，编辑器会重新检查依赖它的后续公式。
+
+长文档在固定版心内连续滚动，导出时才按给定页高分页。内容块需要随编辑更新外框高度，通常整块输出一页。编辑区放大到 1500% 不会改变换行或纸面尺寸。
+
+在相同版心和排版设置下，`exportLayout()` 等待字体和公式就绪，从当前页面读取每行文字的位置、基线和宽度，并复制已经显示的公式 SVG。首次导出需要读取整篇文档。后续同宽导出可以复用未修改的段落和表格。正文输入不触发整篇导出，`settle()` 只等待编辑区就绪。单公式编辑器也提供 `exportLayout()`。
+
+```js
+// 编辑区宽度已经是 300 pt，这里只指定每页高度。
+const layout = await editor.exportLayout({ widthPt: 300, heightPt: 480 })
+const pages = layout.pages.map(page => new Blob([page.svg], { type: 'image/svg+xml' }))
+const html = new Blob([layout.html], { type: 'text/html' })
+```
+
+全文可以按 A4 或 Letter 纸张输出。编辑前先扣除左右页边距，确定正文宽度。以竖向 A4 为例，纸宽 210 mm，两边各留 20 mm，正文宽度为 170 mm。这样导出时可以直接在原有行文外加页边距和页码。
+
+```js
+const paper = { paper: 'a4', landscape: false, marginMm: 20, pageNumbers: true }
+editor.setWidth((210 - 2 * paper.marginMm) * 72 / 25.4)
+// 在导出或打印按钮的事件中读取当前版面。
+const a4 = await editor.exportLayout(paper)
+```
+
+- 同一版内容只需获取一次快照。`layout.pages` 按页保存独立 SVG，`layout.html` 原样嵌入这些页面，无需脚本或 MathJax。`editor.print(layoutOptions)` 返回同样的 HTML。打印为 PDF 时请遵循 CSS 纸张尺寸，关闭浏览器页眉页脚，按 100% 打印。
+- `widthPt`、`heightPt` 是单页尺寸，`contentWidthPt`、`contentHeightPt` 是分页前的连续正文尺寸，不含内容块内边距。省略页高时按内容高度输出一页。指定页高后，尽量保留完整表格行，续页重复开头的表头。内容块无参数调用时还可以通过 `page.svg` 直接取得 `page.pages[0].svg`。
+- 改变版心宽度、字号、样式或编号时会生成新的版面。读取已保存的文件可调用内容块渲染器的 `renderLayout(block)`，或打印渲染器的 `documentLayout(json, layout)`、`formulaLayout(input, layout)`。使用完毕后调用 `dispose()`。
+- 正文以可选文字保留。独立 SVG 在其他设备上查看时需要相同的系统字体才能还原字形。公式使用矢量轮廓，标签和回退字符可能保留为文字。需要全轮廓内容块时可使用 [Windows 库](windows/README.md)。[原生 API](native/README.md) 中的 `VN_SVG_PAGE` 直接返回原始页面，`VN_SVG` 则使用 Poppler 将打印结果转成轮廓。
+- 设备抗锯齿可能影响小字号的边缘像素。浏览器打印时还可能对 PDF 纸张的物理尺寸取整。检查精度时，分别比较页面尺寸、文字基线和公式轮廓。
 
 ## 按需要选择接口
 
@@ -179,6 +202,7 @@ try {
 | 编辑图文、多段落和多公式 | `mountDocumentEditor` | 可保存、载入、导出 LaTeX 和排版的文档会话 |
 | 读取当前编辑器的布局 | `editor.captureLayout(callback)` | 真实文档根节点、公式元素与元数据映射、编号数、原生 JSON 和 LaTeX |
 | 指定宽度后重新排版 | `createPrintRenderer` → `captureDocument` | 排版后的整页 DOM、公式列表、页面宽高 |
+| 获取同一版面的网页和逐页 SVG | `editor.exportLayout()` | 静态 HTML、页面尺寸、各页 SVG |
 | 获取打印预览 | `print.document(json, layout)` | 可用于 `iframe.srcdoc` 的 HTML |
 | 独立编辑公式 | `mountFormulaEditor` | 公式源码、结构化快照和打印接口 |
 | 生成单公式矢量图 | `createSvgRenderer` → `formula` | SVG 字符串、宽高和基线下方的深度 |
@@ -199,9 +223,19 @@ npm run build
 npm run demo
 ```
 
-打开 <http://127.0.0.1:4173/>，可直接编辑内容块，或点击右下方“长文档示例”查看独立的文档排版。`npm test` 会重新构建并执行单元测试。安装 Playwright 的 Chromium 后可用 `npm run test:browser` 验证浏览器入口和示例。
+打开 <http://127.0.0.1:4173/> 可直接编辑内容块。右下方的[长文档示例](http://127.0.0.1:4173/document.html)默认按 A4 正文宽度连续编辑。切换纸张或自定义宽度后，正文直接在编辑区换行。导出 HTML 和打印使用全部页面，导出多页文档的 SVG 时可以选择页码。`npm test` 会重新构建并执行单元测试。安装 Playwright 的 Chromium 后可用 `npm run test:browser` 验证浏览器入口和示例。
 
-原生 SDK 使用 Qt，支持整份文档的 PDF 和 SVG 导出，其中 SVG 转换需要 Poppler。
+构建后运行 `npm run bench:editing` 可分别测短内容块、长文档、含标题和交叉引用及尾注的论文、含 TeX 宏的文档，以及两份各含 720 条公式的文稿。一份反复使用同一条公式，另一份使用 720 条不同的公式。每份文稿都先等待 `settle()` 完成，再按每秒 25 次的节奏连续输入和退格，并核对保存结果。耗时从发送按键算到观察到正文或公式字形更新的绘制帧，包含输入排队。设置 `BROWSER_CHANNEL=msedge` 可用本机 Edge，前后对比请使用同一台机器和浏览器。
+
+运行 `npm run bench:editing -- --navigation` 可测选中一个字符、收起选区、全选和用 Ctrl+Home 取消全选。每项测三次，同时检查公式高亮、滚动位置和保存结果。每份多段文稿另测 144 个滚动帧间隔。
+
+运行 `npm run bench:editing -- --loading` 可在 720 条不同公式的文稿中，从观察到第一条公式起连续输入。正文和公式分别重新打开文稿。`firstDrawing` 和 `settled` 从载入开始计时，`firstKey` 从发送首键开始计时，单位均为毫秒。`beforeSettle` 是全文排版完成前已看到反馈的按键数。
+
+运行 `npm run bench:editing -- --ime` 可单独复测中文组合输入。每份稿件输入 12 个双字词，分别统计拼音更新与汉字上屏反馈。计时从浏览器收到 `compositionupdate` 开始，不含系统输入法候选窗口的耗时。
+
+以上命令测量浏览器中的编辑响应。用 Qt 嵌入时，请在宿主实际使用的窗口尺寸、显示缩放和绘制模式下另测。首次载入、编辑和导出分别计时。
+
+[原生 SDK](native/README.md) 使用 Qt。`VN_SVG_PAGE` 直接导出排版得到的单页 SVG，`VN_PDF` 输出 PDF。需要将文字转为轮廓时，`VN_SVG` 使用 Poppler 从 PDF 转换。
 
 原始代码按 [GPL-3.0-or-later](LICENSE) 提供。第三方组件的许可和来源见[第三方许可说明](THIRD_PARTY_NOTICES.md)。
 

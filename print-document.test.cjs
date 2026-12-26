@@ -6,7 +6,7 @@ const {buildSync}=require('esbuild');
 const {Window}=require('happy-dom');
 const mod=new Module(path.resolve('.print-document-test.cjs'),module);mod.paths=module.paths;
 mod._compile(buildSync({entryPoints:['src/print-document.ts'],bundle:true,write:false,platform:'node',format:'cjs'}).outputFiles[0].text,mod.id);
-const {printGeometry,printStyles,preparePrintTables,defaultPrintOptions,collectPrintMath}=mod.exports;
+const {printGeometry,printStyles,preparePrintTables,defaultPrintOptions}=mod.exports;
 
 test('print typography and pagination are available without reading editor styles',()=>{
   const css=printStyles(defaultPrintOptions);
@@ -16,25 +16,11 @@ test('print typography and pagination are available without reading editor style
   assert.doesNotMatch(css,/\.metadata-add-button|\.document-home-action/);
 });
 
-test('math collection only inspects rendered formulas and embeds their used fonts',async t=>{
-  const window=new Window();t.after(()=>window.happyDOM.abort());
-  const doc=window.document;
-  doc.head.innerHTML='<style>.outside{background:url(sidebar.png)}</style><style id="MJX-CHTML-styles">'+
-    '.used::before{content:"x"}.unused::before{content:"y"}'+
-    '@font-face{font-family:UsedFace;src:url(used.woff2)}@font-face{font-family:UnusedFace;src:url(unused.woff2)}</style>';
-  doc.body.innerHTML='<main><p class="outside">Prose</p><span data-export-math-source="x"><mjx-container><mjx-c class="used"></mjx-c></mjx-container></span></main>';
-  const root=doc.querySelector('main'),paragraph=root.firstChild;
-  root.cloneNode=()=>assert.fail('Cloned the whole document when collecting math');
-  window.getComputedStyle=element=>{
-    assert.ok(element.closest('mjx-container'));
-    return {fontFamily:'UsedFace'};
-  };
-  const css=await collectPrintMath(doc,root,{embedCss:async css=>css});
-  assert.match(css,/\.used::?before/);
-  assert.match(css,/used\.woff2/);
-  assert.doesNotMatch(css,/unused|sidebar/i);
-  assert.equal(root.firstChild,paragraph);
-  assert.ok(root.querySelector('mjx-c.used'));
+test('print surfaces keep formula baselines and use the same inline SVG rules as the editor',()=>{
+  const css=printStyles({widthPt:144});
+  assert.match(css,/mjx-container > svg\s*\{[^}]*display:\s*inline/);
+  assert.match(css,/mjx-container text\s*\{[^}]*text-rendering:\s*geometricPrecision/);
+  assert.doesNotMatch(css,/MJX-CHTML|mjx-dstrut|@import\b/);
 });
 
 test('print geometry uses physical paper dimensions and rejects impossible or injected settings',()=>{

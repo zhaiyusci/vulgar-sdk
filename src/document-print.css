@@ -3,6 +3,10 @@
 /* Printed prose and front matter are laid out before measuring any formula. */
 body { font: 16px system-ui, sans-serif; }
 #plateMount { text-align: left; }
+/* Standalone display margins belong inside the formula column, just
+   as they do in the live scroll container. */
+.document-zoom-surface:has(> .inline-formula) { display: flow-root; }
+
 #plateMount [data-slate-editor] {
   position: relative;
   font-size: 1rem;
@@ -42,6 +46,8 @@ body { font: 16px system-ui, sans-serif; }
 .math-block-node, .display-mount-wrapper { display: block; }
 .display-mount-wrapper, .inline-formula { position: relative; }
 .inline-formula { display: inline-block; vertical-align: baseline; white-space: nowrap; line-height: normal; max-width: 100%; }
+.inline-formula mjx-container > svg { display:inline; max-width:none; }
+.inline-formula mjx-container text { text-rendering:geometricPrecision; }
 .inline-formula mjx-container { margin: 0 !important; }
 .inline-formula.display-formula { display: block; margin: .25em 0; padding: .15em 0; text-align: center; }
 .inline-formula.print-math-literal { white-space: pre-wrap; overflow-wrap: anywhere; }

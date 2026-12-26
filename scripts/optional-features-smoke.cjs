@@ -153,10 +153,10 @@ async function checkPrint(page){
       const doc=new DOMParser().parseFromString(html,'text/html');
       const row=[...doc.querySelectorAll('.slate-p,p')].find(p=>p.textContent.startsWith('Refs:'));
       return {text:doc.body.textContent,row:row?.textContent,
-        links:[...(row?.querySelectorAll('a')||[])].map(a=>({text:a.textContent,linked:!!doc.getElementById(a.hash.slice(1))})),
+        links:[...(row?.querySelectorAll('a')||[])].map(a=>({text:a.textContent,linked:!!doc.getElementById(a.getAttribute('href').slice(1))})),
         hasPlayerOrDiagram:!!doc.querySelector('video,audio,iframe,object,[download],lite-youtube,.excalidraw,img[alt="Code drawing"]'),
         hasBibliography:!!doc.querySelector('.bibtex-bibliography,[data-bibliography-key="manual"]'),
-        math:!!doc.querySelector('mjx-math')};
+        math:!!doc.querySelector('svg.inline-formula [data-mml-node=math]')};
     }finally{renderer.dispose();}
   },{data:fixture,features:removedOptions});
   assert.ok(output.math);
@@ -218,6 +218,68 @@ async function checkNewDocument(page){
   assert.ok(pastedText.includes('Copied \\cite{paper}.')&&pastedText.includes('Manual bibliography fixture'));
   assert.ok(!pasted.value.some(block=>block.type==='bibliography_entry'||block.children.some(node=>node.command==='cite')));
   assert.ok(!Object.hasOwn(pasted,'bibliographyLibraries'));
+}
+
+async function checkReferenceEdits(page){
+  const frame=page.frameLocator('main iframe'),body=frame.locator('#textFlow');
+  const note=(text,identifier)=>({type:'p',children:[
+    {text},{type:'footnoteReference',identifier,children:leaf()},{text:'.'},
+  ]});
+  const definition=identifier=>({type:'footnoteDefinition',identifier,children:[paragraph('Definition '+identifier)]});
+  const value=[paragraph('Introduction'),
+    {type:'h1',texLabel:'sec:test',children:[{text:'Heading'}]},
+    {type:'p',children:[{text:'See '},reference('ref','sec:test'),{text:'.'}]},
+    note('First mention','A'),note('Other note','B'),note('Final mention','A'),
+    definition('B'),definition('A')];
+  await page.evaluate(async value=>{
+    window.editor.load(JSON.stringify({version:1,value}));
+    await window.editor.settle();
+  },value);
+  const numbers=async()=>{
+    await page.evaluate(()=>window.editor.settle());
+    return body.locator('.tex-reference-content').allTextContents();
+  };
+  const keys=()=>body.locator('[data-endnote-key]').evaluateAll(nodes=>nodes.map(e=>e.dataset.endnoteKey));
+  const original=['1','[1]','[2]','[1]'];
+  // A label sits above a zero-width anchor and must remain reachable
+  // with both pointer and keyboard, even when isolated for layout.
+  const marker=body.locator('h1 button.tex-label-marker');
+  assert.ok(await marker.evaluate(el=>
+    el.getBoundingClientRect().bottom<=el.closest('h1').getBoundingClientRect().top+0.5
+  ),'The label covers the heading number');
+  const labelInput=frame.getByRole('dialog').locator('input');
+  for(const action of ['click','Enter']){
+    if(action==='click')await marker.click();
+    else await marker.press(action);
+    await labelInput.waitFor({state:'visible'});
+    assert.equal(await labelInput.inputValue(),'sec:test');
+    await page.keyboard.press('Escape');
+    await labelInput.waitFor({state:'hidden'});
+  }
+  assert.deepEqual(await numbers(),original);
+  assert.deepEqual(await keys(),['endnote:A','endnote:B']);
+  await body.getByText('Introduction',{exact:true}).click();
+  await page.keyboard.press('Control+Alt+1');
+  assert.deepEqual(await numbers(),['2',...original.slice(1)]);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await numbers(),original);
+
+  const first=body.locator('.endnote-reference button').first();
+  await first.click();
+  assert.equal(await first.evaluate(e=>getComputedStyle(e).outlineStyle),'solid');
+  await page.keyboard.press('Delete');
+  assert.deepEqual(await numbers(),['1','[1]','[2]']);
+  assert.deepEqual(await keys(),['endnote:B','endnote:A']);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await numbers(),original);
+  assert.deepEqual(await keys(),['endnote:A','endnote:B']);
+  await body.locator('[data-endnote-key="endnote:A"] button').first().click();
+  const options=frame.getByRole('option',{name:/First mention|Final mention/});
+  await options.first().waitFor();
+  assert.equal(await options.count(),2);
+  assert.match(await options.first().textContent(),/First mention/);
+  assert.match(await options.last().textContent(),/Final mention/);
+  await page.keyboard.press('Escape');
 }
 
 async function checkImagePaste(page){
@@ -327,6 +389,7 @@ async function checkSpelling(page,origin){
         if(mode==='old client options')await checkPrint(page);
         await checkNewDocument(page);
         if(mode==='default host'){
+          await checkReferenceEdits(page);
           await checkImagePaste(page);
           await checkWebFigure(page,origin);
         }

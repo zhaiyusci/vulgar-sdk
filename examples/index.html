@@ -52,7 +52,7 @@
     <div class="actions">
       <input type="file" id="file" accept=".json,.vulgar,.vblock" hidden>
       <button id="open">打开</button><button id="save">保存内容块</button>
-      <button id="html">导出 HTML</button><button id="svg" hidden>导出 SVG</button><button id="scene">导出矢量数据</button>
+      <button id="html">导出 HTML</button><button id="svg">导出 SVG</button><button id="pdf">打印 / PDF</button><button id="scene">导出矢量数据</button>
     </div>
   </header>
   <main id="editor" aria-label="内容块"></main>
@@ -63,7 +63,8 @@
     <a href="/document.html" id="long">长文档示例 ↗</a>
   </footer>
   <script type="module">
-    import {mountBlockEditor,mountFormulaEditor,createBlockRenderer} from '/client/index.js';
+    import {mountBlockEditor,mountFormulaEditor} from '/client/index.js';
+    import {bindPrintShortcut,download,printSheet} from '/output.js';
     const get=id=>document.getElementById(id);
     const status=get('status');
     const options={baseUrl:'/assets/',locale:'zh-CN',features:window.vulgarDemoFeatures};
@@ -95,15 +96,10 @@
       block:{name:'content.vblock',extension:'.vblock',description:'Vulgar 内容块',accept:'.json,.vulgar,.vblock'},
       formula:{name:'formula.vulgar-math',extension:'.vulgar-math',description:'Vulgar 公式',accept:'.vulgar-math,.json'},
     };
-    let mode='block',renderer,selected='physics',busy=false;
+    let mode='block',selected='physics',busy=false;
     let lastStyle,installedFonts;
     const blockHint=get('hint').textContent;
     function message(value,error=false){status.textContent=value;status.toggleAttribute('data-error',error)}
-    function download(name,value,type){
-      const url=URL.createObjectURL(new Blob([value],{type}));
-      const a=document.createElement('a');a.href=url;a.download=name;a.click();
-      setTimeout(()=>URL.revokeObjectURL(url),30000);
-    }
     function action(fn){
       return async()=>{
         if(busy)return;
@@ -190,8 +186,8 @@
       get('formulaEditor').hidden=block;
       get('blockMode').setAttribute('aria-pressed',String(block));
       get('formulaMode').setAttribute('aria-pressed',String(!block));
-      for(const id of ['sample','html','scene'])get(id).hidden=!block;
-      get('svg').hidden=!block||!native;
+      for(const id of ['sample','scene'])get(id).hidden=!block;
+      get('svg').hidden=!block&&!!native;
       get('save').textContent=block?'保存内容块':'保存公式';
       get('file').accept=files[next].accept;
       get('hint').textContent=block?blockHint:'使用数学输入板编辑公式，或导入 LaTeX。';
@@ -216,6 +212,7 @@
             created.latex('E=mc^2',{display:false});
           }
           await created.settle();
+          bindPrintShortcut(get('pdf'),created.frame.contentWindow);
           sessions[next]=created;
         }
         if(next==='formula')sessions.formula.focus();
@@ -259,18 +256,35 @@
           if(!dirty()&&native)setTimeout(()=>native.postMessage({type:'closeReady'}),0);
         }),
       };
+      // The Windows host requests paths for Office. Web downloads and
+      // print use the page already laid out by the active editor.
       get('svg').onclick=action(async()=>{
+        if(native){
+          const data=await sessions.block.exportVectorBlock();
+          const ok=await writeNative('svg',JSON.stringify(data));
+          message(ok?'已导出 SVG':'已取消导出');
+        }else{
+          const {pages}=await sessions[mode].exportLayout();
+          download('content.svg',pages[0].svg,'image/svg+xml');
+          message('已生成 SVG');
+        }
+      });
+      get('scene').onclick=action(async()=>{
         const data=await sessions.block.exportVectorBlock();
-        const ok=await writeNative('svg',JSON.stringify(data));
-        message(ok?'已导出 SVG':'已取消导出');
+        download('vector-scene.json',JSON.stringify(data,null,2),'application/json');
+        message('已生成矢量场景');
       });
-      for(const id of ['html','scene'])get(id).onclick=action(async()=>{
-        renderer??=await createBlockRenderer(options);
-        const data=sessions.block.saveBlock();
-        if(id==='html')download('content.html',(await renderer.render(data)).html,'text/html');
-        else download('vector-scene.json',JSON.stringify(await renderer.renderVector(data),null,2),'application/json');
-        message(id==='html'?'已生成 HTML':'已生成矢量场景');
+      get('html').onclick=action(async()=>{
+        const sheet=await sessions[mode].exportLayout();
+        download('content.html',sheet.html,'text/html');
+        message('已生成 HTML');
       });
+      get('pdf').onclick=action(async()=>{
+        const sheet=await sessions[mode].exportLayout();
+        await printSheet(sheet.html);
+        message('可在打印对话框中选择另存为 PDF');
+      });
+      bindPrintShortcut(get('pdf'));
       get('long').onclick=event=>{
         if(busy||(dirty()&&!confirm('编辑器有未保存的修改，确定离开吗？')))event.preventDefault();
         else leaving=true;

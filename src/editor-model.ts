@@ -1056,7 +1056,18 @@ export interface FontWarning {region:string;index:number;message:string}
         this.index();this.setCursor(target.id,target.items.length);return;
       }
       const container=this.current;
-      const from=start===end?Math.max(0,start-1):start;
+      let from=start===end?Math.max(0,start-1):start;
+      // Give typed and imported numbers the same script base. Preserve an
+      // explicit selection, including a single digit inside a number.
+      if(typeof previous==='string'&&/^[0-9.]$/.test(previous)){
+        let point=previous==='.';
+        while(from>0){
+          const part=container.items[from-1];
+          if(typeof part!=='string'||!/^[0-9.]$/.test(part)||(point&&part==='.'))break;
+          if(part==='.')point=true;
+          from--;
+        }
+      }
       const base=container.items.slice(from,end);
       node=structure(upper?'power':'subscript',[region('底数',base),region(upper?'上标':'下标')]);
       container.items.splice(from,end-from,node);this.index();this.setCursor(node.regions[1].id,0);

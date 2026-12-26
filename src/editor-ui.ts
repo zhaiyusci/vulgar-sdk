@@ -1,13 +1,15 @@
 import {t,locale,mathLabel,mathRegionLabel} from './i18n';
+import {copyInlineMath,currentFormula,recordFormula} from './layout/math-result';
 import {selectMathFont} from './mathjax-document-font';
-import {texDefinitions} from './mathjax-definitions';
-import {dinishScript,joinsDinishBase} from './dinish-tex-input';
+import {texDefinitions,type TexDefinitions} from './mathjax-definitions';
+import {isChemical,markNumberDigits,placeholderTex,structuredTex} from './structured-tex';
+import {formulaTypesetSource} from './formula-typeset-source';
 import {mathFontOrDefault} from './document-typography';
 import {registerBlockMathColors} from './block/colors';
 import {fontPresentation} from './font-diagnostics';
-import {textNormal,preferredMathCommand} from './letter-variants';
-import type {MathDocumentAdapter,MathEditor,MathEditorHooks,MathEditorOptions,MathSourceEditorContext,RenderedFormula} from './math-editor';
-import {EditorModel, texChar, structureTex, catalog, symbols, type Region, type MathNode, type CommandCandidate} from './editor-model';
+import {preferredMathCommand} from './letter-variants';
+import type {MathDocumentAdapter,MathEditor,MathEditorHooks,MathEditorOptions,MathFormulaEntry,MathSourceEditorContext,RenderedFormula} from './math-editor';
+import {EditorModel, structureTex, catalog, symbols, type MathNode, type Region, type CommandCandidate} from './editor-model';
 import {normalizeMathSource} from './tex-import';
 import {convertMath,convertTypedColorCommand} from './tex-convert';
 import {mathClipboard} from './math-clipboard';
@@ -50,7 +52,8 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
   let revision = 0, rendering:Promise<void>|undefined, scheduled = false;
   let lastRenderFailure:unknown;
   let equationNumberOffset:number|null=null;
-  const renderedSources=new WeakMap<HTMLElement,{key:string|null;formula:RenderedFormula;count:number}>();
+  type Environment={before:TexDefinitions;after:TexDefinitions};
+  const renderedSources=new WeakMap<HTMLElement,Environment&{key:string;formula:RenderedFormula;count:number;sourceNode?:MathNode;requiresValidation:boolean}>();
   let formula = elements.formula;formula.id=formulaId;
   const preview = elements.preview;
   let flow:MathDocumentAdapter|undefined;
@@ -62,8 +65,10 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
   // Editing decorations never enter TeX: even a zero-width kern changes a
   // single-character base into an mrow and changes accent/script placement.
   const caret=document.createElement('span');caret.className='math-caret';caret.setAttribute('aria-hidden','true');caret.hidden=true;
-  let decorated:HTMLElement[]=[];
-  const placeholderTex='\\class{math-placeholder}{\\phantom{0}}';
+  let decorated:Element[]=[];
+  const highlights=document.createElement('span');
+  highlights.dataset.editorUi='';highlights.setAttribute('aria-hidden','true');
+  highlights.style.cssText='position:absolute;inset:0;pointer-events:none';
   const commandMenu=document.createElement('div');
   commandMenu.id=idFor('commandMenu');commandMenu.className='command-menu';commandMenu.hidden=true;
   commandMenu.setAttribute('role','listbox');commandMenu.setAttribute('aria-label',t('LaTeX 命令候选'));overlayRoot.append(commandMenu);
@@ -110,7 +115,12 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     model.commitCommand(true,option.dataset.command);inputEdit=null;input.focus({preventScroll:true});update();
   });
   listen(document,'scroll',positionCommands,true);
-  const chemicalStates=new Map<MathNode,{source:string;valid:boolean;cacheable:boolean}>();
+  const chemicalStates=new Map<MathNode,Environment&{source:string;valid:boolean}>();
+  const needsValidation=(node:MathNode)=>isChemical(node)||node.type==='source-tex'||node.type==='case-text';
+  function sourceAtCursor(editor:EditorModel){
+    const node=editing&&editor===model?editor.parents.get(editor.cursor.region)?.node:undefined;
+    return node&&needsValidation(node)?node:undefined;
+  }
   function intrinsicMathLayout(editor:EditorModel):{name:string;numbered:boolean;count:number}|null {
     const layout=editor.formulaLayout()?.formula;
     if(layout){
@@ -126,157 +136,74 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     const bounds=standaloneMathEnvironmentBounds(source);if(!bounds)return null;
     return {name:bounds.name,numbered:bounds.numbered!==false,count:bounds.numbered===false?0:equationNumbering(source).count};
   }
-  const isChemical=(node:MathNode)=>node.type==='chem-ce'||node.type==='chem-pu';
   let dinish=false;
-  async function validateChemistry(definitions=texDefinitions()):Promise<void>{
+  function regionTex(root:Region,editor:EditorModel,active:boolean){
+    return structuredTex(editor,{dinish,literalSource,blockEditor,chemicalStates,editing:active},root);
+  }
+  // Awaiting consecutive MathJax promises can keep a single browser task
+  // alive for seconds. Yield between complete formulas so the browser can
+  // dispatch input and present the partially typeset document. Single-formula
+  // edits and cache hits do not need another turn of the event loop.
+  let lastInput=-Infinity;
+  const noteInput=()=>{lastInput=performance.now();};
+  for(const type of ['keydown','input','pointerdown','wheel'])listen(document,type,noteInput,{capture:true,passive:true});
+  function documentWorkSlice(passStart:number){
+    const {scheduling}=window.navigator as Navigator&{
+      scheduling?:{isInputPending(options:{includeContinuous:boolean}):boolean};
+    };
+    // Use shorter slices on browsers without a pending-input signal.
+    const budget=scheduling?.isInputPending?32:8;
+    let start:number|undefined;
+    return ()=>{
+      // A document sweep can still have just one cache miss, e.g. entering
+      // a raw source field. Let the first changed expression paint immediately.
+      // The initial layout and font measurements can spend this slice's
+      // entire budget. Count them before starting a second expression.
+      if(start===undefined){start=passStart;return;}
+      const input=scheduling?.isInputPending?.({includeContinuous:true});
+      // Leave time for the paint following a dispatched key, too.
+      const now=performance.now(),interactive=now-lastInput<24;
+      if(!input&&now-start<(interactive?6:budget))return;
+      const resume=window.scheduler?.postTask
+        ?window.scheduler.postTask(()=>{},{priority:input||interactive?'background':'user-visible'})
+        :new Promise<void>(resolve=>window.setTimeout(resolve,0));
+      return resume.then(()=>{start=performance.now();});
+    };
+  }
+  async function validateChemistry(
+    entries:MathFormulaEntry[]=[{element:formula,model}],definitions=texDefinitions(),
+    rendered=revision,pause?:ReturnType<typeof documentWorkSlice>,
+  ):Promise<void>{
     const live=new Set<MathNode>();
-    for(const editor of flow?.entries().map(e=>e.model)||[model])for(const node of editor.nodes.values()){
-      if(!isChemical(node)&&node.type!=='source-tex'&&node.type!=='case-text')continue;
+    let before:TexDefinitions=null;
+    for(const {model:editor} of entries)for(const node of editor.nodes.values()){
+      if(!needsValidation(node))continue;
       live.add(node);
       if(editing && editor===model && editor.cursor.region===node.regions[0].id)continue;
       const source=structureTex(node,r=>regionTex(r,editor,false));
       const cached=chemicalStates.get(node);
-      if(cached?.cacheable&&cached.source===source&&!definitions.active)continue;
+      if(cached?.source===source&&cached.before===before){
+        if(cached.after!==before)definitions.restore(cached.after);
+        before=cached.after;
+        continue;
+      }
+      const resume=pause?.();
+      if(resume){
+        await resume;
+        if(disposed||rendered!==revision)return;
+        definitions.restore(before);
+      }
       let valid=true;
       try {
-        const output=await MathJax.tex2chtmlPromise(node.type==='case-text'?`\\textnormal{${node.regions[0].items.join('')}}`:source,{display:false});
-        valid=!output.querySelector('mjx-merror');
+        const output=await MathJax.tex2svgPromise(node.type==='case-text'?`\\textnormal{${node.regions[0].items.join('')}}`:source,{display:false});
+        valid=!output.querySelector('[data-mml-node="merror"]');
       } catch {valid=false;}
-      if(disposed)return;chemicalStates.set(node,{source,valid,cacheable:!definitions.active});
+      if(disposed)return;
+      const after=definitions.capture(before);
+      chemicalStates.set(node,{source,valid,before,after});
+      before=after;
     }
     for(const id of chemicalStates.keys())if(!live.has(id))chemicalStates.delete(id);
-  }
-  function chemicalTex(node:MathNode,editor=model,isEditing=editing):string {
-    const child=node.regions[0],source=structureTex(node,r=>regionTex(r,editor,false));
-    if(!child.items.length)return regionTex(child,editor,isEditing);
-    const state=chemicalStates.get(node);
-    if(isEditing && editor.cursor.region===child.id || state?.source!==source || !state.valid){
-      const fallback=regionTex(child,editor,isEditing);
-      return blockEditor&&state?.valid===false?'\\class{math-invalid-source}{'+fallback+'}':fallback;
-    }
-    return `\\class{math-region region-${child.id}}{${source}}`;
-  }
-  function sourceTex(node:MathNode,editor:EditorModel,isEditing:boolean):string {
-    const child=node.regions[0],state=chemicalStates.get(node),raw=child.items.join('');
-    const parent=editor.parents.get(child.id),cell=parent&&editor.parents.get(parent.region.id);
-    // Only a direct condition cell is in text mode. A color/math wrapper in
-    // that cell opens its own math context, just as the cases renderer does.
-    const textContext=node.type==='case-text'&&cell?.node.type==='numbered-cases-body'&&cell.childIndex%2===1;
-    const source=node.type==='case-text'&&!textContext?`\\textnormal{${raw}}`:raw;
-    // Known MathJax syntax can still be displayed even when the editing grammar
-    // cannot represent it. Entering that fragment reveals its exact source.
-    const content=isEditing&&editor.cursor.region===child.id||!state?.valid||state.source!==(node.type==='case-text'?structureTex(node,r=>regionTex(r,editor,false)):source)?regionTex(child,editor,isEditing):`\\class{math-region region-${child.id}}{${source}${textContext?'':'\n'}}`;
-    const invalid=blockEditor&&state?.valid===false?' math-invalid-source':'';
-    return `\\class{${node.type==='case-text'?'math-text-region':'math-source-region'}${invalid}}{${content}}`;
-  }
-
-  // Source and pending commands need a fixed advance even when a math
-  // font supplies its own punctuation. The token also protects TeX syntax.
-  function sourceCharacter(character:string):string {
-    return Array.from(character,value=>{
-      const blank=value===' '||value==='\t';
-      const glyph=blank?'0':value==='\n'||value==='\r'?'↵':value;
-      const token='\\mmlToken{mi}[fontfamily="Consolas, monospace"]{\\U{'+glyph.codePointAt(0)!.toString(16)+'}}';
-      return blank?'\\phantom{'+token+'}':token;
-    }).join('');
-  }
-  // Match the plain TeX number token. A separate class around every digit
-  // turns a decimal point into an operator and can break a number in two.
-  function numberRun(items:Region['items'],start:number){
-    let digits='',point=false;
-    for(let i=start;i<items.length;i++){
-      const part=items[i];
-      if(typeof part!=='string'||(dinish&&joinsDinishBase(part,items[i+1])))break;
-      if(part==='.'&&!point)point=true;
-      else if(!/^[0-9]$/.test(part))break;
-      digits+=part;
-    }
-    return digits;
-  }
-  function markNumberDigits(stage:HTMLElement){
-    for(const token of stage.querySelectorAll('mjx-mn.math-item')){
-      const markers=[...token.classList].filter(name=>name.startsWith('item-'));
-      if(markers.length<2)continue;
-      const glyphs=token.querySelectorAll(':scope > mjx-c');
-      if(glyphs.length!==markers.length)continue;
-      token.classList.remove('math-item',...markers);
-      glyphs.forEach((glyph,i)=>glyph.classList.add('math-item',markers[i]));
-    }
-  }
-  function regionTex(region:Region,editor=model,isEditing=editing):string {
-    const parent=editor.parents.get(region.id),parentType=parent?.node.type;
-    // A numbered-cases body is an alignment preamble, not a grouped math atom.
-    // Class wrappers around the complete `a&b\\c&d` would hide its separators
-    // from MathJax. Keep markers on each cell so row editing still finds the grid.
-    if(parent&&editor.formulaLayout()?.formula?.kind==='cases'&&parent.node===editor.root.items[0]&&parent.childIndex===1&&region.items.length===1){
-      const body=region.items[0];
-      if(typeof body!=='string'&&['numbered-cases-body','formula-cases-body'].includes(body.type)){
-        const columns=body.columns??2,cells=body.regions.map((cell,index)=>{
-          const child=cell.items.length===1?cell.items[0]:undefined;
-          const textCondition=child&&typeof child!=='string'&&child.type==='case-text';
-          const content=`\\class{structure-node structure-${body.id}}{${regionTex(cell,editor,isEditing)}}`;
-          return body.type==='numbered-cases-body'&&index%columns===1&&!textCondition?'$'+content+'$':content;
-        });
-        return Array.from({length:cells.length/columns},(_,index)=>cells.slice(index*columns,(index+1)*columns).join('&')).join('\\\\');
-      }
-    }
-    const code=parentType==='source-tex'||parentType==='chem-ce'||parentType==='chem-pu';
-    const descriptive=code||parentType==='text-normal'||parentType==='case-text';
-    let tex = '',command=false,consumed=0;
-    region.items.forEach((item, i) => {
-      if(i<consumed)return;
-      const child=(r:Region)=>regionTex(r,editor,isEditing);
-      // Pending command characters stay code wherever the caret moves. This is
-      // only their editing presentation; committing still inserts normal math.
-      command=!descriptive&&typeof item==='string'&&(item==='\\'||command&&/^[a-zA-Z]$/.test(item));
-      let content:string,marker='item-'+region.id+'-'+i;
-      if(typeof item==='string'){
-        const number=!descriptive&&!command&&/^[0-9.]$/.test(item)?numberRun(region.items,i):'';
-        if(descriptive)content=code&&literalSource?sourceCharacter(item):textNormal(item==='\n'||item==='\r'?'↵':item,true);
-        else if(command){
-          const glyph=literalSource?sourceCharacter(item):'\\texttt{'+textNormal(item,true)+'}';
-          content='\\class{math-code}{'+glyph+'}';
-        }else if(number.length>1){
-          content=number;consumed=i+number.length;
-          for(let j=i+1;j<consumed;j++)marker+=' item-'+region.id+'-'+j;
-        }else if(dinish){
-          const next=region.items[i+1],script=dinishScript(item);
-          if(script){
-            // Attach the script to its base and retain a caret target for
-            // each digit, including a pasted multi-digit exponent.
-            let digits='';
-            for(let j=i;j<region.items.length;j++){
-              const token=region.items[j];
-              const part=typeof token==='string' && dinishScript(token);
-              if(!part || part.operator!==script.operator)break;
-              digits+='\\class{math-item item-'+region.id+'-'+j+'}{'+part.digit+'}';
-              consumed=j+1;
-            }
-            tex+=script.operator+'{'+digits+'}';
-            return;
-          }
-          content=texChar(item);
-          if(joinsDinishBase(item,next)){
-            content+=next;
-            marker+=' item-'+region.id+'-'+(i+1);
-            consumed=i+2;
-          }
-        }else content=texChar(item);
-      }else if(item.type==='source-tex'||item.type==='case-text')content=sourceTex(item,editor,isEditing);
-      else if(item.type==='text-normal')content=child(item.regions[0]);
-      else content=isChemical(item)?chemicalTex(item,editor,isEditing):structureTex(item,child);
-      const structureMarker=typeof item==='string' || item.atom?'':` structure-node structure-${item.id}`;
-      tex += `\\class{math-item ${marker}${structureMarker}}{${content}}`;
-    });
-    // Inside a text command, \phantom measures the digit in the text font
-    // without painting it in either the editor or the exported SVG.
-    if (!region.items.length) tex += placeholderTex;
-    // The editable region wrapper separates a leading relation from the
-    // ordinary atom that AMS inserts at the start of a right-hand cell.
-    if(parent&&parent.childIndex%2===1&&
-      (parentType==='aligned'||parentType==='alignedat'||catalog.find(item=>item.type===parentType)?.formula?.kind==='align'))tex='{}'+tex;
-    const result=`\\class{math-region region-${region.id}${code?' math-code':''}}{${tex}}`;
-    return code?(literalSource?result:`\\texttt{${result}}`):descriptive?`\\textnormal{${result}}`:result;
   }
   function syncInput() {
     if (!editing || composing) return;
@@ -289,28 +216,50 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     if (input.selectionStart !== start || input.selectionEnd !== end || (start !== end && input.selectionDirection !== direction)) input.setSelectionRange(start, end, direction);
     input.setAttribute('aria-label',t('Edit')+' '+mathRegionLabel(model.current.label));
   }
-  function update(sync = true) {
+  // Follow the next committed edit, never a passive resize, zoom gesture,
+  // export, or the provisional cursor used for pointer hit testing.
+  let followCursor=false;
+  function update(sync=true,scope:'formula'|'document'|'cursor'='formula',follow=scope==='formula') {
     if(disposed)return;
+    followCursor=editing&&(followCursor||follow);
     colorControl?.update();
     syncCommands();
     try { options.draft?.write(model.snapshot()); } catch { /* Editing also works without storage. */ }
     if (sync) syncInput();
-    decorateEditing();
+    if(!editing)decorateEditing();
     const pending=model.pendingFont?catalog.find(d=>d.type===model.pendingFont)?.command:null;
     elements.pendingFontHint.textContent=editing&&pending&&locale==='en'?`${pending}: applies to the next letter or digit. Use arrows or Backspace to cancel.`:editing&&pending?`\\${preferredMathCommand(pending.slice(1))}：仅作用于下一个字母或数字；方向键或 Backspace 取消。`:'';
-    flow?.syncMath();
+    if(scope!=='cursor')flow?.syncMath(formula);
     const layout=elements.layout;
     const intrinsic=intrinsicMathLayout(model);
     layout.disabled=!formula.isConnected||!!intrinsic;layout.value=intrinsic||flow?.isDisplay(formula)?'display':'inline';
     layout.title=intrinsic?t('This environment defines its own display layout and numbering.'):'';
       if(defaultSource)defaultSource.button.disabled=!formula.isConnected||!!flow?.readOnly;
-    scheduleRender();
+    if(scope==='cursor'&&editing){
+      // A wrap has two caret positions at the same offset. Move the caret
+      // synchronously, even when no new SVG will be needed.
+      decorateEditing();positionInput();annotateFontWarnings();
+      const drawing=renderedSources.get(formula);
+      if(!scheduled&&!rendering&&drawing&&drawing.sourceNode===sourceAtCursor(model)&&currentFormula(formula)===drawing.formula)return;
+    }
+    scheduleRender(scope==='document'?undefined:formula);
   }
-  function scheduleRender(){
+  // Keep the union until the paint succeeds. A second target, a remount,
+  // or a width change during async MathJax work requires a document pass.
+  let pendingTarget:HTMLElement|null|undefined;
+  function scheduleRender(target?:HTMLElement){
+    // Reuse measurements across a burst in one field while the initial
+    // document pass is still in progress. A second target or a document
+    // change invalidates the whole set as usual.
+    if(inProgress){
+      if(!target||inProgress.target&&inProgress.target!==target)inProgress=undefined;
+      else inProgress.target=target;
+    }
+    pendingTarget=target&&(pendingTarget===undefined||pendingTarget===target)?target:null;
     revision++;
     if (!scheduled) {
       scheduled = true;
-      frame=window.requestAnimationFrame(() => { frame=undefined;scheduled = false;if(!disposed)void render(); });
+      frame=window.requestAnimationFrame(() => { frame=undefined;scheduled = false;if(!disposed&&pendingTarget!==undefined)void render(); });
     }
   }
 
@@ -335,7 +284,7 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     if (!editing) sessionStart = model.snapshot();
     editing = true; model.setCursor(id, offset, anchor);
     trailingCursor=trailing?model.cursor:undefined;
-    input.hidden = false; syncInput(); input.focus({preventScroll:true}); update();
+    input.hidden = false; syncInput(); input.focus({preventScroll:true}); update(true,'cursor');
   }
   function finish(cancel = false) {
     closeVariantMenu();
@@ -714,7 +663,7 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
   function decorateEditing(){
     for(const element of decorated)element.classList.remove('math-active-region','math-selected');
     decorated=[];
-    if(!editing||disposed){caret.hidden=true;return;}
+    if(!editing||disposed){highlights.remove();caret.hidden=true;return;}
     for(const region of formula.querySelectorAll<HTMLElement>('.region-'+model.cursor.region)){
       region.classList.add('math-active-region');decorated.push(region);
     }
@@ -723,10 +672,40 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
       const item=formula.querySelector<HTMLElement>(`.item-${model.cursor.region}-${index}`);
       if(item){item.classList.add('math-selected');decorated.push(item);}
     }
-    positionCaret();
   }
-  function positionCaret(){
-    if(!editing||disposed||!formula.isConnected){caret.hidden=true;return;}
+  // Work in screen coordinates for the outer scrollport. A block scales
+  // the entire paper, while a document scales only its content column.
+  function revealCursor(x:number,baseline:number,em:number,box:DOMRect,scale:number,viewport:DOMRect){
+    const view=blockEditor?preview.closest<HTMLElement>('#blockViewport')??preview:preview;
+    const rect=view===preview?viewport:view.getBoundingClientRect();
+    const horizontal=(left:number,width:number)=>{
+      const pad=Math.min(width*.2,Math.max(8,em*.6));
+      return x<left+pad?x-left-pad:Math.max(0,x-left-width+pad);
+    };
+    // Wide display math and standalone inline math can scroll inside
+    // the paper. The textarea lives outside that inner scroller.
+    const inner=formula.classList.contains('display-formula')?formula:flow?null:elements.content;
+    if(inner&&inner.scrollWidth>inner.clientWidth){
+      const bounds=inner===formula?box:inner.getBoundingClientRect();
+      const unit=inner===formula?scale:inner.offsetWidth?bounds.width/inner.offsetWidth:1;
+      const dx=horizontal(bounds.left+inner.clientLeft*unit,inner.clientWidth*unit);
+      if(dx){
+        const start=inner.scrollLeft;
+        inner.scrollLeft+=dx/unit;
+        x-=(inner.scrollLeft-start)*unit;
+      }
+    }
+    const dx=horizontal(rect.left+view.clientLeft,view.clientWidth);
+    const height=view.clientHeight,top=rect.top+view.clientTop;
+    // The visible cursor extends 0.8 em above and 0.2 em below the baseline.
+    const low=top+Math.min(.8*em,height*.8),high=top+height-Math.min(.2*em,height*.2);
+    const dy=baseline<low?baseline-low:Math.max(0,baseline-high);
+    if(Math.abs(dx)>=.5||Math.abs(dy)>=.5)view.scrollBy({left:dx,top:dy,behavior:'instant'});
+    return x;
+  }
+  function positionInput(currentReady=false){
+    if(disposed||!editing)return;
+    if(!formula.isConnected){caret.hidden=true;return;}
     let next=formula.querySelector<HTMLElement>(`.item-${model.cursor.region}-${model.cursor.offset}`);
     const previous=model.cursor.offset?formula.querySelector<HTMLElement>(`.item-${model.cursor.region}-${model.cursor.offset-1}`):null;
     // MathJax repeats the region wrapper on each line. Probe the baseline
@@ -738,33 +717,48 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     const empty=region.querySelector<HTMLElement>('.math-placeholder');
     const reference=next??previous??empty??region,rect=reference.getBoundingClientRect();
     const number=(value:string)=>Number.parseFloat(value)||0;
-    const scaleOf=(element:HTMLElement)=>{
-      const style=window.getComputedStyle(element),width=number(style.width)+(style.boxSizing==='border-box'?0:number(style.paddingLeft)+number(style.paddingRight)+number(style.borderLeftWidth)+number(style.borderRightWidth));
-      const rendered=element.getBoundingClientRect().width;
+    const scaleOf=(style:CSSStyleDeclaration,rendered:number)=>{
+      const width=number(style.width)+(style.boxSizing==='border-box'?0:number(style.paddingLeft)+number(style.paddingRight)+number(style.borderLeftWidth)+number(style.borderRightWidth));
       return width&&rendered?rendered/width:1;
     };
-    const referenceStyle=window.getComputedStyle(reference),referenceScale=scaleOf(reference);
-    const x=next?rect.left+number(referenceStyle.paddingLeft)*referenceScale:previous?rect.right-number(referenceStyle.paddingRight)*referenceScale:rect.left;
-    // Measure the baseline in the already typeset DOM. This probe has no TeX
-    // or MathML representation and is removed before painting the caret.
-    const probe=document.createElement('span');probe.setAttribute('aria-hidden','true');
-    probe.style.cssText='display:inline-block;width:0;height:0;font-size:0;padding:0;margin:0;border:0;line-height:0;vertical-align:baseline;pointer-events:none;';
-    region.append(probe);
-    const baseline=probe.getBoundingClientRect().top,fontSize=window.getComputedStyle(region).fontSize;
-    probe.remove();
-    const box=formula.getBoundingClientRect(),scale=scaleOf(formula);
-    caret.style.left=((x-box.left)/scale+formula.scrollLeft-formula.clientLeft)+'px';
-    caret.style.top=((baseline-box.top)/scale+formula.scrollTop-formula.clientTop)+'px';
+    const referenceStyle=window.getComputedStyle(reference);
+    const padding=next?number(referenceStyle.paddingLeft):previous?-number(referenceStyle.paddingRight):0;
+    const x=(next||!previous?rect.left:rect.right)+(padding?padding*scaleOf(referenceStyle,rect.width):0);
+    // All SVG math regions use a local baseline of zero and a 1000-unit
+    // em. The CTM includes scripts, fraction shifts, scrolling and zoom.
+    const box=formula.getBoundingClientRect(),scale=scaleOf(window.getComputedStyle(formula),box.width);
+    const matrix=region instanceof window.SVGGraphicsElement?region.getScreenCTM?.():null;
+    if(!matrix){caret.hidden=true;return;}
+    const baseline=matrix.f,em=1000*Math.hypot(matrix.a,matrix.b),fontSize=(em/scale)+'px';
+    const left=(px:number)=>(px-box.left)/scale+formula.scrollLeft-formula.clientLeft;
+    const top=(px:number)=>(px-box.top)/scale+formula.scrollTop-formula.clientTop;
+    // Paint selection behind the formula without editing its drawing tree.
+    const marks=decorated.map(element=>{
+      const r=element.getBoundingClientRect(),mark=document.createElement('span');
+      mark.style.cssText=`position:absolute;left:${left(r.left)}px;top:${top(r.top)}px;width:${r.width/scale}px;height:${r.height/scale}px`;
+      mark.dataset.mathHighlight=element.classList.contains('math-selected')?'selection':'region';
+      return mark;
+    });
+    // The input and caret share a screen point. Read all coordinates before
+    // writing the overlay, so placing the IME does not force a second layout.
+    const viewport=preview.getBoundingClientRect(),zoom=blockEditor?(Number(preview.dataset.officePaperScale)||1):1;
+    const caretLeft=left(x),caretTop=top(baseline);
+    const originX=viewport.left+(preview.clientLeft-preview.scrollLeft)*zoom;
+    const inputTop=(baseline-viewport.top)/zoom-preview.clientTop+preview.scrollTop;
+    let screenX=x;
+    if(followCursor&&(currentReady||pendingTarget===undefined)){
+      followCursor=false;
+      if(document.activeElement===input)screenX=revealCursor(x,baseline,em,box,scale,viewport);
+    }
+    const inputLeft=(screenX-originX)/zoom;
+    highlights.replaceChildren(...marks);
+    if(highlights.parentElement!==formula)formula.prepend(highlights);
+    caret.style.left=caretLeft+'px';
+    caret.style.top=caretTop+'px';
     caret.style.fontSize=fontSize;caret.hidden=false;
     if(caret.parentElement!==formula)formula.append(caret);
-  }
-  function positionInput() {
-    if (disposed||!editing) return;
-    positionCaret();if(caret.hidden)return;
-    const rect = caret.getBoundingClientRect(), box = preview.getBoundingClientRect();
-    const scale=blockEditor?(Number(preview.dataset.officePaperScale)||1):1;
-    input.style.left = ((rect.left - box.left)/scale - preview.clientLeft + preview.scrollLeft) + 'px';
-    input.style.top = ((rect.top - box.top)/scale - preview.clientTop + preview.scrollTop) + 'px';
+    input.style.left=inputLeft+'px';
+    input.style.top=inputTop+'px';
     positionCommands();
   }
   function render():Promise<void> {
@@ -789,70 +783,172 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     }
     return elements.content.clientWidth;
   }
+  function measureEntry({element,model}:MathFormulaEntry){
+    const style=window.getComputedStyle(element);
+    return {element,model,width:formulaWidth(element),fontFamily:style.fontFamily,fontSize:style.fontSize,label:element.dataset.texLabel};
+  }
+  type MeasuredEntry=ReturnType<typeof measureEntry>;
+  let inProgress:{typography:string;entries:MeasuredEntry[];target?:HTMLElement}|undefined;
+  let completed:{revision:number;typography:string;entries:MeasuredEntry[];byModel:Map<EditorModel,MeasuredEntry>}|undefined;
+  function sameMetrics(a:MeasuredEntry,b:MeasuredEntry){
+    return a.width===b.width&&a.fontFamily===b.fontFamily&&a.fontSize===b.fontSize&&a.label===b.label;
+  }
+  function measuredEntries(typography:string){
+    const prior=inProgress;
+    if(prior?.target===formula&&formula.isConnected&&prior.typography===typography){
+      const item=prior.entries.find(entry=>entry.model===model&&entry.element===formula);
+      if(item&&sameMetrics(item,measureEntry(item)))return prior.entries;
+    }
+    const entries=(flow?.entries()??[{element:formula,model}]).map(measureEntry);
+    inProgress=entries.length>1?{typography,entries}:undefined;
+    return entries;
+  }
+  function moveDrawing(owner:HTMLElement,element:HTMLElement){
+    const cached=renderedSources.get(owner);
+    if(!cached||owner.isConnected||element.hasChildNodes()||currentFormula(owner)!==cached.formula)return false;
+    element.append(owner.querySelector('mjx-container')!);
+    element.toggleAttribute('data-math-scroll',owner.hasAttribute('data-math-scroll'));
+    renderedSources.set(element,cached);
+    return true;
+  }
+  function remount(element:HTMLElement,editor:EditorModel){
+    if(!completed||disposed||rendering||scheduled||editing&&editor===model)return false;
+    const prior=completed.byModel.get(editor);
+    if(!prior||prior.element.isConnected)return false;
+    const next=measureEntry({element,model:editor});
+    if(!sameMetrics(next,prior)||prior.element.dataset.display!==element.dataset.display||
+       prior.element.dataset.numbered!==element.dataset.numbered||!moveDrawing(prior.element,element))return false;
+    prior.element=element;
+    return true;
+  }
+  function localDrawing(typography:string){
+    if(!completed||completed.typography!==typography||pendingTarget!==formula||!formula.isConnected)return;
+    const cached=renderedSources.get(formula);
+    // Raw TeX can change later definitions. While the caret stays in a
+    // source field its characters are rendered literally. Validate on
+    // entry/exit and whenever another executable fragment is present.
+    const sourceNode=sourceAtCursor(model);
+    if(!cached||cached.before!==cached.after||cached.requiresValidation||
+      cached.sourceNode!==sourceNode||currentFormula(formula)!==cached.formula)return;
+    for(const node of model.nodes.values())if(node!==sourceNode&&needsValidation(node))return;
+    const prior=completed.byModel.get(model);
+    if(prior?.element!==formula)return;
+    const entry=measureEntry({element:formula,model});
+    if(sameMetrics(prior,entry))return {entry,cached};
+  }
   async function renderCurrent() {
     let stage:HTMLDivElement|undefined;
     try {
       lastRenderFailure=undefined;
       // ES modules can finish loading after MathJax's initial page scan.
       await typesetVisibleBoard();if(disposed)return;
-      // Prose-only changes do not need a math staging element or its layout read.
-      // The input board still receives its one initial typeset above.
-      if(flow&&!flow.entries().length){flow.updateEquationNumbers?.();error.textContent='';fontHint.textContent='';return;}
       let rendered;
       do {
         rendered = revision;
+        const passStart=performance.now();
         const surface=elements.content.closest<HTMLElement>('.document-zoom-surface');
         const font=mathFontOrDefault(surface?.dataset.mathFont??elements.content.dataset.mathFont??document.documentElement.dataset.mathFont);
         await selectMathFont(font,document);
         if(dinish!==(font==='mathjax-dinish'))chemicalStates.clear();
         dinish=font==='mathjax-dinish';
-        // Validation and painting must each start at the beginning of the
-        // document. Replay definitions in order, even if the TeX is unchanged.
+        if(rendered!==revision)continue;
+        const typographyKey=JSON.stringify([surface?.dataset.typeSizes,font,surface?.style.getPropertyValue('--vn-body-font'),equationNumberOffset]);
+        const local=localDrawing(typographyKey);
+        const entries=local?[local.entry]:measuredEntries(typographyKey);
+        if(!entries.length){
+          pendingTarget=undefined;completed=undefined;chemicalStates.clear();
+          flow?.updateEquationNumbers?.();error.textContent='';fontHint.textContent='';return;
+        }
+        if(!local&&completed?.revision===rendered&&completed.typography===typographyKey&&
+          completed.entries.length===entries.length&&entries.every((entry,i)=>{
+            const prior=completed!.entries[i];
+            return entry.element===prior.element&&entry.model===prior.model&&sameMetrics(entry,prior)&&
+              currentFormula(entry.element)===renderedSources.get(entry.element)?.formula;
+          })){
+          pendingTarget=undefined;
+          break;
+        }
         const definitions=texDefinitions();
-        definitions.clear();
-        await validateChemistry(definitions);if(disposed)return;
-        definitions.clear();
-        if(stage)MathJax.typesetClear([stage]);
-        // MathJax measures inherited mtext runs using the prose family.
-        const typographyKey=JSON.stringify([surface?.dataset.typeSizes,font,surface?.style.getPropertyValue('--vn-body-font')]);
-        let equationNumber=equationNumberOffset??0;
-        for(const entry of flow?.entries()||[{element:formula,model}]){
+        const pause=entries.length>1&&!flow?.readOnly?documentWorkSlice(passStart):undefined;
+        if(!local){
+          definitions.clear();
+          await validateChemistry(entries,definitions,rendered,pause);if(disposed)return;
+          if(rendered!==revision)continue;
+        }
+        let before:TexDefinitions=local?.cached.before??null;
+        definitions.restore(before);
+        if(stage?.hasChildNodes())MathJax.typesetClear([stage]);
+        const drawings=entries.length>1?new Map<string,Element>():undefined;
+        let equationNumber=local?.cached.formula.firstNumber??equationNumberOffset??0;
+        for(const entry of entries){
           const intrinsic=intrinsicMathLayout(entry.model),display=flow?.isDisplay(entry.element)||!!intrinsic;
           const numbered=equationNumberingEnabled&&(intrinsic?intrinsic.numbered:display&&flow?.isNumbered(entry.element));
-          const environment=numbered?'equation':'equation*';
           const firstNumber=equationNumber;
           const estimatedCount=numbered?intrinsic?.count??1:0;
-          const label=entry.element.dataset.texLabel;
+          const {label,width,fontFamily,fontSize}=entry;
           const content=regionTex(entry.model.root,entry.model,editing&&entry.model===model);
-          const source=(intrinsic?'\\[':display?`\\begin{${environment}}`:'\\(')+content+(intrinsic?'\\]':display?`\\end{${environment}}`:'\\)');
-          const width=formulaWidth(entry.element),entryStyle=window.getComputedStyle(entry.element);
+          const source=formulaTypesetSource(content,display,!!numbered,true,!!intrinsic);
           // A standalone sheet without a host-specified page width supports
           // horizontal scrolling. The viewport alone is not a print measure.
           const scrollInline=!display&&elements.content.closest('.formula-sheet')&&
             !document.documentElement.style.getPropertyValue('--vn-embed-width');
           const measure=scrollInline?'max-content':width+'px';
-          const cacheKey=typographyKey+(label||'')+`${firstNumber}:${measure}:${entryStyle.fontSize}:${entryStyle.fontFamily}:`+source;
-          const cached=renderedSources.get(entry.element);
-          if(cached?.key===cacheKey&&!definitions.active){equationNumber+=cached.count;continue;}
+          const cacheKey=typographyKey+(label||'')+`${firstNumber}:${measure}:${fontSize}:${fontFamily}:`+source;
+          // Splitting a paragraph can remount an unchanged formula. Its
+          // drawing belongs to the same model and environment, even when
+          // the old wrapper left the DOM. Never steal a live drawing.
+          let owner=entry.element;
+          if(!renderedSources.has(owner)&&completed&&!owner.hasChildNodes()){
+            const old=completed.byModel.get(entry.model)?.element;
+            if(old&&!old.isConnected)owner=old;
+          }
+          const cached=renderedSources.get(owner);
+          if(cached?.key===cacheKey&&cached.before===before&&
+            (owner===entry.element?currentFormula(owner)===cached.formula:moveDrawing(owner,entry.element))){
+            if(cached.after!==before)definitions.restore(cached.after);
+            before=cached.after;equationNumber+=cached.count;
+            continue;
+          }
+          const resume=pause?.();
+          if(resume){
+            await resume;
+            if(disposed)return;
+            if(rendered!==revision)break;
+            definitions.restore(before);
+          }
+          const result={source,display,firstNumber,containerWidthPx:width,mathFont:font};
+          const sourceNode=sourceAtCursor(entry.model);
+          const requiresValidation=Array.from(entry.model.nodes.values()).some(node=>node!==sourceNode&&needsValidation(node));
+          // Limit reuse to this pass and to identical geometry and hit targets.
+          // A raw fragment, macro environment, tag or active cursor is not shared.
+          const reusable=drawings&&!before&&!display&&!label&&!requiresValidation&&!(editing&&entry.model===model);
+          const template=reusable?drawings.get(cacheKey):undefined;
+          const copy=template&&copyInlineMath(template);
+          if(copy){
+            entry.element.replaceChildren(copy);
+            entry.element.removeAttribute('data-math-scroll');
+            recordFormula(entry.element,result);
+            renderedSources.set(entry.element,{key:cacheKey,count:0,formula:result,before,after:before,sourceNode,requiresValidation});
+            continue;
+          }
           if(!stage){
             stage=document.createElement('div');activeStage=stage;stage.id=idFor('renderStage');stage.className='math-render-stage';stage.setAttribute('aria-hidden','true');
             document.body.append(stage);
           }
-          MathJax.typesetClear([stage]);
-          stage.style.fontSize=entryStyle.fontSize;stage.style.fontFamily=entryStyle.fontFamily;
-          stage.style.width=measure;stage.textContent=source;
+          stage.style.fontSize=fontSize;stage.style.fontFamily=fontFamily;
+          stage.style.width=measure;stage.dataset.mathMeasure=String(scrollInline?1e6:width);
+          stage.textContent=source;
           // Let MathJax generate the tag, seeded by this equation's document order.
           // Cursor redraws must not increment numbering; moved equations invalidate the cache.
           if(display)MathJax.texReset(firstNumber);
           // MathJax 4 caches explicit-font advances by family and character,
           // without the size/scale used when measuring them. Isolate block
           // labels and inherited text as well as literal source characters.
-          const metrics=MathJax.startup?.output?.unknownCache;
-          if(blockEditor||literalSource&&source.includes('math-code'))metrics?.clear();
+          MathJax.startup?.output?.unknownCache?.clear();
           await MathJax.typesetPromise([stage]);if(disposed)return;
           if(rendered!==revision)break;
-          const failed=stage.querySelector('mjx-merror');
-          if(failed)throw new Error(failed.textContent || t('MathJax 无法排版'));
+          const failed=stage.querySelector('[data-mml-node="merror"]');
+          if(failed)throw new Error(failed.getAttribute('data-mjx-error') || failed.textContent || t('MathJax 无法排版'));
           let count=estimatedCount;
           if(display&&equationNumberingEnabled){
             // MathJax 4's input counter advances only for auto-numbered tags.
@@ -862,22 +958,43 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
           }
           equationNumber+=count;
           markNumberDigits(stage);
-          MathJax.typesetClear([entry.element]);entry.element.replaceChildren(...stage.childNodes);
+          // The SDK owns the finished SVG and its source. Forget MathJax's
+          // temporary MathItem before moving the drawing out of the stage.
+          // Otherwise removing a paragraph leaves its detached SVG registered
+          // and each later typesetClear has to walk those old drawings too.
+          MathJax.typesetClear([stage,entry.element]);
+          entry.element.replaceChildren(...stage.childNodes);
           if(blockEditor)entry.element.toggleAttribute('data-math-scroll',
             display&&entry.element.scrollWidth>entry.element.clientWidth);
-          renderedSources.set(entry.element,{key:definitions.active?null:cacheKey,count,
-            formula:{source,display,firstNumber,containerWidthPx:width,mathFont:font,
-              ...(blockEditor&&metrics?.size?{textMetrics:new Map(metrics)}:{})}});
+          recordFormula(entry.element,result);
+          entry.element.querySelectorAll<HTMLElement>('.math-source-region').forEach(region=>{region.title=t('Click to edit this fragment’s LaTeX source');});
+          const after=definitions.capture(before);
+          if(reusable&&!after&&!template&&entry.element.childElementCount===1)drawings.set(cacheKey,entry.element.firstElementChild!);
+          renderedSources.set(entry.element,{key:cacheKey,count,formula:result,before,after,sourceNode,requiresValidation});
+          // Replacing children also removes the active caret. Put it back
+          // before yielding to paint any remaining offscreen formulas.
+          if(pause&&editing&&entry.element===formula){decorateEditing();positionInput(true);}
+          if(local&&(count!==local.cached.count||after!==before))scheduleRender();
+          before=after;
+        }
+        if(rendered===revision){
+          pendingTarget=undefined;
+          if(local&&completed)completed.revision=rendered;
+          else completed={revision,typography:typographyKey,entries,byModel:new Map(entries.map(e=>[e.model,e]))};
+          if(!local||formula.dataset.texLabel)flow?.updateEquationNumbers?.();
         }
       } while (rendered !== revision);
-      flow?.updateEquationNumbers?.();
       error.textContent = [...chemicalStates].some(([node,state])=>isChemical(node)&&!state.valid)?t('化学语法尚未完整，已保留源码；点击该区域可继续编辑。'):'';
-      for(const {element} of flow?.entries()||[{element:formula}]){
-        element.querySelectorAll<HTMLElement>('.math-source-region').forEach(region=>{region.title=t('Click to edit this fragment’s LaTeX source');});
-      }
       annotateFontWarnings();decorateEditing();positionInput();
-    } catch (err) { if(disposed)return;lastRenderFailure=err;error.textContent = t('公式排版失败：') + String(err); }
-    finally { if(stage){try{MathJax.typesetClear([stage]);}catch{/* Removing owned DOM must not depend on a healthy renderer. */}finally{stage.remove();if(activeStage===stage)activeStage=undefined;}} }
+    } catch (err) { if(disposed)return;completed=undefined;pendingTarget=null;lastRenderFailure=err;error.textContent = t('公式排版失败：') + String(err); }
+    finally {
+      inProgress=undefined;
+      if(stage){
+        try{MathJax.typesetClear([stage]);}
+        catch{/* Removing owned DOM must not depend on a healthy renderer. */}
+        finally{stage.remove();if(activeStage===stage)activeStage=undefined;}
+      }
+    }
   }
   function renderedLayout(){
     if(disposed)throw Error('The formula editor is no longer mounted.');
@@ -895,7 +1012,7 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     if(disposed)throw Error('The formula editor is no longer mounted.');
     if(offset!==null&&(!Number.isSafeInteger(offset)||offset<0))throw Error('Invalid equation number offset.');
     if(!equationNumberingEnabled||offset===equationNumberOffset)return;
-    equationNumberOffset=offset;update();
+    equationNumberOffset=offset;update(true,'document');
   }
 
   // Hit testing maps glyphs to offsets in their enclosing sequence. These DOM
@@ -951,7 +1068,7 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
   listen(preview,'pointerdown', event => {
     if(flow?.readOnly)return;
     const target=eventElement(event).closest<HTMLElement>('.inline-formula');if(!target)return;
-    if(eventElement(event).closest('mjx-labels')){event.preventDefault();event.stopPropagation();document.dispatchEvent(new CustomEvent('edit-tex-label',{detail:target.dataset.mathId}));return;}
+    if(eventElement(event).closest('svg[data-labels]')){event.preventDefault();event.stopPropagation();document.dispatchEvent(new CustomEvent('edit-tex-label',{detail:target.dataset.mathId}));return;}
     if(event.button!==0){event.preventDefault();return;}
     if(target!==formula||!editing)flow?.enter(target,'end');
     const point = hit(eventElement(event), event.clientX, event.clientY) || {id:model.root.id,offset:model.root.items.length};
@@ -968,7 +1085,7 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     if (point?.id === drag.id) {
       model.setCursor(point.id, point.offset, drag.anchor);
       trailingCursor=point.trailing?model.cursor:undefined;
-      update();
+      update(true,'cursor');
     }
   });
   listen(preview,'pointerup', () => { drag = null; });
@@ -1049,7 +1166,7 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
       if(event.key==='Enter' && model.commitCommand()){event.preventDefault();update();return;}
       event.preventDefault();finish(event.key==='Escape');flow?.exit(formula,1);return;
     } else return;
-    update();
+    update(true,event.key.startsWith('Arrow')||event.key==='Home'||event.key==='End'?'cursor':'formula',true);
   });
   let inputEdit:{region:string;start:number;end:number}|null = null;
   listen(input,'beforeinput', event => {
@@ -1115,13 +1232,13 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     composing = true;
     syncCommands();
   });
-  listen(input,'compositionend', () => { if (!composing) return; composing = false; acceptInput();flow?.syncMath(); });
+  listen(input,'compositionend', () => { if (!composing) return; composing = false; acceptInput();flow?.syncMath(formula); });
   listen(document,'selectionchange', () => {
     if (!editing || composing || document.activeElement !== input || input.value !== model.projection()) return;
     const start = Array.from(input.value.slice(0, input.selectionStart)).length;
     const end = Array.from(input.value.slice(0, input.selectionEnd)).length;
     const offset = input.selectionDirection === 'backward' ? start : end, anchor = input.selectionDirection === 'backward' ? end : start;
-    if (offset !== model.cursor.offset || anchor !== model.cursor.anchor) { model.setCursor(model.cursor.region, offset, anchor); update(false); }
+    if (offset !== model.cursor.offset || anchor !== model.cursor.anchor) { model.setCursor(model.cursor.region, offset, anchor); update(false,'cursor'); }
   });
   listen(input,'blur',event=>{
     const next=event.relatedTarget;
@@ -1183,8 +1300,22 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
         t('Unable to paste this formula.')+' '+message;
     }
   });
-  listen(window,'resize',()=>{positionInput();update();});
-  if(blockEditor)listen(window,'office-view-zoom',positionInput);
+  listen(window,'resize',()=>update(true,'document'));
+  if(blockEditor)listen(window,'office-view-zoom',()=>positionInput());
+  // Toolbar zoom can preserve keyboard focus. Follow the insertion point
+  // after React applies the new scale. Wheel and pinch keep their own anchor.
+  const zoomDock=document.getElementById('documentZoomDock');
+  if(zoomDock){
+    const followZoom=()=>{
+      if(!editing||document.activeElement!==input)return;
+      window.requestAnimationFrame(()=>{
+        if(disposed||!editing||document.activeElement!==input)return;
+        followCursor=true;positionInput();
+      });
+    };
+    listen(zoomDock,'change',followZoom);
+    listen(zoomDock,'click',event=>{if(eventElement(event).closest('button'))followZoom();});
+  }
   let lastWidth:number|undefined;
   const resizeObserver=new window.ResizeObserver(entries=>{
     positionInput();
@@ -1200,12 +1331,18 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
   listen(window,'mathjax-ready',()=>render());
   const startupTimer=window.setTimeout(() => { if (!disposed&&!window.ready) error.textContent = t('MathJax 尚未就绪，请检查网络连接。'); }, 10000);
   const hooks:MathEditorHooks={
+    remount,
     activate:(element,editor,edge)=>{
       if(disposed)return;
       if(editor!==model||element!==formula){sourceFocusAfterClose=undefined;closeSourceSession();finish();formula.removeAttribute('id');formula=element;formula.id=formulaId;model=editor;}
       begin(model.root.id,edge==='start'?0:model.root.items.length);
     },
-    leave:()=>{if(!disposed)finish();},change:()=>update(),isComposing:()=>!disposed&&composing,pendingMathSnapshot:()=>disposed?undefined:pendingMathSnapshot(),
+    leave:()=>{if(!disposed)finish();},
+    change:(scope='document')=>{
+      if(scope==='prose'||!rendering&&scheduled&&pendingTarget===scope)return;
+      update(true,scope===formula?'formula':'document');
+    },
+    isComposing:()=>!disposed&&composing,pendingMathSnapshot:()=>disposed?undefined:pendingMathSnapshot(),
     renderForExport:async()=>{
       if(disposed)throw Error('The formula editor is no longer mounted.');
       flow?.syncMath();
@@ -1218,6 +1355,9 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
         listen(window,'mathjax-ready',ready,{once:true});
         events.signal.addEventListener('abort',aborted,{once:true});
       });
+      // Exports also check model-independent geometry, e.g. resized columns.
+      if(rendering&&pendingTarget)await rendering;
+      if(pendingTarget)pendingTarget=null;
       await render();
       if(lastRenderFailure!==undefined)throw lastRenderFailure;
       // The first paint after a font change can still use fallback metrics.
@@ -1232,7 +1372,7 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     flow=adapter;
     resizeObserver.observe(elements.content);
     const initial=flow.entries()[0];if(initial){formula=initial.element;formula.id=formulaId;model=initial.model;}
-    update();
+    update(true,'document');
   }
   listen(elements.layout,'change',event=>{
     if(flow?.readOnly)return;
@@ -1244,7 +1384,7 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     disposed=true;editing=false;composing=false;inputEdit=null;revision++;
     events.abort();resizeObserver.disconnect();window.clearTimeout(startupTimer);
     colorControl?.dispose();
-    caret.remove();for(const element of decorated)element.classList.remove('math-active-region','math-selected');decorated=[];
+    highlights.remove();caret.remove();for(const element of decorated)element.classList.remove('math-active-region','math-selected');decorated=[];
     if(frame!==undefined)window.cancelAnimationFrame(frame);
     if(activeStage){try{MathJax.typesetClear([activeStage]);}catch{/* A failed renderer cannot prevent component disposal. */}finally{activeStage.remove();activeStage=undefined;}}
     closeSourceSession();defaultSource?.dialog.remove();defaultSource?.button.remove();variantMenu.remove();commandMenu.remove();fontHint.remove();

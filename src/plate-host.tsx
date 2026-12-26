@@ -9,15 +9,17 @@ import {HostContext} from './plate-editor-context';
 import {createRoot,type Root} from 'react-dom/client';
 import {createPortal,flushSync} from 'react-dom';
 import {createPlateEditor,Plate,type PlateEditor} from 'platejs/react';
-import {type TElement,type Value,NodeApi,assignLegacyTransforms,KEYS} from 'platejs';
+import {type TElement,type Value,NodeApi,TextApi,NodeIdPlugin,assignLegacyTransforms,KEYS} from 'platejs';
 import {MarkdownPlugin} from '@platejs/markdown';
 import {Range,Path,type Operation} from 'slate';
+import {defaultScrollSelectionIntoView,type ReactEditor} from 'slate-react';
 import {EditorKit} from './components/editor/editor-kit';
 import {Editor,EditorContainer} from './components/ui/editor';
 import {TooltipProvider} from './components/ui/tooltip';
 import {Toaster,toast} from 'sonner';
 import {EditorModel,type MathItem} from './editor-model';
 import type {DocumentHost,MathHostHooks,FormulaEntry} from './document-host';
+import type {MathChange} from './math-editor';
 import {bodyFontCss,defaultTypography,parseTypography,mathFontOrDefault,type DocumentTypography} from './document-typography';
 import {documentStorageKey,formulaNode,isFormula,newId,plateLatex,restoreDocumentEnvelope,parseDocumentEnvelope,isBlankDocument,type DocumentEnvelope,type FormulaNode} from './plate-document';
 import {convertMath} from './tex-convert';
@@ -30,8 +32,9 @@ import {registerDocumentDraftProducer} from './document-draft-store';
 import {hasNativeClipboard,readNativeClipboard,writeNativeClipboard,nativeClipboardHtml,captureDocumentFragment,cloneDocumentFragment,plainLegacyReferences} from './native-clipboard';
 import {documentClipboardHtml,documentClipboardText,prepareClipboardHtml,restoreClipboardMath} from './document-clipboard-format';
 import {documentOutline} from './document-outline';
-import {exportRenderedHtml,type HtmlExportFormula,type HtmlExportLink} from './html-export';
+import type {HtmlExportFormula,HtmlExportLink} from './html-export';
 import type {PrintLayout,PrintRenderOptions,RenderedPrintLayout} from './print-document';
+import {structuredTex} from './structured-tex';
 import {formulaTypesetSource} from './formula-typeset-source';
 import {equationNumbering} from './math-equation-numbering';
 import {effectiveFormulaLayoutType} from './formula-layouts';
@@ -40,16 +43,52 @@ import {formulaLocations} from './formula-locations';
 import {ProofreadingController} from './proofreading-controller';
 import {resetBlockColors} from './block/colors';
 
-/** Empty/manual notifications and every non-text mutation take the full path. */
+// Marks on text leaves have no effect on TeX, numbering or the document
+// measure. Font size changes on a formula are observed by its own mount.
+const textMarks=new Set(['bold','italic','underline','strikethrough','code','subscript','superscript',
+  'highlight','kbd','color','backgroundColor','fontSize','fontFamily']);
+
+/** Plate may implement a single input at a mark boundary by inserting a
+ * text leaf, then merging it into the next leaf. No formula moved or changed. */
 function documentChangeKind(operations:readonly Operation[]):'text'|'selection'|'other'{
   if(!operations.length)return 'other';
   let text=false;
   for(const operation of operations){
-    if(operation.type==='insert_text'||operation.type==='remove_text')text=true;
+    if(operation.type==='insert_text'||operation.type==='remove_text'||
+      operation.type==='set_node'&&Object.keys({...operation.properties,...operation.newProperties}).every(key=>textMarks.has(key))||
+      (operation.type==='insert_node'||operation.type==='remove_node')&&TextApi.isText(operation.node)||
+      (operation.type==='split_node'||operation.type==='merge_node')&&!('type' in operation.properties))text=true;
     else if(operation.type!=='set_selection')return 'other';
   }
   return text?'text':'selection';
 }
+
+/** Paragraph splits move existing math mounts but never alter the saved
+ * formula trees. Check geometry after React commits without restoring models. */
+function paragraphEdit(op:Operation){
+  switch(op.type){
+    case 'set_selection':case 'insert_text':case 'remove_text':return true;
+    case 'split_node':case 'merge_node':return !('type' in op.properties)||op.properties.type==='p';
+    case 'insert_node':case 'remove_node':
+      return TextApi.isText(op.node)||'type' in op.node&&op.node.type==='p'&&'children' in op.node&&op.node.children.every(child=>TextApi.isText(child));
+    default:return false;
+  }
+}
+
+// At the start of a leaf Chromium can collapse the selection on its span
+// after Backspace. The span boundary has an empty rectangle, so give Slate
+// the equivalent text point for scrolling without changing the selection.
+const scrollTextSelection:NonNullable<React.ComponentProps<typeof Editor>['scrollSelectionIntoView']>=(editor,range)=>{
+  const node=range.startContainer;
+  if(range.collapsed&&node.nodeType===Node.ELEMENT_NODE&&range.startOffset===0&&node.firstChild?.nodeType===Node.TEXT_NODE){
+    range=range.cloneRange();
+    range.setStart(node.firstChild,0);
+    range.collapse(true);
+  }
+  // Plate types this callback with its base Editor interface. The live
+  // editor passed by Editable also implements Slate's React extensions.
+  defaultScrollSelectionIntoView(editor as unknown as ReactEditor,range);
+};
 
 function hasEmptyTrailingParagraph(value:Value):boolean {
   const last=value.at(-1);
@@ -71,7 +110,7 @@ export class PlateMathHost implements DocumentHost {
   private renderFailure:unknown;
   private syncing=false;
   private initialized=false;
-  private pending=false;
+  private pendingChange:MathChange|undefined;
   private savedDocument='';
   private savedContent:DocumentContentComparison|undefined;
   private recoveryTimer:ReturnType<typeof setTimeout>|undefined;
@@ -80,9 +119,13 @@ export class PlateMathHost implements DocumentHost {
   private serializedCache:{value:Value;legacyFields?:Record<string,unknown>;envelope:ReturnType<PlateMathHost['envelope']>;compact:string;pretty?:string}|undefined;
   private snapshotRoots=new Map<string,string>();
   private checkedFormulaSources=new Set<string>();
+  private objectIds=new WeakMap<Value,Map<string,number[]>>();
+  private lastLocation?:{id:string;path:number[]};
   private emptyEndnoteTail=false;
   private formulaMigrations=new Map<string,{before?:string;source:string;after:string;id:string;numbered:boolean;afterSource?:string;display?:boolean}[]>();
   private activeFormula:HTMLElement|undefined;
+  private selectedMath=new Set<string>();
+  private wholeSelection:Range|null=null;
   private pendingActivation=new Set<string>();
   private legacyFields:Record<string,unknown>|undefined;
   private equationNumbers:ReadonlyMap<string,string>=new Map();
@@ -129,13 +172,21 @@ export class PlateMathHost implements DocumentHost {
     return {version:1,...typography,value:this.editor.children,...this.legacyFields};
   }
   get readOnlyView(){return this.options.readOnly===true;}
-  private get blockEditor(){return this.mount.ownerDocument.body.dataset.embeddedEditor==='block';}
+  get blockEditor(){return this.mount.ownerDocument.body.dataset.embeddedEditor==='block';}
   get readOnly(){return this.readOnlyView||this.mount.querySelector('[data-slate-editor]')?.getAttribute('contenteditable')==='false';}
   constructor(readonly mount:HTMLElement,initial:EditorModel,private hooks:MathHostHooks,private options:PlateHostOptions={}){
     const recover=options.recovery!==false;
     const restored=options.initialDocument??(recover?restoreDocumentEnvelope(initial):parseDocumentEnvelope('{"version":1,"value":[{"type":"p","children":[{"text":""}]}]}'));
     this.typography=restored.typography??defaultTypography;this.legacyFields=restored.legacyFields;
     this.editor=createPlateEditor({plugins:EditorKit,value:restored.value,navigationFeedback:false,chunking:{chunkSize:32}});
+    // List normalization probes the next sibling after every insertion.
+    // Plate catches a missing path, but Slate first stringifies the entire
+    // editor for the exception. Avoid quadratic work on loads and appends.
+    const nodeAt=this.editor.api.node;
+    this.editor.api.node=(at,options)=>{
+      if(!options&&Path.isPath(at)&&at.length===1&&at[0]>=this.editor.children.length)return;
+      return nodeAt(at,options);
+    };
     this.ensureFormulas();
     const originalNormalize=this.editor.tf.normalizeNode.bind(this.editor);
     this.editor.tf.normalizeNode=entry=>{
@@ -150,12 +201,11 @@ export class PlateMathHost implements DocumentHost {
         // for the first keystroke in a document without editable references.
         const beforeTail=this.editor.children.at(-2);
         const referenceTail=beforeTail?.type===KEYS.footnoteDefinition;
-        if((tailChanged&&referenceTail||documentChangeKind(this.editor.operations)==='other')&&this.groupEndnotes())return;
+        if(!this.syncing&&(tailChanged&&referenceTail||documentChangeKind(this.editor.operations)==='other')&&this.groupEndnotes())return;
       }
-      if('type' in node&&(isFormula(node)||node.type==='float')){
+      if(!this.syncing&&'type' in node&&(isFormula(node)||node.type==='float')){
         const n=node as FormulaNode;
-        const duplicate=[...NodeApi.nodes(this.editor)].some(([other,p])=>other!==node&&'type' in other&&(isFormula(other)||other.type==='float')&&other.id===n.id&&Path.compare(p,path)<0);
-        if(!n.id||duplicate){this.editor.tf.setNodes({id:newId()},{at:path});return;}
+        if(!n.id||this.duplicateObject(n.id,path)){this.editor.tf.setNodes({id:newId()},{at:path});return;}
       }
       originalNormalize(entry);
     };
@@ -178,10 +228,11 @@ export class PlateMathHost implements DocumentHost {
     }});
     const zoomDock=this.readOnlyView?null:document.getElementById('documentZoomDock');
     flushSync(()=>this.root.render(<HostContext.Provider value={this}><TooltipProvider><Plate editor={this.editor} readOnly={this.readOnlyView} onChange={()=>this.changed()}>
-      <EditorContainer><DocumentZoomSurface><Editor autoFocus={!this.readOnlyView&&recover&&documentSessionId()!==null} renderText={props=><DisplayBoundaryText {...props} />} id={this.readOnlyView?undefined:"textFlow"} aria-label={t("Body")} placeholder={t("Type here…")}
+      <EditorContainer><DocumentZoomSurface><Editor autoFocus={!this.readOnlyView&&recover&&documentSessionId()!==null} scrollSelectionIntoView={this.scrollSelection} renderText={props=><DisplayBoundaryText {...props} />} id={this.readOnlyView?undefined:"textFlow"} aria-label={t("Body")} placeholder={t("Type here…")}
         onPointerDown={e=>{if(!(e.target as Element).closest('.inline-formula')){this.activeFormula=undefined;this.hooks.leave();}}}
         onFocus={()=>{this.activeFormula=undefined;this.hooks.leave();}}
-        onKeyDownCapture={e=>this.handleObjectDelete(e)} onKeyDown={e=>this.keyDown(e)} onCut={e=>this.cut(e)} /></DocumentZoomSurface></EditorContainer>
+        onKeyDownCapture={e=>this.captureKey(e)} onKeyUpCapture={e=>this.finishNavigation(e)}
+        onKeyDown={e=>this.keyDown(e)} onCut={e=>this.cut(e)} /></DocumentZoomSurface></EditorContainer>
       {zoomDock&&createPortal(<DocumentZoomControls />,zoomDock)}
     </Plate>{!this.readOnlyView&&<Toaster />}</TooltipProvider></HostContext.Provider>));
     if(this.renderFailure!==undefined){this.proofreader.destroy();this.root.unmount();throw this.renderFailure;}
@@ -299,7 +350,27 @@ export class PlateMathHost implements DocumentHost {
     }finally{refs.forEach(ref=>ref.unref());}
     return true;
   }
+  private duplicateObject(id:string,path:number[]){
+    // A forced normalization visits every equation. Index this immutable
+    // Slate value once, including floats which share the same ID namespace.
+    const value=this.editor.children;
+    let first=this.objectIds.get(value);
+    if(!first){
+      first=new Map<string,number[]>();
+      for(const [other,at] of NodeApi.nodes(this.editor)){
+        if('type' in other&&(isFormula(other)||other.type==='float')&&typeof other.id==='string'&&!first.has(other.id))first.set(other.id,at);
+      }
+      this.objectIds.set(value,first);
+    }
+    const earlier=first.get(id);
+    return !!earlier&&Path.compare(earlier,path)<0;
+  }
   private ensureFormulas(){
+    // A batch of derived snapshots does not need an endnote and identity
+    // pass after each individual equation.
+    this.editor.tf.withoutNormalizing(()=>this.migrateFormulas());
+  }
+  private migrateFormulas(){
     for(const [raw,path] of NodeApi.nodes(this.editor)){
       if(!('type' in raw)||!isFormula(raw))continue;
       const node=raw as FormulaNode;
@@ -351,46 +422,105 @@ export class PlateMathHost implements DocumentHost {
       this.editor.tf.withoutSaving(()=>this.editor.tf.setNodes({id,snapshot,texExpression:afterSource,numbered:node.numbered!==false,...(display!==undefined?{display}:{})},{at:path}));
     }
   }
+  // Apply selection paint to existing math mounts. A single range update
+  // avoids rendering an entire React subtree for every selected equation.
+  private updateMathSelection(){
+    const selection=this.editor.selection;
+    if(!selection&&!this.selectedMath.size)return;
+    const next=new Set<string>();
+    if(selection&&this.mounts.size){
+      if(selection===this.wholeSelection){
+        for(const id of this.mounts.keys())next.add(id);
+      }else{
+        for(const [node] of this.editor.api.nodes<FormulaNode>({at:selection,match:isFormula,voids:true}))next.add(node.id);
+      }
+    }
+    for(const id of next)if(!this.selectedMath.has(id))this.mounts.get(id)?.setAttribute('data-formula-selected','true');
+    for(const id of this.selectedMath)if(!next.has(id))this.mounts.get(id)?.removeAttribute('data-formula-selected');
+    this.selectedMath=next;
+  }
   attach(node:FormulaNode,element:HTMLElement){
     this.mounts.set(node.id,element);
+    if(this.selectedMath.has(node.id))element.dataset.formulaSelected='true';
+    else delete element.dataset.formulaSelected;
     if(this.readOnlyView)return;
     if(node.snapshot){
       let model=this.models.get(node.id);
       if(!model){model=new EditorModel();this.models.set(node.id,model);}
-      if(model.snapshot()!==node.snapshot)model.restore(node.snapshot);
+      const unchanged=model.snapshot()===node.snapshot;
+      if(!unchanged)model.restore(node.snapshot);
       if(this.pendingActivation.delete(node.id))queueMicrotask(()=>{if(element.isConnected)this.enter(element,'start');});
+      else if(unchanged&&this.hooks.remount?.(element,model))return;
     }else{
       // Unsupported imported TeX is retained verbatim, never silently rewritten.
       element.textContent='\\('+node.texExpression+'\\)';
       element.title='此导入公式保留原始 LaTeX；尚不能转换为结构化编辑。';
-      if(window.ready)void MathJax.typesetPromise([element]);
+      if(window.ready)void MathJax.typesetPromise([element]).finally(()=>MathJax.typesetClear([element]));
     }
     this.scheduleChange();
   }
   detach(element:HTMLElement){if(element&&this.mounts.get(element.dataset.mathId!)===element)this.mounts.delete(element.dataset.mathId!);}
-  private scheduleChange(){
-    if(this.pending)return;this.pending=true;
-    queueMicrotask(()=>{this.pending=false;if(this.initialized)this.hooks.change();});
+  private scheduleChange(scope:MathChange='document'){
+    const pending=this.pendingChange;
+    if(pending){
+      if(pending==='prose')this.pendingChange=scope;
+      else if(scope!=='prose'&&scope!==pending)this.pendingChange='document';
+      return;
+    }
+    this.pendingChange=scope;
+    queueMicrotask(()=>{
+      const change=this.pendingChange;
+      this.pendingChange=undefined;
+      if(this.initialized)this.hooks.change(change);
+    });
+  }
+  private editedFormula(operations:readonly Operation[]){
+    let path:number[]|undefined;
+    for(const op of operations){
+      if(op.type==='set_selection')continue;
+      if(op.type!=='set_node'||path&&!Path.equals(path,op.path)||
+        !('snapshot' in op.newProperties)||!Object.keys({...op.properties,...op.newProperties})
+          .every(key=>key==='snapshot'||key==='texExpression'))return;
+      path=op.path;
+    }
+    const node=path&&this.editor.api.node<FormulaNode>(path)?.[0];
+    if(!node||!isFormula(node)||!node.snapshot||!this.checkedFormulaSources.has(node.id))return;
+    const model=this.models.get(node.id),element=this.mounts.get(node.id);
+    if(!model||!element?.isConnected)return;
+    // Slate may replay the exact same operation object during redo. Compare
+    // the resulting content, never the identity of a previously seen write.
+    const snapshot=model.snapshot();
+    if(snapshot!==node.snapshot&&this.snapshotContent(snapshot)!==this.snapshotContent(node.snapshot))model.restore(node.snapshot);
+    return element;
   }
   private changed(){
+    if(this.initialized&&!this.readOnlyView)this.updateMathSelection();
     if(this.initialized)this.proofreader.changed(this.editor.operations);
     if(!this.initialized||this.syncing)return;
-    const kind=documentChangeKind(this.editor.operations);
-    if(kind==='selection'){
-      this.scheduleChange();return;
-    }
-    if(kind==='other'){
+    const operations=this.editor.operations;
+    const kind=documentChangeKind(operations);
+    if(kind!=='selection')this.save();
+    if(kind!=='other'){this.scheduleChange('prose');return;}
+    const formula=this.editedFormula(operations);
+    if(formula){this.scheduleChange(formula);return;}
+    const paragraph=operations.length>0&&operations.every(paragraphEdit);
+    if(!paragraph){
       this.ensureFormulas();
       // Document undo/redo is authoritative before the next math repaint.
-      for(const [raw] of NodeApi.nodes(this.editor)){
-        if(!isFormula(raw))continue;
-        const n=raw as FormulaNode,m=this.models.get(n.id);
+      for(const [n] of formulaLocations(this.editor.children)){
+        const m=this.models.get(n.id);
         // Cursor/selection belongs to the live math editor. A prose selection or
         // repaint must not restore an older cursor from the saved node snapshot.
         if(m&&n.snapshot&&this.snapshotContent(m.snapshot())!==this.snapshotContent(n.snapshot))m.restore(n.snapshot);
       }
     }
-    this.save();this.scheduleChange();
+    // A plain top-level paragraph preserves document order and measure.
+    // React reattaches any moved mounts, where their metrics are checked.
+    const plain=paragraph&&!this.blockEditor&&operations.every(op=>{
+      if(op.type!=='split_node'&&op.type!=='merge_node'||!('type' in op.properties))return true;
+      return op.path.length===1&&Object.keys(op.properties).every(key=>key==='id'||key==='type');
+    });
+    this.scheduleChange(plain?'prose':'document');
   }
   entries():FormulaEntry[]{
     if(!this.models.size)return [];
@@ -400,8 +530,16 @@ export class PlateMathHost implements DocumentHost {
     });
   }
   private locate(element:HTMLElement):[FormulaNode,number[]]|undefined {
-    const found=formulaLocations(this.editor.children).find(([node])=>node.id===element.dataset.mathId);
-    return found?[found[0],[...found[1]]]:undefined;
+    const id=element.dataset.mathId;if(!id)return;
+    const last=this.lastLocation;
+    if(last?.id===id&&this.editor.api.hasPath(last.path)){
+      const node=this.editor.api.node<FormulaNode>(last.path)?.[0];
+      if(node&&isFormula(node)&&node.id===id)return [node,[...last.path]];
+    }
+    const found=formulaLocations(this.editor.children).find(([node])=>node.id===id);
+    if(!found)return;
+    this.lastLocation={id,path:[...found[1]]};
+    return [found[0],[...found[1]]];
   }
   private save(){
     if(this.options.recovery===false||this.recoveryTimer!==undefined||!this.initialized||this.recoverySuspended)return;
@@ -437,13 +575,15 @@ export class PlateMathHost implements DocumentHost {
     }
     return content;
   }
-  private synchronizeMath(includeCursor:boolean):boolean {
+  private synchronizeMath(includeCursor:boolean,element?:HTMLElement):boolean {
     if(this.syncing||!this.initialized)return false;
     if(!this.models.size)return false;
     this.syncing=true;
     let changed=false;
     try{
-      for(const [node,path] of formulaLocations(this.editor.children)){
+      const target=element&&this.locate(element);
+      if(element&&!target)return false;
+      for(const [node,path] of target?[target]:formulaLocations(this.editor.children)){
         const model=this.models.get(node.id);if(!model)continue;
         const snapshot=model.snapshot();if(snapshot===node.snapshot)continue;
         const contentChanged=!node.snapshot||this.snapshotContent(snapshot)!==this.snapshotContent(node.snapshot);
@@ -458,13 +598,13 @@ export class PlateMathHost implements DocumentHost {
     }finally{this.syncing=false;}
     return changed;
   }
-  syncMath(){
-    if(this.synchronizeMath(false))this.save();
+  syncMath(element?:HTMLElement){
+    if(this.synchronizeMath(false,element))this.save();
   }
-  persist(){
+  persist(element?:HTMLElement){
     if(this.syncing||!this.initialized)return;
     this.recoverySuspended=false;
-    this.synchronizeMath(true);this.saveNow();
+    this.synchronizeMath(true,element);this.saveNow();
   }
   exportLatex(){return plateLatex(this.editor.children as Value);}
   serializeDocument(){this.persist();return this.serialized(true);}
@@ -494,6 +634,36 @@ export class PlateMathHost implements DocumentHost {
     const saved=JSON.stringify(baseline),comparison=new DocumentContentComparison(saved);
     this.savedDocument=saved;this.savedContent=comparison;
   }
+  private loadNodes(value:Value){
+    // A replacement removes all prior nodes. For unique imported IDs a
+    // single pass is enough. Plate's normal insertion path checks every
+    // inserted ID against all previously inserted paragraphs.
+    const ids=new Set<string>();
+    const unique=(nodes:TElement['children']):boolean=>{
+      for(const node of nodes){
+        if('_id' in node)return false;
+        if(node.id!==undefined){
+          if(typeof node.id!=='string'||!node.id||ids.has(node.id))return false;
+          ids.add(node.id);
+        }
+        if(Array.isArray(node.children)&&!unique(node.children))return false;
+      }
+      return true;
+    };
+    const editor=this.editor;
+    const {filter,disableInsertOverrides,idKey}=editor.getOptions(NodeIdPlugin);
+    if(idKey!=='id'||!unique(value)||!ids.size){editor.tf.setValue(value);return;}
+    editor.tf.withoutNormalizing(()=>{
+      // Keep generation of missing IDs, and restore ordinary duplicate
+      // checks before any normalization, paste or subsequent edit.
+      editor.setOptions(NodeIdPlugin,{
+        disableInsertOverrides:true,
+        filter:entry=>!ids.has(entry[0].id as string)&&(filter?.(entry)??true),
+      });
+      try{editor.tf.setValue(value);}
+      finally{editor.setOptions(NodeIdPlugin,{filter,disableInsertOverrides});}
+    });
+  }
   openDocument(source:string){
     const opened=parseDocumentEnvelope(source);
     if(this.blockEditor){
@@ -513,9 +683,15 @@ export class PlateMathHost implements DocumentHost {
     this.hooks.leave();this.activeFormula=undefined;this.pendingActivation.clear();this.models.clear();
     this.checkedFormulaSources.clear();this.formulaMigrations.clear();
     flushSync(()=>{
-      this.applyTypography(opened.typography??defaultTypography);this.legacyFields=opened.legacyFields;this.editor.tf.setValue(opened.value);
-      this.ensureFormulas();
-      this.editor.tf.withoutSaving(()=>this.editor.tf.normalize({force:true}));
+      this.applyTypography(opened.typography??defaultTypography);this.legacyFields=opened.legacyFields;
+      // Loading replaces the undo baseline. Otherwise every derived formula
+      // snapshot rebases the entire import batch just before it is discarded.
+      this.editor.history={undos:[],redos:[]};
+      this.editor.tf.withoutSaving(()=>{
+        this.loadNodes(opened.value);
+        this.ensureFormulas();
+        this.editor.tf.normalize({force:true});
+      });
       // A reused block can change typography in this same React flush. Publish
       // the new Slate tree before a render can see stale leaves from the last block.
       if(this.blockEditor)this.editor.api.onChange();
@@ -525,7 +701,7 @@ export class PlateMathHost implements DocumentHost {
       const node=raw as FormulaNode;
       if(node.snapshot&&!this.models.has(node.id)){const model=new EditorModel();model.restore(node.snapshot);this.models.set(node.id,model);}
     }
-    this.proofreader.reset();this.editor.history={undos:[],redos:[]};
+    this.proofreader.reset();
     this.persist();this.markDocumentSaved(this.serializeDocument());this.scheduleChange();
   }
   exportMarkdown(){
@@ -552,15 +728,14 @@ export class PlateMathHost implements DocumentHost {
       observer.observe(this.mount,{childList:true,subtree:true});
     });
   }
-  exportHtml():Promise<string> {return this.exportView();}
-  exportPrintHtml(options:PrintLayout,renderOptions?:PrintRenderOptions):Promise<string> {return this.exportView(options,renderOptions);}
-  private async exportView(print?:PrintLayout,renderOptions?:PrintRenderOptions):Promise<string> {
-    const {root,content}=await this.exportSnapshot(!!print,renderOptions);
-    if(print){
-      const {preparePrintHtml}=await import('./print-document');
-      return preparePrintHtml(root,content,print,renderOptions);
-    }
-    return exportRenderedHtml(root,content);
+  async exportHtml():Promise<string> {return (await this.exportLayout()).html;}
+  async exportPrintHtml(options:PrintLayout,renderOptions?:PrintRenderOptions):Promise<string> {
+    return (await this.exportLayout(options,renderOptions)).html;
+  }
+  async exportLayout(print?:PrintLayout,renderOptions?:PrintRenderOptions){
+    const {root,content}=await this.exportSnapshot(!!print||!!renderOptions,renderOptions);
+    const {preparePaperSnapshot}=await import('./print-document');
+    return preparePaperSnapshot(root,content,print,renderOptions);
   }
   async capturePrintLayout<T>(layout:PrintLayout,options:PrintRenderOptions,capture:(view:RenderedPrintLayout)=>T|Promise<T>):Promise<T>{
     const {root,content}=await this.exportSnapshot(true,options);
@@ -574,6 +749,9 @@ export class PlateMathHost implements DocumentHost {
     flushSync(()=>this.syncMath());
     await this.whenViewReady();
     if(!print||invalidFormula!=='literal')await this.hooks.renderForExport?.();
+    return this.layoutContent(print,equationNumberOffset);
+  }
+  layoutContent(print=false,equationNumberOffset=0){
     const root=this.mount.querySelector<HTMLElement>('.document-zoom-surface');
     if(!root)throw Error(t('The document is not ready to export.'));
     const value=this.editor.children,index=referenceTargets(value,this.equationNumbers);
@@ -598,7 +776,15 @@ export class PlateMathHost implements DocumentHost {
         const firstNumber=equationNumber;
         if(numbered)equationNumber+=intrinsic?equationNumbering(source).count:1;
         if(element&&(source.trim()||print)){
-          const typesetSource=formulaTypesetSource(source,display,numbered,print,!!intrinsic);
+          // Only a different measure needs a new TeX input. A passive
+          // document may have a saved snapshot without a mounted model.
+          const typesetSource=()=>{
+            let model=this.models.get(formula.id);
+            if(!model&&formula.snapshot){model=new EditorModel();model.restore(formula.snapshot);}
+            model??=this.sourceModel(source);
+            const body=structuredTex(model,{dinish:root.dataset.mathFont==='mathjax-dinish'});
+            return formulaTypesetSource(body,display,numbered,print,!!intrinsic);
+          };
           formulas.push({element,source,typesetSource,...(print?{firstNumber}:{})});
         }
         continue;
@@ -716,17 +902,32 @@ export class PlateMathHost implements DocumentHost {
     this.editor.tf.blur();
     flushSync(()=>{this.editor.tf.deselect();this.editor.api.onChange();});this.activeFormula=element;this.hooks.activate(element,model,edge);
   }
+  // Select All keeps the current viewport. Cursor navigation, including
+  // Shift+Ctrl+End, creates a different selection and still follows its focus.
+  private scrollSelection:typeof scrollTextSelection=(editor,range)=>{
+    if(!this.wholeSelection||this.wholeSelection!==editor.selection)scrollTextSelection(editor,range);
+  };
   selectDocument(){
     // A normal formula exit can insert a paragraph at a document edge.
     // Select the original document, including boundary voids, without editing it.
     this.activeFormula=undefined;
     this.hooks.leave();
     this.editor.tf.focus();
-    flushSync(()=>{this.editor.tf.select([]);this.editor.api.onChange();});
+    flushSync(()=>{
+      // A click can collapse the DOM range while Slate still holds the
+      // previous whole-document selection. Re-selecting an identical
+      // range would be a no-op and the pending click could overwrite it.
+      const range=this.editor.api.range([])!;
+      if(this.editor.selection&&Range.equals(this.editor.selection,range))this.editor.tf.deselect();
+      this.editor.tf.select(range);
+      this.wholeSelection=this.editor.selection;
+      this.editor.api.onChange();
+    });
   }
   exit(element:HTMLElement,direction:-1|1,focus=true){
     this.activeFormula=undefined;
-    this.hooks.leave();this.persist();const entry=this.locate(element);if(!entry)return;
+    // Crossing back to prose only commits the formula we just left.
+    this.hooks.leave();this.persist(element);const entry=this.locate(element);if(!entry)return;
     const [node,path]=entry;
     flushSync(()=>{
       let point=direction<0?this.editor.api.before(path):this.editor.api.after(path);
@@ -739,7 +940,14 @@ export class PlateMathHost implements DocumentHost {
       if(point)this.editor.tf.select(point);
       if(this.blockEditor)this.editor.api.onChange();
     });
-    if(focus)this.editor.tf.focus();
+    if(focus){
+      // Slate publishes the new selection in a microtask. Calling focus
+      // before that schedules a timer, leaving a gap where typing is lost.
+      const resume=()=>{
+        if(this.initialized&&this.mount.isConnected&&!this.activeFormula)this.editor.tf.focus();
+      };
+      if(this.editor.operations.length)queueMicrotask(resume);else resume();
+    }
   }
   private objectRange(path:number[]):Range{
     const previous=[...path.slice(0,-1),path[path.length-1]-1],next=Path.next(path);
@@ -778,12 +986,41 @@ export class PlateMathHost implements DocumentHost {
     });
     this.editor.tf.focus();return true;
   }
+  private syncNativeRange(){
+    const dom=this.mount.ownerDocument.getSelection();
+    if(!dom?.rangeCount||!this.mount.contains(dom.anchorNode)||!this.mount.contains(dom.focusNode))return;
+    const range=this.editor.api.toSlateRange(dom,{exactMatch:false,suppressThrow:true});
+    if(range&&(!this.editor.selection||!Range.equals(range,this.editor.selection)))this.editor.tf.select(range);
+  }
+  private captureKey(event:React.KeyboardEvent){
+    // Slate throttles selectionchange. A second key can otherwise act on
+    // the caret from before Shift+Arrow, rather than the highlighted text.
+    if(!event.nativeEvent.isComposing){
+      const mark=(event.ctrlKey||event.metaKey)&&!event.altKey&&
+        (event.shiftKey?/^[xh]$/i:/^[biue,.]$/i).test(event.key);
+      const navigate=event.key==='ArrowLeft'||event.key==='ArrowRight';
+      const del=event.key==='Backspace'||event.key==='Delete';
+      if(mark||navigate||del&&(this.selectedMath.size||!this.mount.ownerDocument.getSelection()?.isCollapsed))this.syncNativeRange();
+    }
+    this.handleObjectDelete(event);
+  }
+  private finishNavigation(event:React.KeyboardEvent){
+    // The browser updates these ranges after keydown. Commit on keyup as
+    // well so releasing a selection clears its formula highlights promptly.
+    if(!event.nativeEvent.isComposing&&/^(Home|End|PageUp|PageDown|ArrowUp|ArrowDown)$/.test(event.key))this.syncNativeRange();
+  }
   private handleObjectDelete(event:React.KeyboardEvent):boolean{
     if((event.key==='Backspace'||event.key==='Delete')&&!event.nativeEvent.isComposing){
       const selection=this.editor.selection;
       if(selection&&!Range.isCollapsed(selection)){
-        const selected=[...NodeApi.nodes(this.editor)].find(([n,path])=>(isFormula(n)||n.type==='tex_reference'||n.type===KEYS.footnoteReference)&&Range.equals(Range.isBackward(selection)?{anchor:selection.focus,focus:selection.anchor}:selection,this.objectRange(path)));
-        if(selected){event.preventDefault();event.stopPropagation?.();if(!event.repeat)this.editor.tf.withNewBatch(()=>this.editor.tf.removeNodes({at:selected[1]}));return true;}
+        const forward=Range.isBackward(selection)?{anchor:selection.focus,focus:selection.anchor}:selection;
+        for(const [node,path] of this.editor.api.nodes({at:selection,voids:true})){
+          if(!isFormula(node)&&node.type!=='tex_reference'&&node.type!==KEYS.footnoteReference)continue;
+          if(!Range.equals(forward,this.objectRange(path)))continue;
+          event.preventDefault();event.stopPropagation();
+          if(!event.repeat)this.editor.tf.withNewBatch(()=>this.editor.tf.removeNodes({at:path}));
+          return true;
+        }
       }
       if(selection&&Range.isCollapsed(selection)){
         if(this.deleteBlankAfterDisplay(event,selection.anchor))return true;

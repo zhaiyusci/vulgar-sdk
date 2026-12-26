@@ -235,8 +235,8 @@
 :root[data-color-scheme] .math-active-region .math-placeholder { outline-color: var(--app-link); }
 :root[data-color-scheme] .math-selected,
 :root[data-color-scheme] .inline-formula.flow-selected,
-:root[data-color-scheme] [data-formula-selected="true"] > .math-mount-wrapper > .inline-formula,
-:root[data-color-scheme] .tex-reference[data-reference-selected="true"] .tex-reference-content {
+:root[data-color-scheme] :where([data-slate-editor]:focus) .inline-formula[data-formula-selected="true"],
+:root[data-color-scheme] :where([data-slate-editor]:focus) .tex-reference[data-reference-selected="true"] .tex-reference-content {
   background: var(--app-selection);
   outline-color: var(--app-selection-edge);
 }
@@ -252,7 +252,7 @@
 }
 :root[data-color-scheme] .tex-reference-content.text-blue-700 { color: var(--app-link); }
 :root[data-color-scheme] .tex-reference-content.text-red-600 { color: var(--app-error); }
-:root[data-color-scheme] .tex-reference[data-reference-selected="true"] .tex-reference-content { color: var(--app-selection-ink); }
+:root[data-color-scheme] :where([data-slate-editor]:focus) .tex-reference[data-reference-selected="true"] .tex-reference-content { color: var(--app-selection-ink); }
 :root[data-color-scheme] #error,
 :root[data-color-scheme] #fontHint {
   background: var(--app-surface);
@@ -351,7 +351,7 @@
   :root[data-color-scheme] .math-placeholder,
   :root[data-color-scheme] .font-warning::after { visibility: hidden; }
   :root[data-color-scheme] .inline-formula.flow-selected,
-  :root[data-color-scheme] [data-formula-selected="true"] > .math-mount-wrapper > .inline-formula,
+  :root[data-color-scheme] .inline-formula[data-formula-selected="true"],
   :root[data-color-scheme] .tex-reference[data-reference-selected="true"] .tex-reference-content {
     background: transparent;
     outline: none;

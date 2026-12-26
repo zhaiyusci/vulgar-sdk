@@ -69,7 +69,7 @@ export function mountApplicationEditor(onDocumentChange:()=>void,{recovery=true}
   };
   try{
     const host=new PlateMathHost(elements.content,math.initialModel,{
-      ...math.hooks,change:()=>{math.hooks.change();onDocumentChange();},
+      ...math.hooks,change:scope=>{math.hooks.change(scope);onDocumentChange();},
     },{recovery});
     try{math.connect(host);}catch(error){try{host.destroy();}catch{/* Keep the original connection error. */}throw error;}
     const releaseSelectAll=bindSelectAll(host,elements,math.hooks);

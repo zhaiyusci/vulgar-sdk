@@ -35,8 +35,8 @@ async function exerciseClient(source) {
     const doc = new DOMParser().parseFromString(html, 'text/html');
     return {
       height: Number(doc.querySelector('meta[name="vn-page-height-pt"]').content),
-      formulas: doc.querySelectorAll('mjx-container').length,
-      bold: doc.querySelector('strong')?.textContent.trim(),
+      formulas: doc.querySelectorAll('svg.inline-formula [data-mml-node=math]').length,
+      bold: doc.querySelector('text[font-weight="700"]')?.textContent.trim(),
     };
   }
 

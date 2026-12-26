@@ -13,13 +13,20 @@ async function check() {
   const assert=(condition,message)=>{if(!condition)throw Error(message);};
   const close=(a,b)=>Math.abs(a-b)<0.25;
   function measure(doc){
-    const sheet=doc.querySelector('#preview')||doc.body;
+    const sheet=doc.querySelector('#preview')||doc.querySelector('svg[data-vn-page]');
     const box=sheet.getBoundingClientRect();
     const rect=element=>{
+      if(element.hasAttribute('data-vn-box')||element.matches('svg.inline-formula')){
+        const matrix=element.parentElement.getScreenCTM();
+        const [x,y,w,h]=element.matches('svg.inline-formula')
+          ?['x','y','width','height'].map(attr=>+element.getAttribute(attr))
+          :element.dataset.vnBox.split(' ').map(Number);
+        return [matrix.e-box.left+x*matrix.a,matrix.f-box.top+y*matrix.d,w*matrix.a,h*matrix.d];
+      }
       const r=element.getBoundingClientRect();
       return [r.left-box.left,r.top-box.top,r.width,r.height];
     };
-    const blocks=[...doc.querySelectorAll('#plateMount .slate-p,#plateMount mjx-math')];
+    const blocks=[...doc.querySelectorAll('#plateMount .slate-p,#plateMount mjx-container > svg,#plateMount svg.inline-formula')];
     return {width:box.width,height:box.height,blocks:blocks.map(rect),main:rect(doc.querySelector('#plateMount'))};
   }
   const sample={
@@ -60,8 +67,8 @@ async function check() {
       await doc.fonts.ready;
       const meta=doc.querySelector('meta[name="vn-page-height-pt"]');
       assert(Number(meta?.content)===result.heightPt,'Preview height metadata is stale.');
-      assert(doc.querySelectorAll('#plateMount mjx-math').length===2,'Preview lost a formula.');
-      assert(doc.querySelectorAll('#plateMount mjx-mtr').length>=2,'Multiline formula lost rows.');
+      assert(doc.querySelectorAll('#plateMount svg.inline-formula [data-mml-node=math]').length===2,'Preview lost a formula.');
+      assert(doc.querySelectorAll('#plateMount :is([data-mml-node=mtr],[data-mml-node=mlabeledtr])').length>=2,'Multiline formula lost rows.');
       compareLayout(live,measure(doc));
     }finally{preview.remove();}
   }

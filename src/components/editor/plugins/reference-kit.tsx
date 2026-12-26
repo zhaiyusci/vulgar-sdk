@@ -1,8 +1,8 @@
 import {flushSync} from 'react-dom';
 import {NodeApi} from 'platejs';
 import {LabelMarker} from '@/components/ui/label-marker';
-import {createPlatePlugin,PlateElement,useEditorSelector,useSelected,useFocused,type PlateElementProps} from 'platejs/react';
-import {referenceTex,resolveReference,type ReferenceNode} from '@/references';
+import {createPlatePlugin,PlateElement,useEditorSelector,useSelected,type PlateElementProps} from 'platejs/react';
+import {referenceTex,editorReferences,type ReferenceNode} from '@/references';
 import {useEquationNumbers} from '@/plate-editor-context';
 import {t} from '@/i18n';
 
@@ -14,10 +14,12 @@ function ReferenceElement(props:PlateElementProps){
 
 function LinkedReference(props:PlateElementProps){
   const node=props.element as ReferenceNode;
-  const selected=useSelected(),focused=useFocused();
+  const selected=useSelected();
   const numbers=useEquationNumbers();
-  const result=useEditorSelector(editor=>resolveReference(editor.children,node,numbers),[node,numbers]);
-  const jump=()=>{const target=result.targets[0];if(target)props.editor.api.toDOMNode(target.node)?.scrollIntoView({block:'center',behavior:'smooth'});};
+  const result=useEditorSelector(editor=>editorReferences(editor.children).resolve(node,numbers),[node,numbers],{
+    equalityFn:(a,b)=>a.text===b.text&&a.invalid===b.invalid&&a.target===b.target,
+  });
+  const jump=()=>{if(result.target)props.editor.api.toDOMNode(result.target)?.scrollIntoView({block:'center',behavior:'smooth'});};
   const description='\\'+node.command+'{'+node.keys.join(',')+'}'+(result.invalid?' — '+t('Unresolved, unnumbered or duplicate reference'):'')+' — '+t('Click to select; Ctrl/Cmd-click to follow; double-click to edit.');
   const trigger=<span contentEditable={false} role="link"
       className={'tex-reference-content '+(result.invalid?'text-red-600 underline decoration-wavy':'text-blue-700')}
@@ -40,7 +42,7 @@ function LinkedReference(props:PlateElementProps){
       }}
       onDoubleClick={event=>{event.preventDefault();document.dispatchEvent(new CustomEvent('edit-tex-reference',{detail:node.id}));}}
     >{result.text}</span>;
-  return <PlateElement {...props} as="span" className="tex-reference" attributes={{...props.attributes,'data-reference-selected':selected&&focused?'true':'false'}}>
+  return <PlateElement {...props} as="span" className="tex-reference" attributes={{...props.attributes,'data-reference-selected':selected?'true':'false'}}>
     {trigger}{props.children}
   </PlateElement>;
 }

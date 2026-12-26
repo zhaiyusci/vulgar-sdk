@@ -1,0 +1,13 @@
+/* Keep hit targets and interaction paint separate from the formula paths. */
+/* The prose reset makes all SVGs blocks, which discards MathJax's
+   negative vertical alignment and lifts every subscript by its depth. */
+mjx-container[jax="SVG"] > svg { display:inline; max-width:none; }
+mjx-container[jax="SVG"] text { text-rendering:geometricPrecision; }
+mjx-container[jax="SVG"] :is(.math-region, .math-item, .math-placeholder) { pointer-events:bounding-box; }
+mjx-container[jax="SVG"] :is(.math-placeholder,.math-code-space) { fill:transparent; stroke:transparent; }
+[data-math-highlight] { pointer-events:none; border-radius:2px; }
+[data-math-highlight="selection"] { background:var(--app-selection,rgba(36,110,194,.2)); }
+[data-math-highlight="region"] {
+  background:var(--app-math-active,rgba(36,110,194,.065));
+  box-shadow:0 2px 0 var(--app-math-edge,rgba(36,110,194,.45));
+}

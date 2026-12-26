@@ -7,7 +7,7 @@ import type { PlateElementProps } from 'platejs/react';
 
 import { type VariantProps, cva } from 'class-variance-authority';
 import { PlateElement,useEditorSelector } from 'platejs/react';
-import {referenceTargets} from '@/references';
+import {editorReferences} from '@/references';
 
 const headingVariants = cva(
   'relative mb-1 data-[nav-target=true]:rounded-md data-[nav-target=true]:bg-(--color-highlight)',
@@ -29,14 +29,14 @@ export function HeadingElement({
   variant = 'h1',
   ...props
 }: PlateElementProps & VariantProps<typeof headingVariants>) {
-  const number=useEditorSelector(editor=>referenceTargets(editor.children).find(target=>target.node===props.element)?.number,[props.element]);
+  const number=useEditorSelector(editor=>editorReferences(editor.children).number(props.element),[props.element]);
   return (
     <PlateElement
       as={variant!}
       className={headingVariants({ variant })}
       {...props}
     >
-      {props.element.texLabel&&<span className="tex-label-anchor"><LabelMarker id={String(props.element.id)} label={String(props.element.texLabel)} /></span>}{number&&<span contentEditable={false} className="mr-2">{number}</span>}{props.children}
+      {props.element.texLabel&&<span className="tex-label-anchor tex-heading-label"><LabelMarker id={String(props.element.id)} label={String(props.element.texLabel)} /></span>}{number&&<span contentEditable={false} className="mr-2">{number}</span>}{props.children}
     </PlateElement>
   );
 }

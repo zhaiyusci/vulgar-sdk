@@ -6,14 +6,17 @@ function sizeMark(value:unknown) {
   return typeof value==='string'||typeof value==='number'?value:undefined;
 }
 
+export function mathSizeMark(node:TElement|undefined){
+  return sizeMark(node?.children?.[0]?.fontSize??node?.fontSize);
+}
+
 /** Resolve local prose size without changing saved math or neighbouring text.
  * Only blocks infer missing sizes from adjacent prose. Explicit marks on a
  * formula must also survive opening the document in the print renderer.
  */
-export function mathProseSize(editor:PlateEditor,element:TElement,inheritProse=true):string|number|undefined {
-  const path=inheritProse?editor.api.findPath(element):undefined;
-  const node=path?editor.api.node<TElement>(path)?.[0]:element;
-  const own=sizeMark(node?.children?.[0]?.fontSize??node?.fontSize);
+export function mathProseSize(editor:PlateEditor,element:TElement):string|number|undefined {
+  const path=editor.api.findPath(element);
+  const own=mathSizeMark(path?editor.api.node<TElement>(path)?.[0]:element);
   if(own!==undefined)return own;
   if(!path?.length)return undefined;
   const parent=editor.api.node<TElement>(path.slice(0,-1))?.[0];

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Dynamic output switching and CHTML stylesheet restoration adapted from
+// Dynamic output switching adapted from
 // Tormulaext's web/mathjax-font.ts.
 import {mathFontBase,mathFontOrDefault,mathFonts,type MathFont} from './mathjax-font-assets';
 import type {OutputFont} from './mathjax-font-types';
@@ -10,17 +10,17 @@ import {bindMhchemArrows,type MhchemFont} from './mathjax-mhchem-arrows';
 
 interface Output {
   font:MhchemFont;
-  chtmlStyles?:HTMLStyleElement|null;
   setAdaptor(adaptor:unknown):void;
   initialize():void;
 }
-type Mode='chtml'|'svg';
-type FontModule=Partial<Record<'chtml_ts'|'svg_ts',Record<string,OutputFont>>>
-  &Partial<Record<Mode,{install():void}>>;
+interface FontModule {
+  svg_ts?:Record<string,OutputFont>;
+  svg?:{install():void};
+}
 interface Runtime {
-  config:{loader:{paths:Record<string,string>};chtml:Record<string,unknown>;svg?:Record<string,unknown>};
+  config:{loader:{paths:Record<string,string>};svg:Record<string,unknown>};
   loader:{load(name:string):Promise<unknown>};
-  startup:{promise:Promise<void>;output:Output;getOutputJax():Output;document:{adaptor:unknown;outputJax:Output;rerenderPromise():Promise<void>}};
+  startup:{promise:Promise<void>;output:Output;getOutputJax():Output;document:{adaptor:unknown;outputJax:Output}};
   _:{output:{fonts:Record<string,FontModule>}};
 }
 interface FontState {
@@ -52,25 +52,18 @@ async function switchFont(runtime:Runtime,state:FontState,font:MathFont,doc:Docu
   if(font===state.current)return;
   await runtime.startup.promise;
   const {startup,config}=runtime;
-  const mode:Mode=config.svg?'svg':'chtml';
-  const settings=config[mode]!;
-  const previous=startup.output;
-  const sheet=previous.chtmlStyles;
-  // Dynamic glyphs are added through CSSOM. A detached style element loses
-  // those rules unless they are written back to the text before the swap.
-  if(sheet?.sheet)sheet.textContent=Array.from(sheet.sheet.cssRules,rule=>rule.cssText).join('\n');
-  state.outputs.set(state.current,previous);
+  const settings=config.svg;
+  state.outputs.set(state.current,startup.output);
   let next=state.outputs.get(font);
   if(!next){
     const base=mathFontBase(font,doc);
     config.loader.paths[font]=base;
-    await runtime.loader.load('['+font+']/'+mode);
-    const module=runtime._.output.fonts[font]?.[mode==='svg'?'svg_ts':'chtml_ts'];
+    await runtime.loader.load('['+font+']/svg');
+    const module=runtime._.output.fonts[font]?.svg_ts;
     const fontData=module&&Object.values(module).find(value=>typeof value==='function'&&'defaultVariants' in value);
     if(!fontData)throw Error('Could not load math font '+mathFonts[font]);
     installUnicodeFontVariants(fontData);
-    Object.assign(settings,{font:'['+font+']',fontData,dynamicPrefix:'['+font+']/'+mode+'/dynamic'});
-    if(mode==='chtml')settings.fontURL=base+'/chtml/woff2';
+    Object.assign(settings,{font:'['+font+']',fontData,dynamicPrefix:'['+font+']/svg/dynamic'});
     next=startup.getOutputJax();next.setAdaptor(startup.document.adaptor);next.initialize();
     installMathLayout(next,font);
     if(font==='mathjax-dinish')installDinishInput(runtime);
@@ -78,19 +71,9 @@ async function switchFont(runtime:Runtime,state:FontState,font:MathFont,doc:Docu
   startup.document.outputJax=startup.output=next;
   settings.font='['+font+']';
   if(!state.outputs.has(font)){
-    for(const name of ['mathjax-bboldx','mathjax-mhchem'])runtime._.output.fonts[name]?.[mode]?.install();
+    for(const name of ['mathjax-bboldx','mathjax-mhchem'])runtime._.output.fonts[name]?.svg?.install();
     bindMhchemArrows(next.font);
     state.outputs.set(font,next);
   }
   state.current=font;
-  if(mode==='chtml'){
-    // Reattach before rerendering. Otherwise the output jax can mark a new
-    // glyph as emitted even though its stylesheet was still detached.
-    const saved=next.chtmlStyles;
-    if(saved&&!saved.isConnected){
-      const current=doc.getElementById('MJX-CHTML-styles');
-      if(current)current.replaceWith(saved);else doc.head.append(saved);
-    }
-    await startup.document.rerenderPromise();
-  }
 }

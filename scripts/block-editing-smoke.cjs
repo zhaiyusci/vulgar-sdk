@@ -172,12 +172,12 @@ async function checkEditing(page) {
   assert.equal(inserted.color,'#0000ff');
   assert.equal(inserted.backgroundColor,'#ffff00');
   assert.ok(Math.abs(await size()-40/3)<.01);
-  assert.equal(await page.locator('#plateMount mjx-merror').count(),0);
+  assert.equal(await page.locator('#plateMount [data-mml-node=merror]').count(),0);
   console.log('通过旧公式局部字号、跨选区改字号、独立字号与新公式继承检查');
 
   const display = id => paragraph({text:''},{...formula(true),id},{text:''});
   const selectionBlock = block(display('first'),paragraph({text:'前文'},formula(false),{text:'后文'}),display('last'));
-  const colors = () => page.locator('#textFlow [data-slate-string], #textFlow .inline-formula mjx-math')
+  const colors = () => page.locator('#textFlow [data-slate-string], #textFlow .inline-formula mjx-container > svg')
     .evaluateAll(elements=>elements.map(element=>getComputedStyle(element).color));
   const selectAll = async () => {
     await press('Control+a');
@@ -187,8 +187,14 @@ async function checkEditing(page) {
   const initialColors = await colors();
   assert.equal(initialColors.length,5);
   await selectAll(); // The host just loaded a block and left focus on the page.
+  const outlined = () => page.locator('#textFlow .inline-formula').evaluateAll(elements=>
+    elements.filter(element=>getComputedStyle(element).outlineStyle==='solid').length);
+  assert.equal(await outlined(),3);
+  await page.locator('#textFlow').blur();
+  assert.equal(await outlined(),0,'Body selection paint must follow focus');
   await page.getByText('前文',{exact:true}).click();
   await selectAll();
+  assert.equal(await outlined(),3);
   await paint('text','#FF0000');
   await settle();
   const red = Array(5).fill('rgb(255, 0, 0)');
@@ -215,9 +221,9 @@ async function checkEditing(page) {
   const backgrounds = await page.evaluate(async ()=>{
     const {html} = await window.vulgarEditor.exportBlock();
     const doc = new DOMParser().parseFromString(html,'text/html');
-    return Array.from(doc.querySelectorAll('.math-mount-wrapper'),el=>el.style.backgroundColor);
+    return Array.from(doc.querySelectorAll('rect[fill="#ffffbf"]'),el=>+el.getAttribute('width'));
   });
-  assert.deepEqual(backgrounds,Array(3).fill('rgb(255, 255, 191)'));
+  assert.ok(backgrounds.length>=5&&backgrounds.every(width=>width>0),'Prose and formulas must both retain highlights');
   const items = await page.evaluate(async ()=>(await window.vulgarEditor.exportVectorBlock()).vectorScene.items);
   const drawings = items.filter(item=>item.kind==='svg');
   assert.equal(drawings.length,3);
@@ -246,10 +252,10 @@ async function checkEditing(page) {
   assert.deepEqual(await colors(),initialColors);
   console.log('通过正文与公式全选、局部改色、撤销、重开、矢量导出和颜色重置检查');
 
-  // Inherited text uses mjx-utext. Only a zero typed by the user should paint.
+  // Inherited text is drawn with SVG text. Only a zero typed by the user should paint.
   await load({latex:'U_{\\textnormal{}}',bodyFont:'Arial',fontSize:20});
   const slot = math.locator('.math-placeholder');
-  const digit = math.locator('mjx-msub mjx-utext');
+  const digit = math.locator('[data-mml-node=msub] text:not(.math-placeholder *)');
   assert.ok(await slot.isVisible());
   assert.ok(await digit.isHidden());
   const {vectorScene} = await page.evaluate(()=>window.vulgarEditor.exportVectorBlock());

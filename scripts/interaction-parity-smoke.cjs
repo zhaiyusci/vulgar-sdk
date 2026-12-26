@@ -26,6 +26,11 @@ function geometry(page) {
     const root = document.querySelector('#plateMount');
     const origin = root.getBoundingClientRect();
     return Array.from(root.querySelectorAll('.slate-p'), el => {
+      if(el.dataset.vnBox){
+        const [x,y,,h]=el.dataset.vnBox.split(' ').map(Number);
+        const {a,d,e,f}=el.getScreenCTM();
+        return {left:e-origin.left+x*a,top:f-origin.top+y*d,height:h*d,blank:!el.children.length};
+      }
       const box = el.getBoundingClientRect();
       const style = getComputedStyle(el);
       return {
@@ -59,10 +64,10 @@ async function checkLayout(page, output) {
   assert.equal(live[3].left, live[1].left);
   assert.equal(live[4].left, 24);
   assert.ok(live[5].height > 0 && live[6].height > live[5].height, 'Blank line lost its authored size');
-  assert.equal(printed[5].breaks, 1);
-  assert.equal(printed[6].breaks, 1);
-  assert.equal(printed[7].breaks, 0, 'Display formula acquired an extra prose line');
-  assert.equal(await output.locator('.math-block-node').count(), 1);
+  assert.equal(printed[5].blank, true);
+  assert.equal(printed[6].blank, true);
+  assert.equal(printed[7].blank, false);
+  assert.equal(await output.locator('svg.inline-formula.display-formula').count(), 1);
   assert.equal(await output.locator('[data-empty-text], [data-slate-zero-width]').count(), 0);
   for (let i = 0; i < live.length; i++) {
     for (const key of ['left', 'top', 'height']) {
@@ -389,7 +394,7 @@ async function checkDocumentColor(page, presets) {
     window.vulgarEditor.load(source);
     await window.vulgarEditor.settle();
   }, JSON.stringify({version: 1, value}));
-  const content = page.locator('#textFlow [data-slate-string], #textFlow .inline-formula mjx-math');
+  const content = page.locator('#textFlow [data-slate-string], #textFlow .inline-formula mjx-container > svg');
   const colors = () => content.evaluateAll(nodes => nodes.map(node => getComputedStyle(node).color));
   const initial = await colors();
   assert.equal(initial.length, 5);

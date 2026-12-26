@@ -3,6 +3,8 @@ import {flushSync} from 'react-dom';
 import {mountApplicationEditor} from './application-editor';
 import {elementById} from './dom';
 import type {RenderedFormula} from './math-editor';
+import {installLiveColumn} from './layout/live';
+import type {PaperSnapshot} from './layout/paint';
 import type {PrintLayout,PrintRenderOptions} from './print-document';
 
 export interface DocumentEditorOptions {
@@ -27,6 +29,7 @@ export interface DocumentEditorSession {
   markSaved(snapshot:string):void;
   exportLatex():string;
   print(layout:PrintLayout,options?:PrintRenderOptions):Promise<string>;
+  exportLayout(layout?:PrintLayout,options?:PrintRenderOptions):Promise<PaperSnapshot>;
   /** Pass null to restore the application's normal document numbering. */
   setEquationNumberOffset(offset:number|null):void;
   /** Commit active math input and let a consumer read the settled live layout. */
@@ -62,6 +65,7 @@ export function createDocumentEditor(options:DocumentEditorOptions={}) {
   const {host,math}=application;
   let disposed=false;
   let sourceRevision=0,equationNumberOffset:number|null=null;
+  const column=installLiveColumn(mount);
   const checkMounted=()=>{
     if(disposed)throw Error('The document editor is no longer mounted.');
   };
@@ -79,10 +83,15 @@ export function createDocumentEditor(options:DocumentEditorOptions={}) {
     save(){checkMounted();finishComposition();return host.serializeDocument();},
     markSaved(snapshot){checkMounted();host.markDocumentSaved(snapshot);},
     exportLatex(){checkMounted();finishComposition();host.syncMath();return host.exportLatex();},
-    async print(layout,options){
+    async print(layout,options){return (await session.exportLayout(layout,options)).html;},
+    async exportLayout(layout,options){
       checkMounted();finishComposition();
       const numbering=equationNumberOffset===null?undefined:{equationNumberOffset};
-      return host.exportPrintHtml(layout,{...numbering,...options});
+      const revision=sourceRevision;
+      const result=await host.exportLayout(layout,{...numbering,...options});
+      checkMounted();
+      if(sourceRevision!==revision)throw Error('The document changed during layout capture.');
+      return result;
     },
     setEquationNumberOffset(offset){
       checkMounted();
@@ -107,12 +116,12 @@ export function createDocumentEditor(options:DocumentEditorOptions={}) {
       checkSnapshot();
       return result;
     },
-    async settle(){checkMounted();await host.whenViewReady();await math.hooks.renderForExport();},
+    async settle(){checkMounted();await host.whenViewReady();await math.hooks.renderForExport();await mount.ownerDocument.fonts?.ready;},
     isDirty(){checkMounted();return host.hasUnsavedChanges();},
     insertFormula(source,display=false){checkMounted();host.insertFormula(display,source);},
     dispose(){
       if(disposed)return;
-      disposed=true;
+      disposed=true;column?.dispose();
       try{application.dispose();}finally{restoreMount();}
     },
   };

@@ -25,9 +25,9 @@ async function renderDocument<T>(source:string,capture:(host:PlateMathHost)=>Pro
   }
 }
 
-/** Render native document JSON without mounting an editing session or touching drafts. */
-export function renderDocumentPrintHtml(source:string,layout:PrintLayout,options:PrintRenderOptions={}):Promise<string>{
-  return renderDocument(source,host=>host.exportPrintHtml(layout,options));
+/** Render a saved document without opening a session or touching drafts. */
+export function renderDocumentLayout(source:string,layout:PrintLayout,options:PrintRenderOptions={}){
+  return renderDocument(source,host=>host.exportLayout(layout,options));
 }
 
 export function captureDocumentPrintLayout<T>(source:string,layout:PrintLayout,options:PrintRenderOptions,capture:(view:RenderedPrintLayout)=>T|Promise<T>):Promise<T>{

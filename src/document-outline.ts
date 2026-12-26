@@ -29,20 +29,24 @@ export function outlineHeadingAnchor(path:readonly number[]):string {
 /** Numbers and titles are always derived from current document order, never stored in a TOC node. */
 export function documentOutline(nodes:readonly unknown[],options:{includeEmpty?:boolean}={}):DocumentOutlineEntry[] {
   const result:DocumentOutlineEntry[]=[],counts=[0,0,0,0,0,0];
-  const walk=(children:readonly unknown[],parent:number[])=>children.forEach((raw,index)=>{
+  // Only headings need a persistent path. Reuse the traversal stack for all other nodes.
+  const path:number[]=[];
+  const walk=(children:readonly unknown[])=>children.forEach((raw,index)=>{
     if(!raw||typeof raw!=='object')return;
-    const node=raw as Record<string,unknown>,path=[...parent,index];
+    const node=raw as Record<string,unknown>;
     // Generated contents and footnotes are not document sections.
     if(node.type==='toc'||node.type==='document_metadata'||node.type==='footnoteDefinition'||node.type==='equation'||node.type==='inline_equation')return;
+    path.push(index);
     if(typeof node.type==='string'&&/^h[1-6]$/.test(node.type)){
       const depth=Number(node.type[1]);counts[depth-1]++;counts.fill(0,depth);
       const title=outlineHeadingText(node).replace(/\s+/g,' ').trim();
       // Empty headings retain their real section number but produce no blank navigation row.
-      if(title||options.includeEmpty)result.push({node:node as TElement,path,depth,number:counts.slice(0,depth).join('.'),title,anchor:outlineHeadingAnchor(path)});
+      if(title||options.includeEmpty)result.push({node:node as TElement,path:path.slice(),depth,number:counts.slice(0,depth).join('.'),title,anchor:outlineHeadingAnchor(path)});
     }
-    if(Array.isArray(node.children))walk(node.children,path);
+    if(Array.isArray(node.children))walk(node.children);
+    path.pop();
   });
-  walk(nodes,[]);
+  walk(nodes);
   return result;
 }
 

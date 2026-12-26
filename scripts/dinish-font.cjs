@@ -121,15 +121,8 @@ function dinishComponent(mode) {
 
 function copyDinishFont(out) {
   const target = path.join(out, 'vendor/mathjax-dinish');
-  const web = path.join(target, 'chtml/woff2');
-  fs.cpSync(path.join(noto, 'chtml/woff2'), web, {recursive: true});
-  for (const mode of ['chtml', 'svg']) {
-    fs.writeFileSync(path.join(target, mode + '.js'), dinishComponent(mode));
-  }
-  for (const family of Object.keys(alphabets)) {
-    const name = 'mjx-dinish-' + family.toLowerCase() + '.woff2';
-    fs.copyFileSync(path.join(source, name), path.join(web, name), fs.constants.COPYFILE_EXCL);
-  }
+  fs.mkdirSync(target, {recursive: true});
+  fs.writeFileSync(path.join(target, 'svg.js'), dinishComponent('svg'));
   for (const name of ['OFL.txt', 'SOURCE.md']) {
     fs.copyFileSync(path.join(source, name), path.join(target, name));
     fs.copyFileSync(path.join(noto, name), path.join(target, 'NOTO-' + name));

@@ -54,8 +54,20 @@ button:focus-visible,select:focus-visible,textarea:focus-visible { outline:2px s
   background:var(--app-surface); outline:1px solid #b9c5d5; box-shadow:0 1px 3px #17355119;
 }
 #textFlow {
-  width:100%; max-width:960px; margin:auto; padding-block:.2em; overflow-x:auto;
+  width:100%; max-width:960px; margin:auto; overflow-x:auto;
   text-align:center; font-size:28px; line-height:normal;
+}
+:root[style*="--vn-embed-width"] .formula-sheet { width:calc(var(--vn-embed-width) + 2 * var(--sheet-padding)); }
+/* Match the document's logical density without scaling the UI or gutters. */
+body[data-embedded-editor="formula"] .formula-sheet {
+  min-height:calc(var(--vn-formula-height,0px) + 2 * var(--sheet-padding));
+}
+body[data-embedded-editor="formula"] #textFlow {
+  width:var(--vn-embed-width,calc(100% * var(--vn-paper-unit,1)));
+  margin:0;
+  zoom:var(--vn-paper-unit,1);
+  transform-origin:top left;
+  transform:scale(calc(1 / var(--vn-paper-unit,1)));
 }
 .formula-status { flex:none; padding:0 12px; font-size:12px; }
 .formula-status p { margin:4px 0; overflow-wrap:anywhere; }

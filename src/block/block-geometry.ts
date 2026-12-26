@@ -1,13 +1,18 @@
 // Shared by the live editable block and the print frame used by Office.
 export function paperViewScale(element:Element):number {
-  return Number(element.closest<HTMLElement>('[data-office-paper-scale]')?.dataset.officePaperScale)||1;
+  const office=element.closest<HTMLElement>('[data-office-paper-scale]');
+  if(office)return Number(office.dataset.officePaperScale)||1;
+  // The offscreen block renderer has no zoom dock or transformed paper.
+  if(element.ownerDocument?.body?.dataset.embeddedEditor==='block')return 1;
+  return Number(element.closest<HTMLElement>('[data-editor-zoom]')?.dataset.editorZoom)/100||1;
 }
 
-// CHTML's internal scroll area includes font boxes which do not paint ink.
+// Count the outer viewport of each formula once, plus any visible overhang.
 export function officeFlowHeight(main:HTMLElement):number {
-  const box=main.getBoundingClientRect();let bottom=box.bottom;
-  for(const element of main.querySelectorAll<HTMLElement>('mjx-math,img,svg')){
-    if(element.closest('mjx-container')&&!element.matches('mjx-math'))continue;
+  const surface=main.querySelector('.document-zoom-surface')??main;
+  const box=main.getBoundingClientRect();let bottom=surface.getBoundingClientRect().bottom;
+  for(const element of main.querySelectorAll<HTMLElement>('img,svg')){
+    if(element.closest('mjx-container')&&!element.matches('mjx-container > svg'))continue;
     const bounds=element.getBoundingClientRect();if(bounds.width&&bounds.height)bottom=Math.max(bottom,bounds.bottom);
   }
   const walker=main.ownerDocument.createTreeWalker(main,NodeFilter.SHOW_TEXT);

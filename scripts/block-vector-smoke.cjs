@@ -245,15 +245,16 @@ async function checkInlineBaselines(page) {
       await editor.settle();
       const {vectorScene: {items}} = await editor.exportVectorBlock();
       const text = items.find(item => item.text?.includes('and'));
-      const live = document.querySelectorAll('#plateMount .inline-formula mjx-math');
+      const live = document.querySelectorAll('#plateMount .inline-formula mjx-container > svg');
       const metrics = items.filter(item => item.kind === 'svg').map((item, i) => {
         const svg = new DOMParser().parseFromString(item.svg, 'image/svg+xml').documentElement;
         const {y, width, height} = svg.viewBox.baseVal;
         const em = parseFloat(getComputedStyle(live[i]).fontSize) * 0.75;
         return {baseline: item.y - y * item.height / height, em,
-          horizontal: item.width * 1000 / width, vertical: item.height * 1000 / height,
+          expectedWidth: width * em / 1000, expectedHeight: height * em / 1000, height: item.height,
+          aspect: svg.getAttribute('preserveAspectRatio'),
           advance: live[i].getBoundingClientRect().width * 0.75, width: item.width,
-          prime: live[i].querySelector('.mjx-c2032')?.getBoundingClientRect().top};
+          prime: live[i].querySelector('[data-c="2032"]')?.getBoundingClientRect().top};
       });
       rows.push({mathFont, baseline: text.y, metrics});
     }
@@ -263,8 +264,11 @@ async function checkInlineBaselines(page) {
     assert.equal(metrics.length, 3);
     for (const item of metrics) {
       assert.ok(Math.abs(item.baseline - baseline) < 0.03, mathFont + ' inline baseline');
-      assert.ok(Math.abs(item.horizontal - item.em) < 0.01, mathFont + ' horizontal scale');
-      assert.ok(Math.abs(item.vertical - item.em) < 0.01, mathFont + ' vertical scale');
+      // Chromium reserves space in 1/64 CSS pixel steps. Check the actual
+      // viewport against the em and the uniform scaling policy separately.
+      assert.ok(Math.abs(item.width - item.expectedWidth) < 0.013, mathFont + ' horizontal scale');
+      assert.ok(Math.abs(item.height - item.expectedHeight) < 0.013, mathFont + ' vertical scale');
+      assert.equal(item.aspect, 'xMidYMid meet');
     }
     if (mathFont === 'mathjax-dinish') {
       const [, stacked, single] = metrics;

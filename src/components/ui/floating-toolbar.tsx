@@ -5,14 +5,16 @@ import * as React from 'react';
 import {
   type FloatingToolbarState,
   flip,
+  getSelectionBoundingClientRect,
   offset,
   useFloatingToolbar,
   useFloatingToolbarState,
 } from '@platejs/floating';
 import { useComposedRef } from '@udecode/cn';
-import { KEYS } from 'platejs';
+import { KEYS, RangeApi } from 'platejs';
 import {
   useEditorId,
+  useEditorRef,
   useEventEditorValue,
   usePluginOption,
 } from 'platejs/react';
@@ -29,9 +31,22 @@ export function FloatingToolbar({
 }: React.ComponentProps<typeof Toolbar> & {
   state?: FloatingToolbarState;
 }) {
+  const editor = useEditorRef();
   const editorId = useEditorId();
   const focusedEditorId = useEventEditorValue('focus');
   const isFloatingLinkOpen = !!usePluginOption({ key: KEYS.link }, 'mode');
+
+  const selectionRect = React.useCallback(() => {
+    const range = editor.selection;
+    // For Select All the toolbar surrounds the entire column. Asking for
+    // every selected line's rectangle repeatedly forces offscreen layout.
+    if (range && range.anchor.path[0] !== range.focus.path[0] &&
+        RangeApi.equals(range, editor.api.range([])!)) {
+      const root = editor.api.toDOMNode(editor);
+      if (root) return root.getBoundingClientRect();
+    }
+    return getSelectionBoundingClientRect(editor);
+  }, [editor]);
 
   const floatingToolbarState = useFloatingToolbarState({
     editorId,
@@ -39,6 +54,7 @@ export function FloatingToolbar({
     hideToolbar: isFloatingLinkOpen,
     ...state,
     floatingOptions: {
+      getBoundingClientRect: selectionRect,
       middleware: [
         offset(12),
         flip({

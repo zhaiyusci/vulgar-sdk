@@ -85,7 +85,7 @@ async function checkSDK(page,origin){
         const block=await editor.exportBlock();
         assert(block.equationNumberCount===2&&block.equationNumberOffset===offset,'Lost local numbering mode');
         const print=new DOMParser().parseFromString(await editor.print({widthPt:360}),'text/html');
-        assert(print.querySelectorAll('[id="mjx-eqn:'+(start+2)+'"]').length>0,'Print skipped an automatic number');
+        assert(print.querySelectorAll('[data-vn-equation-id="'+(start+2)+'"]').length>0,'Print skipped an automatic number');
       }
       editor.setEquationNumberOffset(2147483646);
       await mustFail(()=>editor.exportBlock(),/supported range/);
@@ -114,7 +114,11 @@ async function checkSDK(page,origin){
       document:JSON.stringify({version:1,value})});
     const metrics=root=>Array.from(root.querySelectorAll('.inline-formula'),element=>{
       const style=root.ownerDocument.defaultView.getComputedStyle(element);
-      return [style.fontSize,style.color,element.querySelector('mjx-math').getBoundingClientRect().width];
+      if(element.matches('svg')){
+        const size=Math.round(+element.dataset.vnSizePt*4/3*1000)/1000;
+        return [size+'px',style.color,element.width.baseVal.value*element.parentElement.getScreenCTM().a];
+      }
+      return [style.fontSize,style.color,element.querySelector('mjx-container > svg').getBoundingClientRect().width];
     });
     const live=await editor.captureLayout(view=>metrics(view.root));
     const printMetrics=async options=>{
@@ -153,7 +157,7 @@ async function checkSDK(page,origin){
         throw Error('Snapshot recovery did not preserve the source and saved state');
       for(const output of [await editor.print(layout),await print.document(native,layout)]){
         const result=new DOMParser().parseFromString(output,'text/html');
-        if(result.querySelectorAll('.inline-formula mjx-msubsup').length!==4)
+        if(result.querySelectorAll('.inline-formula [data-mml-node=msubsup]').length!==4)
           throw Error('A legacy formula disappeared from print output');
       }
       return {live,printed,local,fixed,override};
@@ -235,21 +239,27 @@ async function checkBridge(page,origin){
   assert.ok(placement.indexOf('y')>=0&&placement.indexOf('y')<placement.indexOf('Edited Draft text'),
     'Display formula did not use the latest Ctrl+Home caret');
 
-  let releaseRenderer;
-  const pause=new Promise(resolve=>{releaseRenderer=resolve});
-  const vectorFrame=url=>url.pathname==='/vulgar-sdk/block-svg.html';
-  await page.route(vectorFrame,async route=>{await pause;await route.fallback()});
+  // Stall the first capture after the bridge locks, then let an editing
+  // retry supersede it. Vector export no longer requests another runtime.
+  await page.evaluate(()=>{
+    window.replies.length=0;
+    const ready=document.fonts.ready;
+    Object.defineProperty(document.fonts,'ready',{configurable:true,get(){
+      if(!window.replies.some(reply=>reply.type==='saveStarted'))return ready;
+      delete document.fonts.ready;
+      return new Promise(resolve=>{window.releaseCapture=()=>resolve(ready);});
+    }});
+  });
   try{
-    await page.evaluate(()=>{window.replies.length=0});
-    const requested=page.waitForRequest(request=>vectorFrame(new URL(request.url())));
-    await page.locator('#officeSave').click();await requested;
+    await page.locator('#officeSave').click();
+    await page.waitForFunction(()=>!!window.releaseCapture);
     await post({type:'error',session:session-1,message:'Stale Office reply'});
     assert.equal(await page.locator('#officeSave').isDisabled(),true);
     await post({type:'error',session,message:'Retry'});
     await page.getByText('Edited Draft text',{exact:true}).click();
     await page.keyboard.press('End');await page.keyboard.insertText(' after retry');
     await page.locator('#officeSave').click();
-    releaseRenderer();await wait('save');
+    await page.evaluate(()=>window.releaseCapture());await wait('save');
     const retry=await page.evaluate(()=>({
       replies:window.replies.map(reply=>reply.type),
       latex:window.replies.find(reply=>reply.type==='save').data.latex,
@@ -259,8 +269,7 @@ async function checkBridge(page,origin){
     assert.match(retry.latex,/Edited Draft text after retry/);
     assert.equal(retry.locked,true,'Superseded export unlocked the active retry');
   }finally{
-    releaseRenderer();
-    await page.unroute(vectorFrame);
+    await page.evaluate(()=>{window.releaseCapture?.();delete document.fonts.ready;});
   }
 }
 async function checkNumberingPolicy(page,origin){
@@ -272,7 +281,7 @@ async function checkNumberingPolicy(page,origin){
     const expect=(condition,message)=>{if(!condition)throw Error(message)};
     const checkHtml=html=>{
       const root=new DOMParser().parseFromString(html,'text/html');
-      expect(root.querySelector('mjx-math')&&!root.querySelector('mjx-labels,mjx-merror'),'Expected unnumbered typeset HTML');
+      expect(root.querySelector('[data-mml-node=math]')&&!root.querySelector('svg[data-labels],[data-mml-node=merror]'),'Expected unnumbered typeset HTML');
     };
     const restricted=await sdk.mountBlockEditor(document.querySelector('main'), options);
     const renderer=await sdk.createBlockRenderer(options);
@@ -285,7 +294,7 @@ async function checkNumberingPolicy(page,origin){
       await restricted.settle();
       const doc=restricted.frame.contentDocument;
       const owner=doc.querySelector('#plateMount .inline-formula');
-      expect(owner?.querySelector('mjx-math')&&!owner.querySelector('mjx-labels'),'The live block still has a number');
+      expect(owner?.querySelector('[data-mml-node=math]')&&!owner.querySelector('svg[data-labels]'),'The live block still has a number');
       owner.dispatchEvent(new doc.defaultView.MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
       const menu=doc.querySelector('.variant-menu:not([hidden])');
       expect(menu?.querySelector('[data-edit-formula-source]'),'Expected formula context menu with source editing');
@@ -343,7 +352,7 @@ async function checkRenderedReferences(page,origin){
       const print=parse(await e.print(layout,{equationNumberOffset:20}));
       const links=Array.from(print.querySelectorAll('.tex-reference-content'),el=>{
         const href=el.getAttribute('href');
-        return href?print.getElementById(href.slice(1))?.querySelector('.inline-formula')?.dataset.texLabel:null;
+        return href?print.getElementById(href.slice(1))?.dataset.texLabel:null;
       });
       const same=native()===saved&&!e.isDirty()&&(!e.getStyle||e.getStyle().equationNumberOffset===7);
       e.setEquationNumberOffset(null);
@@ -372,7 +381,10 @@ async function checkRenderedReferences(page,origin){
       editor.load(source);
       const html=await editor.print({widthPt:500},{invalidFormula:'literal'});
       const page=new DOMParser().parseFromString(html,'text/html');
-      return Array.from(page.querySelectorAll('.inline-formula'),el=>el.querySelector('mjx-labels')?.textContent||el.textContent);
+      return Array.from(page.querySelectorAll('.inline-formula'),el=>{
+        const tag=el.querySelector('[data-vn-equation-id]')?.getAttribute('data-vn-equation-id');
+        return tag?'('+tag+')':el.textContent;
+      });
     },doc([equation('\\frac{'),valid]));
     assert.deepEqual(literal,['\\frac{','(1)']);
   }

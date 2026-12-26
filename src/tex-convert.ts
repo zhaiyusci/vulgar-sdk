@@ -2,7 +2,7 @@
 import {EditorModel,catalog,symbols,unicodeOperatorBase,type Definition,type MathItem,type MathNode,type Region,type ScriptSlot} from './editor-model';
 import {fontDiagnostic} from './font-diagnostics';
 import {preferredMathCommand} from './letter-variants';
-import {importMath} from './tex-import';
+import {importMath,mathNumberAt} from './tex-import';
 import {parseTexDelimiter,parseTexEnvironment,scanTexDelimiter,scanTexEnvironment} from './tex-import-environments';
 import {mathFunction,mathFunctions} from './math-functions';
 import {textSymbolValue} from './text-symbols';
@@ -235,6 +235,8 @@ export function convertMath(source:string):EditorModel {
         if(ch==='%'){const next=commentEnd(text,start);return {items:[opaque(text.slice(start,next))],next,scriptable:false};}
         if(/[}^_$#&]/.test(ch))return {items:[opaque(text.slice(start))],next:text.length,scriptable:false};
         if(ch==='~')return {items:[opaque(ch)],next:start+1,scriptable:false};
+        const number=mathNumberAt(text,start);
+        if(number.length>1)return {items:Array.from(number),next:start+number.length,scriptable:true};
         return {items:[ch],next:start+ch.length,scriptable:true};
       }
       const token=control(text,start);if(!token)return {items:[opaque(text.slice(start))],next:text.length,scriptable:false};

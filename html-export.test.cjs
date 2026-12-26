@@ -217,7 +217,7 @@ test('standalone HTML keeps locally adapted math glyphs without loading a CDN re
   }
 });
 
-test('exported formulas use native MathJax menus without a custom source dialog or editor placeholders',async t=>{
+test('standalone formulas retain source metadata without executing scripts or loading a reader runtime',async t=>{
  const {exportRenderedHtml}=await compiled;
  const h=await view(t,'<p>Text <span class="inline-formula"><mjx-container role="math"><mjx-mrow class="math-region region-r1"><mjx-mspace class="math-boundary boundary-start"></mjx-mspace><mjx-mi>x</mjx-mi><mjx-mrow class="math-placeholder" title="Edit empty slot">□</mjx-mrow><mjx-mspace class="math-caret"></mjx-mspace></mjx-mrow></mjx-container></span></p>');
  const formula=h.root.querySelector('.inline-formula'),before=h.root.outerHTML;
@@ -227,10 +227,9 @@ test('exported formulas use native MathJax menus without a custom source dialog 
  const exported=doc.querySelector('[data-export-math-source]');
  assert.equal(exported.getAttribute('data-export-math-source'),'\\('+source+'\\)');assert.equal(exported.getAttribute('data-slate-tex-expression'),source);
  assert.equal(exported.hasAttribute('role'),false);assert.equal(exported.hasAttribute('tabindex'),false);
- assert.deepEqual(fetched,['https://example.org/editor/mathjax-export-config.js']);
- assert.equal(doc.querySelectorAll('script').length,2);assert.equal(doc.querySelector('script').textContent.includes('notExecuted()'),false);
- const nonce=doc.querySelector('script').getAttribute('nonce');assert.match(nonce,/^[a-f0-9]{32}$/);assert.ok(doc.querySelector('meta[http-equiv]').content.includes("script-src 'nonce-"+nonce+"'"));
- assert.match(doc.querySelector('script[src]').src,/mathjax@4\.1\.3\/tex-chtml\.js$/);
+ assert.deepEqual(fetched,[]);
+ assert.equal(doc.querySelectorAll('script').length,0);
+ assert.doesNotMatch(doc.querySelector('meta[http-equiv]').content,/cdn|script-src/);
  assert.equal(doc.querySelectorAll('dialog,[data-reader-source],[data-formula-source],[contenteditable],.math-placeholder,.math-boundary,.math-caret').length,0);
  assert.doesNotMatch(doc.querySelector('main').textContent,/□/);assert.equal(h.root.outerHTML,before);
 });

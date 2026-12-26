@@ -16,7 +16,9 @@ extern "C" {
 #endif
 typedef struct vn_editor vn_editor;
 typedef enum { VN_DOCUMENT=1, VN_FORMULA=2, VN_BLOCK=3 } vn_mode;
-typedef enum { VN_PDF=1, VN_SVG=2 } vn_format;
+/* VN_SVG keeps the legacy outlined output. VN_SVG_PAGE returns the exact
+   SVG used in the offline HTML, including positioned, selectable text. */
+typedef enum { VN_PDF=1, VN_SVG=2, VN_SVG_PAGE=3 } vn_format;
 /* All calls run on the GUI thread. UTF-8 inputs. Returns NULL/0 on error.
    assets is the SDK assets directory. The new widget begins hidden.
    parent_hwnd may be 0 (also for embedding via vn_qwidget). */

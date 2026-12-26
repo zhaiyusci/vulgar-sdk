@@ -38,7 +38,7 @@ const compiled=build({stdin:{contents:`export {mountApplicationEditor} from './s
     }
     exportLatex(){return JSON.parse(this.data).value[0].children.map(child=>child.texExpression??child.text).join(' ');}
     async whenViewReady(){}
-    async exportPrintHtml(layout,options){return '<html>'+layout.widthPt+' '+options.invalidFormula+'</html>';}
+    async exportLayout(layout,options){return {html:'<html>'+layout.widthPt+' '+options.invalidFormula+'</html>'};}
     destroy(){
       const s=window.applicationTest;s.events.push('host.destroy');s.captured=this.hooks.pendingMathSnapshot();s.composingOnDestroy=this.hooks.isComposing();
       if(s.destroyFailure)throw Error('host destruction failed');
@@ -77,7 +77,9 @@ async function harness(t,settings={}){
    if(!element.classList.contains('math-render-stage'))continue;
    if(element.textContent.includes(String.raw`\begin{equation}`))tags.allCounter++;
    renders.push({width:element.style.width,fontSize:element.style.fontSize,source:element.textContent});
-   const output=window.document.createElement('mjx-container');output.textContent=element.textContent;element.replaceChildren(output);
+   const output=window.document.createElement('mjx-container');
+   const svg=window.document.createElementNS('http://www.w3.org/2000/svg','svg');
+   svg.textContent=element.textContent;output.append(svg);element.replaceChildren(output);
   }}};
  window.eval(await compiled+'\nwindow.applicationEditor=applicationEditor;');
  let application;
@@ -187,7 +189,7 @@ test('live layout capture exposes painted formula input and rejects an outdated 
  assert.equal(document,session.save());
  assert.equal(latex,'Mixed content x');
  await session.captureLayout(layout=>assert.equal(layout.equationNumberCount,1));
- assert.equal(h.renders.length,1,'capturing unchanged content reuses its existing CHTML');
+ assert.equal(h.renders.length,1,'capturing unchanged content reuses its existing SVG');
  await assert.rejects(session.captureLayout(()=>session.setEquationNumberOffset(8)),/changed during layout capture/);
  assert.equal(await session.captureLayout(layout=>layout.formulas.get(formula).firstNumber),8);
  assert.throws(()=>session.setEquationNumberOffset(-1),/Invalid equation number offset/);

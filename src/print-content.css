@@ -10,10 +10,10 @@
 @theme inline {
   --color-background: #fff;
   --color-foreground: #202124;
-  --color-border: #e4e4e7;
+  --color-border: var(--border);
   --color-muted: #f4f4f5;
-  --color-muted-foreground: #71717a;
+  --color-muted-foreground: var(--muted-foreground);
   --color-primary: #18181b;
   --color-brand: oklch(62.3% .214 259.815);
 }
-@layer base { * { border-color: #e4e4e7; } }
+@layer base { * { border-color: var(--border); } }

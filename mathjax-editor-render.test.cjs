@@ -14,23 +14,23 @@ test('the actual editor region renderer preserves MathJax alignment and argument
   const policyModule=new Module(path.resolve('.mathjax-editor-render-policy-test.cjs'),module);policyModule.paths=module.paths;policyModule._compile(policyBundle.outputFiles[0].text,policyModule.id);
   const policy=policyModule.exports,url=directory=>pathToFileURL(path.resolve(directory)).href,plain=value=>JSON.parse(JSON.stringify(value));
   const runtime=await require('mathjax').init({
-    loader:{paths:{mathjax:url('node_modules/mathjax'),fonts:url('node_modules/@mathjax'),'mathjax-bboldx-extension':url('node_modules/@mathjax/mathjax-bboldx-font-extension')},load:['input/tex','output/chtml',...policy.mathJaxExtensionLoads]},
+    loader:{paths:{mathjax:url('node_modules/mathjax'),fonts:url('node_modules/@mathjax'),'mathjax-bboldx-extension':url('node_modules/@mathjax/mathjax-bboldx-font-extension')},load:['input/tex','output/svg',...policy.mathJaxExtensionLoads]},
     tex:{packages:{'[+]':plain(policy.mathJaxTexPackages),'[-]':plain(policy.mathJaxDisabledTexPackages)},require:plain(policy.mathJaxRequireOptions),textmacros:{packages:{'[+]':['textcomp']}},tags:'cases',mathStyle:'TeX',mathStyleGreekLC:true,mathStyleMathAlphabets:true},
-    startup:{typeset:false,output:'chtml',ready(){policy.installUnicodeFonts(globalThis.MathJax._);policy.installMathDelimiters(globalThis.MathJax._);globalThis.MathJax.startup.defaultReady();}}
+    startup:{typeset:false,output:'svg',ready(){policy.installUnicodeFonts(globalThis.MathJax._,'svg_ts');policy.installMathDelimiters(globalThis.MathJax._);globalThis.MathJax.startup.defaultReady();}}
   });
   const {Window}=await import('happy-dom'),window=new Window({url:'http://localhost/'});
   window.document.write('<!doctype html><html><body><div id="preview"><div id="textFlow"><span id="formula"></span></div><textarea id="mathInput" hidden></textarea></div><div id="mathPanel"><div id="insertToolbar"></div><div class="document-actions"><select id="formulaLayout"></select></div></div><div id="error"></div><div id="pendingFontHint"></div><div id="structureCount"></div></body></html>');
   for(const key of ['innerWidth','innerHeight','window','document','navigator','sessionStorage','localStorage','Node','Element','HTMLElement','HTMLInputElement','HTMLTextAreaElement','HTMLSelectElement','HTMLButtonElement','HTMLDialogElement','Document','DocumentFragment','MutationObserver','ResizeObserver','DOMParser','Range','Event','CustomEvent','KeyboardEvent','ClipboardEvent','DOMRect','HTMLDivElement','HTMLSpanElement','NodeFilter','ShadowRoot'])Object.defineProperty(globalThis,key,{value:key==='window'?window:window[key],configurable:true});
   globalThis.getComputedStyle=window.getComputedStyle.bind(window);globalThis.requestAnimationFrame=window.requestAnimationFrame.bind(window);globalThis.cancelAnimationFrame=window.cancelAnimationFrame.bind(window);window.ready=false;
   // The browser API returns a native DOM node. Node MathJax's LiteAdaptor
-  // returns its own tree instead; parse the actual CHTML into HappyDOM without
+  // returns its own tree instead; parse the actual SVG into HappyDOM without
   // changing the TeX parser, rendering, errors or the production preflight.
-  const chtml=runtime.tex2chtmlPromise.bind(runtime);
-  runtime.tex2chtmlPromise=async(...args)=>new DOMParser().parseFromString(runtime.startup.adaptor.outerHTML(await chtml(...args)),'text/html').body.firstElementChild;
+  const svg=runtime.tex2svgPromise.bind(runtime);
+  runtime.tex2svgPromise=async(...args)=>new DOMParser().parseFromString(runtime.startup.adaptor.outerHTML(await svg(...args)),'text/html').body.firstElementChild;
   const result=await build({stdin:{contents:"export {createMathEditor} from './src/editor-ui';export {convertMath} from './src/tex-convert';export {EditorModel,catalog,symbols} from './src/editor-model';export {formulaEntries,formulaLayouts} from './src/formula-layouts';",resolveDir:process.cwd(),loader:'ts'},bundle:true,write:false,platform:'node',format:'cjs',loader:{'.css':'empty'},define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'actual-region-renderer-export',setup(builder){
-    builder.onLoad({filter:/src[\\/]editor-ui\.ts$/},args=>{
+    builder.onLoad({filter:/src[\\/](?:editor-ui|structured-tex)\.ts$/},args=>{
       let source=fs.readFileSync(args.path,'utf8');
-      if(process.env.MATHJAX_EDITOR_REPRO_GROUPED_CASES==='1'){
+      if(args.path.endsWith('structured-tex.ts')&&process.env.MATHJAX_EDITOR_REPRO_GROUPED_CASES==='1'){
         const before=source;source=source.replace(/  \/\/ A numbered-cases body[\s\S]*?(?=  const descriptive=)/,'');assert.notEqual(source,before,'Reproduce the previous grouped cases-body rendering in memory');
       }
       return {contents:source.replace('return {initialModel,hooks,connect,openSource,render,renderedLayout,setEquationNumberOffset,notifyLoadFailure,dispose};',`
@@ -141,14 +141,14 @@ return {initialModel,hooks,connect,openSource,render,renderedLayout,setEquationN
       const inline=envelope.startsWith('\\(')&&envelope.endsWith('\\)');
       const bracket=envelope.startsWith('\\[')&&envelope.endsWith('\\]');
       const source=inline||bracket?envelope.slice(2,-2):envelope;
-      const output=await runtime.tex2chtmlPromise(source,{display:!inline});
+      const output=await runtime.tex2svgPromise(source,{display:!inline});
       element.replaceChildren(output);
       if(element.id==='renderStage')renderedDocuments.push({source,html:output.outerHTML});
     }
   };
   Object.defineProperty(document.getElementById('textFlow'),'clientWidth',{value:900,configurable:true});
   const visibleTags=html=>[...new DOMParser().parseFromString(html,'text/html').querySelectorAll('[id^="mjx-eqn:"]')]
-    .filter(element=>!element.closest('mjx-mphantom'))
+    .filter(element=>!element.closest('[data-mml-node=mphantom]'))
     .map(element=>decodeURIComponent(element.id.slice('mjx-eqn:'.length)));
   const blank=()=>{const model=new api.EditorModel();model.root.items=[];model.index();model.setCursor(model.root.id,0);return model;};
   const initialized=type=>{const model=blank();assert.equal(model.initializeFormula(type),true);return model;};
@@ -193,7 +193,7 @@ return {initialModel,hooks,connect,openSource,render,renderedLayout,setEquationN
       }
       const output=await api.renderFormulaDocument([model,nextEquation()],0);
       assert.deepEqual(output.map(visibleTags),[['1'],['2']],'The containing equation alone owns its number: '+entry.type);
-      assert.doesNotMatch(output.join(''),/mjx-merror/);
+      assert.doesNotMatch(output.join(''),/data-mml-node="merror"/);
     }
   });
   const fill=model=>{
@@ -209,7 +209,7 @@ return {initialModel,hooks,connect,openSource,render,renderedLayout,setEquationN
     const output=await api.renderFormulaDocument([model,nextEquation()]);
     assert.deepEqual(output.map(visibleTags),[['1'],['2']],'An empty entry owns exactly one number; the next document formula starts at two');
     assert.match(output[0],/math-placeholder/,'Empty editable slots remain visible');
-    assert.doesNotMatch(output.join(''),/mjx-merror/);
+    assert.doesNotMatch(output.join(''),/data-mml-node="merror"/);
   });
   for(const layout of api.formulaLayouts)await t.test('native document numbering: '+layout.type,async()=>{
     for(const content of ['empty','filled']){
@@ -219,10 +219,10 @@ return {initialModel,hooks,connect,openSource,render,renderedLayout,setEquationN
       const expected=layout.numbering==='none'?[]:layout.numbering==='rows'?['1','2']:layout.numbering==='subrows'?['1a','1b']:['1'];
       const next=layout.numbering==='none'?'1':layout.numbering==='rows'?'3':'2';
       assert.deepEqual(output.map(visibleTags),[expected,[next]],content+' '+layout.type+' must not acquire an extra outer tag');
-      assert.doesNotMatch(output.join(''),/mjx-merror/,content+' '+layout.type);
+      assert.doesNotMatch(output.join(''),/data-mml-node="merror"/,content+' '+layout.type);
       runtime.texReset(0);
-      const exported=await runtime.tex2chtmlPromise(model.exportLatex(),{display:true});
-      assert.doesNotMatch(exported.outerHTML,/mjx-merror/);
+      const exported=await runtime.tex2svgPromise(model.exportLatex(),{display:true});
+      assert.doesNotMatch(exported.outerHTML,/data-mml-node="merror"/);
       assert.deepEqual(visibleTags(exported.outerHTML),expected,'The exported source must retain every real row and number, even an empty final row: '+model.exportLatex());
       // The first render is already a complete environment; the editor must
       // leave its numbering to MathJax rather than wrap it in another equation.
@@ -242,8 +242,8 @@ return {initialModel,hooks,connect,openSource,render,renderedLayout,setEquationN
       restored.setCursor(position.id,0);
       const output=await api.renderFormulaDocument([before,restored,nextEquation()],1);
       assert.deepEqual(output.map(visibleTags),[['1'],['2','3'],['4']],'Moving the caret cannot add a tag or consume a number');
-      assert.match(output[1],/math-caret/);
-      assert.doesNotMatch(output.join(''),/mjx-merror/);
+      assert.match(output[1],/math-active-region/);
+      assert.doesNotMatch(output.join(''),/data-mml-node="merror"/);
     }
   });
   await t.test('row edits and numbering changes keep the following document number correct',async()=>{
@@ -266,7 +266,7 @@ return {initialModel,hooks,connect,openSource,render,renderedLayout,setEquationN
       renderedDocuments.length=0;
       const output=await api.renderFormulaDocument([model,nextEquation()]);
       assert.deepEqual(output.map(visibleTags),[tags,[next]],'Switch to '+type);
-      assert.doesNotMatch(output.join(''),/mjx-merror/);
+      assert.doesNotMatch(output.join(''),/data-mml-node="merror"/);
       for(const source of [renderedDocuments[0].source,model.exportLatex()]){
         runtime.texReset(0);
         const mathml=await runtime.tex2mmlPromise(source,{display:true});
@@ -320,7 +320,7 @@ return {initialModel,hooks,connect,openSource,render,renderedLayout,setEquationN
   await t.test('GUI background and border preserve native math and descriptive-text sizes in every editing region',async()=>{
     const jax=runtime.startup.document.outputJax,processMath=jax.processMath;
     let metrics;
-    // Capture the real CHTML wrapper tree after typesetting. HappyDOM cannot
+    // Capture the real SVG wrapper tree after typesetting. HappyDOM cannot
     // measure fonts, so inspect MathJax's actual glyph boxes and final scales,
     // not source equality or a synthetic DOM font-size calculation.
     jax.processMath=function(root,node){
@@ -340,8 +340,8 @@ return {initialModel,hooks,connect,openSource,render,renderedLayout,setEquationN
     const measure=async(model,display)=>{
       await api.prepareRegionTex(model);
       const tex=api.regionTex(model.root,model,true);runtime.texReset();
-      const output=await runtime.tex2chtmlPromise(tex,{display});
-      assert.doesNotMatch(output.outerHTML,/mjx-merror/);assert.match(output.outerHTML,/math-region/);
+      const output=await runtime.tex2svgPromise(tex,{display});
+      assert.doesNotMatch(output.outerHTML,/data-mml-node="merror"/);assert.match(output.outerHTML,/math-region/);
       assert.ok(metrics?.length);return {tokens:metrics,tex,html:output.outerHTML};
     };
     try{

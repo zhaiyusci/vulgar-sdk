@@ -31,7 +31,7 @@ $options = @(
 & $MSBuild $project @options
 if ($LASTEXITCODE -ne 0) { throw 'Could not build the PowerPoint host.' }
 if ((Get-Content -LiteralPath "$out\web\asset-version.txt" -Raw).Trim() -cnotmatch '^[a-f0-9]{16}$') { throw 'Invalid WebView2 resource version.' }
-foreach ($relative in @('document.html','vulgar-sdk\block.js','vulgar-sdk\block-svg.html')) {
+foreach ($relative in @('document.html','vulgar-sdk\block.js','vulgar-sdk\mathjax-config.js')) {
     $source = if ($relative -eq 'document.html') { "$root\dist\powerpoint\document.html" } else { "$root\dist\assets\$(Split-Path $relative -Leaf)" }
     if ((Get-FileHash -LiteralPath $source).Hash -ne (Get-FileHash -LiteralPath "$out\web\$relative").Hash) { throw "Incorrect host asset $relative" }
 }

@@ -1,25 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {exportRenderedHtml} from '../html-export';
-import {positionBlockFractions} from '../print-frame';
 import type {BlockStyle} from './style';
+import type {HtmlExportOptions} from '../html-export';
+import type {PaperLayout} from '../layout/capture';
+import {readPaper} from '../layout/live';
+import {paintPaper} from '../layout/paint';
 
-/** Reuse the settled CHTML and font subset, including the exact inline line breaks. */
-export async function blockHtml(root:HTMLElement,style:BlockStyle,height:number) {
-  const surface=root.querySelector<HTMLElement>('.document-zoom-surface')!;
-  const html=await exportRenderedHtml(surface,{mathRuntime:'none',formulas:[]});
-  const doc=new DOMParser().parseFromString(html,'text/html');
-  const {layoutWidthPt:width,paddingPt:pad,lineSpacing,color,fillColor,borderWidthPt,borderColor}=style;
-  const meta=doc.createElement('meta');meta.name='vn-page-height-pt';meta.content=String(height);doc.head.append(meta);
-  const sheet=doc.createElement('style');
-  sheet.textContent=`
-@page{size:${width}pt ${height}pt;margin:0}
-html,body{display:block!important;position:relative;width:${width}pt!important;height:${height}pt!important;overflow:hidden!important;margin:0!important;padding:0!important;background:transparent!important}
-body{background:${fillColor||'transparent'}!important;--block-leading:${lineSpacing};--block-color:${color}}
-body::after{content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 ${borderWidthPt}pt ${borderColor};pointer-events:none}
-#plateMount{position:absolute!important;left:${pad}pt!important;top:${pad}pt!important;width:${width-2*pad}pt!important;max-width:none!important;margin:0!important;padding:0!important}
-#plateMount [data-slate-editor]{line-height:${lineSpacing}!important;color:${color}!important;padding:0!important}`;
-  doc.head.append(sheet);
-  const page=doc.documentElement;
-  if(style.mathFont==='mathjax-noto')await positionBlockFractions(root.ownerDocument,page,width,height);
-  return '<!doctype html>\n'+page.outerHTML;
+/** A block has one layout, independent of the consumer and of preview zoom.
+ * The caller checks document / style revisions before and after the capture. */
+export function readBlockLayout(root:HTMLElement,style:BlockStyle,heightPt:number,content:HtmlExportOptions){
+  return readPaper(root,{content,office:true,heightPt,widthPt:style.layoutWidthPt-2*style.paddingPt});
+}
+
+export function paintBlock(layout:PaperLayout,style:BlockStyle,options:{heightPt?:number;background?:'white'|'transparent'}={}){
+  return paintPaper(layout,{marginPt:style.paddingPt,widthPt:style.layoutWidthPt,heightPt:options.heightPt,
+    borderWidthPt:style.borderWidthPt,borderColor:style.borderColor,
+    background:options.background==='transparent'?'':options.background??style.fillColor});
 }

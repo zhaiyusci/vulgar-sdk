@@ -23,7 +23,7 @@ function fixture(t) {
   for (const name of ['document','formula','block','render','block-svg','render-svg']) write(path.join(source, name + '.html'), html);
   const extras = ['mathjax-stix2', 'mathjax-dinish', 'mathjax-lete', 'mathjax-noto', 'mathjax-tex'];
   const common = ['mathjax-newcm', 'mathjax', 'mathjax-bboldx', 'mathjax-mhchem'];
-  for (const name of [...extras, ...common]) write(path.join(source, 'vendor', name, 'chtml/font.js'), name);
+  for (const name of [...extras, ...common]) write(path.join(source, 'vendor', name, 'svg/font.js'), name);
   write(path.join(source, 'licenses/font.txt'), 'license');
   write(path.join(source, 'chunks/runtime.js'), 'body fonts and engine');
   const run = (...args) => spawnSync(process.execPath, [script, ...args], {encoding: 'utf8'});
@@ -38,8 +38,8 @@ test('switches an existing legacy full deployment to default fonts and back', t 
   const own = path.join(target, 'vendor/mathjax-tex/notes.txt');
   write(own, 'keep me');
   ok(target, '--math-fonts', 'default');
-  for (const name of extras) assert.equal(fs.existsSync(path.join(target, 'vendor', name, 'chtml/font.js')), false);
-  for (const name of common) assert.equal(fs.readFileSync(path.join(target, 'vendor', name, 'chtml/font.js'), 'utf8'), name);
+  for (const name of extras) assert.equal(fs.existsSync(path.join(target, 'vendor', name, 'svg/font.js')), false);
+  for (const name of common) assert.equal(fs.readFileSync(path.join(target, 'vendor', name, 'svg/font.js'), 'utf8'), name);
   assert.equal(fs.readFileSync(path.join(target, 'licenses/font.txt'), 'utf8'), 'license');
   assert.equal(fs.readFileSync(path.join(target, 'chunks/runtime.js'), 'utf8'), 'body fonts and engine');
   assert.equal(fs.readFileSync(own, 'utf8'), 'keep me');
@@ -47,7 +47,7 @@ test('switches an existing legacy full deployment to default fonts and back', t 
     assert.match(fs.readFileSync(path.join(target, page), 'utf8'), /<html data-math-fonts="default" lang="en">/);
   }
   ok('--math-fonts', 'all', target);
-  for (const name of extras) assert.equal(fs.readFileSync(path.join(target, 'vendor', name, 'chtml/font.js'), 'utf8'), name);
+  for (const name of extras) assert.equal(fs.readFileSync(path.join(target, 'vendor', name, 'svg/font.js'), 'utf8'), name);
   assert.equal(fs.readFileSync(path.join(target, 'document.html'), 'utf8'), html);
   assert.equal(fs.readFileSync(own, 'utf8'), 'keep me');
 });
@@ -62,7 +62,7 @@ test('fresh compact copy protects modified assets and rejects an unrecognized ta
   ok(target,'--math-fonts','default');
   for (const name of extras) assert.equal(fs.existsSync(path.join(target, 'vendor', name)), false);
   ok(target);
-  const changed = path.join(target,'vendor/mathjax-stix2/chtml/font.js');
+  const changed = path.join(target,'vendor/mathjax-stix2/svg/font.js');
   write(changed, 'host customization');
   ok(target, '--math-fonts', 'default');
   assert.equal(fs.readFileSync(changed, 'utf8'), 'host customization');
@@ -84,7 +84,7 @@ test('rejects linked directories, linked assets and paths inside the source', t 
   assert.notEqual(run(target, '--math-fonts', 'default').status, 0);
   assert.equal(fs.readFileSync(sentinel, 'utf8'), 'keep');
   fs.unlinkSync(nested);
-  const font = path.join(target, 'vendor/mathjax-stix2/chtml/font.js');
+  const font = path.join(target, 'vendor/mathjax-stix2/svg/font.js');
   fs.unlinkSync(font);
   fs.linkSync(sentinel, font);
   assert.notEqual(run(target).status, 0);

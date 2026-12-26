@@ -339,38 +339,44 @@ export function installLeteLayout(output:unknown):void {
   installMathFontLayout(output,'mathjax-lete');
 }
 
-/** Repair CHTML's handling of negative metrics for every font. Apply
- * font-specific spacing and glyph variants only to the selected factory. */
+/** Compatibility with the font-source tests that compare two upstream
+ * output jaxes. The SDK imports only installSvgFontLayout. */
 export function installMathFontLayout(output:unknown,font:MathFont):void {
   if(!output)return;
   const {factory,name}=output as {factory:OutputFactory;name:string};
-  if(name==='CHTML'){
-    installScriptLayout(factory);
-    installUnderLayout(factory);
-    if(font==='mathjax-noto')installNotoFractions(factory);
+  if(name==='SVG')return installSvgFontLayout(output,font);
+  installScriptLayout(factory);
+  installUnderLayout(factory);
+  if(font==='mathjax-noto')installNotoFractions(factory);
+  if(font==='mathjax-lete'||font==='mathjax-dinish'){
+    const ruleProperty=font==='mathjax-lete'?'--lete-rule':'--dinish-rule';
+    const FractionBase=factory.getNodeClass('mfrac');
+    factory.setNodeClass('mfrac',class extends FractionBase {
+      override makeFraction(display:boolean,thickness:number){
+        super.makeFraction(display,thickness);
+        this.dom[0].style?.setProperty(ruleProperty,thickness+'em');
+      }
+    });
   }
+  installFontMetrics(factory,font);
+}
+
+export function installSvgFontLayout(output:unknown,font:MathFont):void {
+  const {factory}=output as {factory:OutputFactory};
+  installFontMetrics(factory,font);
+  if(font==='mathjax-dinish')installDinishSvgOperatorScale(factory);
+}
+
+function installFontMetrics(factory:OutputFactory,font:MathFont){
   const isLeteOrDinish=font==='mathjax-lete' || font==='mathjax-dinish';
   installBracketSizing(factory,isLeteOrDinish);
   if(!isLeteOrDinish)return;
   // RadicalVerticalGap and RadicalDisplayStyleVerticalGap from the MATH
   // table of the font supplying the radicals. DINish uses Noto Sans Math.
-  const {inlineGap,displayGap,ruleProperty}=font==='mathjax-lete'
-    ? {inlineGap:0.096,displayGap:0.142,ruleProperty:'--lete-rule'}
-    : {inlineGap:0.089,displayGap:0.190,ruleProperty:'--dinish-rule'};
-  if(font==='mathjax-dinish'){
-    installDinishSpacing(factory);
-    if(name==='SVG')installDinishSvgOperatorScale(factory);
-  }
-  if(name==='CHTML'){
-    const FractionBase=factory.getNodeClass('mfrac');
-    factory.setNodeClass('mfrac',class extends FractionBase {
-      override makeFraction(display:boolean,thickness:number){
-        super.makeFraction(display,thickness);
-        // Each nested fraction can specify its own rule via \genfrac.
-        this.dom[0].style?.setProperty(ruleProperty,thickness+'em');
-      }
-    });
-  }
+  const {inlineGap,displayGap}=font==='mathjax-lete'
+    ? {inlineGap:0.096,displayGap:0.142}
+    : {inlineGap:0.089,displayGap:0.190};
+  if(font==='mathjax-dinish')installDinishSpacing(factory);
   for(const kind of ['msqrt','mroot'] as const){
     const RootBase=factory.getNodeClass(kind);
     factory.setNodeClass(kind,class extends RootBase {

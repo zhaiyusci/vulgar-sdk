@@ -14,9 +14,9 @@ function copyBlockFonts(modules, out) {
       recursive: true,
       dereference: true,
       filter(file) {
-        // Include the CHTML/SVG loaders, dynamic ranges, WOFF2 and license files.
+        // Ship only the SVG loaders, dynamic ranges and license files.
         const name = path.basename(file);
-        return !['cjs', 'mjs', 'def', 'examples', 'tsconfig', 'tsconfig.json', 'node_modules'].includes(name)
+        return !['chtml', 'chtml.js', 'cjs', 'mjs', 'def', 'examples', 'tsconfig', 'tsconfig.json', 'node_modules'].includes(name)
           && !name.endsWith('.map') && !name.startsWith('tex-mml-');
       },
     });
@@ -24,7 +24,9 @@ function copyBlockFonts(modules, out) {
   copyDinishFont(out);
   for (const name of ['lete', 'noto']) {
     const source = path.join(__dirname, '../vendor', name);
-    fs.cpSync(path.join(source, 'runtime'), path.join(out, 'vendor', 'mathjax-' + name), {recursive: true});
+    fs.cpSync(path.join(source, 'runtime'), path.join(out, 'vendor', 'mathjax-' + name), {
+      recursive: true, filter: file => !['chtml', 'chtml.js'].includes(path.basename(file)),
+    });
     // Keep notice links valid even when the host deploys only the default font.
     fs.cpSync(path.join(source, 'SOURCE.md'), path.join(out, 'vendor', name, 'SOURCE.md'));
   }

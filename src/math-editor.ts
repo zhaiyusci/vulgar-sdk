@@ -2,22 +2,21 @@ import type {EditorModel} from './editor-model';
 import type {MathClipboardAdapter} from './math-clipboard';
 
 export interface MathFormulaEntry {element:HTMLElement;model:EditorModel}
-/** Input used for the current CHTML of a mounted formula. */
+/** Input used for the current SVG of a mounted formula. */
 export interface RenderedFormula {
   readonly source:string;
   readonly display:boolean;
   readonly firstNumber:number;
   readonly containerWidthPx:number;
   readonly mathFont:string;
-  /** Per-formula text advances for the block SVG renderer, in math ems. */
-  readonly textMetrics?:MathJaxTextMetrics;
 }
 /** The only document operations the formula component can invoke. */
 export interface MathDocumentAdapter {
   readonly readOnly:boolean;
   entries():MathFormulaEntry[];
   updateEquationNumbers?():void;
-  syncMath():void;
+  /** A key in the math input only changes its own model. Omit for a full flush. */
+  syncMath(element?:HTMLElement):void;
   getFormulaSource?(element:HTMLElement):string|undefined;
   replaceFormulaSource?(element:HTMLElement,source:string):void;
   isDisplay(element:HTMLElement):boolean;
@@ -29,10 +28,14 @@ export interface MathDocumentAdapter {
   exit(element:HTMLElement,direction:-1|1):void;
   removeEmpty(element:HTMLElement):void;
 }
+export type MathChange='prose'|'document'|HTMLElement;
 export interface MathEditorHooks {
   activate(element:HTMLElement,model:EditorModel,edge:'start'|'end'):void;
   leave():void;
-  change():void;
+  /** Reuse a detached drawing when a paragraph moves to a new wrapper. */
+  remount?(element:HTMLElement,model:EditorModel):boolean;
+  /** Prose and selection notifications do not invalidate formula drawings. */
+  change(scope?:MathChange):void;
   renderForExport():Promise<void>;
   isComposing():boolean;
   pendingMathSnapshot():{formulaId:string;snapshot:string}|undefined;

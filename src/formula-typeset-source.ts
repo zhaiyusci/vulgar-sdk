@@ -4,5 +4,6 @@ export function formulaTypesetSource(
   const content=source||'\\vphantom{X}';
   if(intrinsic)return print?'\\['+content+'\\]':content;
   if(!display)return '\\('+content+'\\)';
-  return numbered?'\\begin{equation}'+content+'\\end{equation}':'\\['+content+'\\]';
+  const name=numbered?'equation':'equation*';
+  return '\\begin{'+name+'}'+content+'\\end{'+name+'}';
 }

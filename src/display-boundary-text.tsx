@@ -22,7 +22,7 @@ export function DisplayBoundaryText({attributes,children,text}:RenderTextProps){
       if(!formula){setPosition(undefined);return;}
       // Anchor to the actual first/last line. Inserting phantom letters and
       // kerns into the TeX to locate these points changes the line breaks.
-      const math=formula.querySelector('mjx-math');
+      const math=formula.querySelector('mjx-container > svg');
       const rows=math?.querySelectorAll('.math-region:not(.math-region .math-region)');
       const target=rows?.length?rows[after?rows.length-1:0]:math||formula;
       const box=target.getBoundingClientRect();

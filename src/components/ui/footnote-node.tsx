@@ -11,7 +11,6 @@ import type { PlateEditor, PlateElementProps } from 'platejs/react';
 import {
   PlateElement,
   useEditorSelector,
-  useFocused,
   usePath,
   useSelected,
 } from 'platejs/react';
@@ -38,7 +37,7 @@ import {
   InlineComboboxInput,
   InlineComboboxItem,
 } from '@/components/ui/inline-combobox';
-import {endnoteItems} from '@/references';
+import {editorReferences} from '@/references';
 import {t} from '@/i18n';
 
 const NUMERIC_FOOTNOTE_QUERY = /^\d+$/;
@@ -78,13 +77,12 @@ export function FootnoteReferenceElement(
 ) {
   const { editor, element } = props;
   const identifier = element.identifier ?? '';
-  const number=useEditorSelector(current=>endnoteItems(current.children).find(item=>item.identifier===identifier)?.number,[identifier]);
+  const number=useEditorSelector(current=>editorReferences(current.children).endnote(identifier),[identifier]);
   const footnoteApi = editor.getApi(FootnoteReferencePlugin).footnote;
   const footnoteTransforms = editor.getTransforms(
     FootnoteReferencePlugin
   ).footnote;
   const [hoverOpen, setHoverOpen] = React.useState(false);
-  const focused = useFocused();
   const path = usePath();
   const fallbackResolved =
     identifier && footnoteApi ? footnoteApi.isResolved({ identifier }) : false;
@@ -117,7 +115,7 @@ export function FootnoteReferenceElement(
     },
     [path]
   );
-  const isReferenceSelected=focused&&(selected||isSelectionInsideAtom);
+  const isReferenceSelected=selected||isSelectionInsideAtom;
 
   return (
     <PlateElement
@@ -192,40 +190,32 @@ export function FootnoteDefinitionElement(
 ) {
   const { editor, element } = props;
   const identifier = element.identifier ?? '';
-  const number=useEditorSelector(current=>endnoteItems(current.children).find(item=>item.node===element)?.number,[element]);
+  const number=useEditorSelector(current=>editorReferences(current.children).number(element),[element]);
   const footnoteApi = editor.getApi(FootnoteReferencePlugin).footnote;
   const footnoteTransforms = editor.getTransforms(
     FootnoteReferencePlugin
   ).footnote;
   const path = usePath();
-  const definitionState = useEditorSelector(() => {
-    const isDuplicateDefinition =
-      !!path && !!footnoteApi.isDuplicateDefinition?.({ path });
-    const referenceItems =
-      !isDuplicateDefinition && identifier
-        ? footnoteApi
-            .references({ identifier })
-            .map((entry: any, index: number) => ({
-              index,
-              label: getReferenceContextLabel(editor, entry[1], index),
-            }))
-        : [];
-
-    return {
-      duplicateReplacementIdentifier: isDuplicateDefinition
-        ? footnoteApi.nextId?.()
-        : undefined,
-      isDuplicateDefinition,
-      path,
-      referenceItems,
-    };
-  }, [identifier, path]);
-  const isDuplicateDefinition = !!definitionState?.isDuplicateDefinition;
-  const duplicateReplacementIdentifier =
-    definitionState?.duplicateReplacementIdentifier;
   const [referencePickerOpen, setReferencePickerOpen] = React.useState(false);
-  const referenceItems = definitionState?.referenceItems ?? [];
-  const hasMultipleReferences = referenceItems.length > 1;
+  const {isDuplicateDefinition, duplicateReplacementIdentifier, hasMultipleReferences, referenceItems} =
+    useEditorSelector(() => {
+      const duplicate = !!path && !!footnoteApi.isDuplicateDefinition?.({path});
+      const references = !duplicate && identifier ? footnoteApi.references({identifier}) : [];
+      // Only an open return menu needs a preview of each surrounding paragraph.
+      return {
+        isDuplicateDefinition: duplicate,
+        duplicateReplacementIdentifier: duplicate ? footnoteApi.nextId?.() : undefined,
+        hasMultipleReferences: references.length > 1,
+        referenceItems: referencePickerOpen ? references.map((entry, index) => ({
+          index,
+          label: getReferenceContextLabel(editor, entry[1], index),
+        })) : undefined,
+      };
+    }, [identifier, path, referencePickerOpen], {
+      equalityFn: (a, b) => a.isDuplicateDefinition === b.isDuplicateDefinition &&
+        a.duplicateReplacementIdentifier === b.duplicateReplacementIdentifier &&
+        a.hasMultipleReferences === b.hasMultipleReferences && a.referenceItems === b.referenceItems,
+    });
 
   return (
     <PlateElement
@@ -288,7 +278,7 @@ export function FootnoteDefinitionElement(
                 <Command>
                   <CommandList>
                     <CommandGroup>
-                      {referenceItems.map(
+                      {referenceItems?.map(
                         (item: { index: number; label: string }) => (
                           <CommandItem
                             key={`${identifier}-${item.index}`}

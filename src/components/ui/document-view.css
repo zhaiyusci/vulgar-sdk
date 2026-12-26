@@ -1,33 +1,88 @@
 /* Keep a readable line length while the workspace and its sidebar fill the window.
-   The editor's 40px gutters sit outside the 720pt text measure. CSS zoom scales
-   this document measure together with its content; controls remain unscaled. */
-.document-zoom-surface { min-width: 0; max-inline-size: calc(720pt + 80px); margin-inline: auto; }
+   The editor's 40px gutters sit outside the 720pt text measure. The document measure remains
+   fixed while the paint transform scales the page. */
+.document-zoom-surface { position: relative; min-width: 0; max-inline-size: calc(720pt + 80px); margin-inline: auto; }
+/* A layout includes the whole column before the first scroll. With auto,
+   a distant chunk can report a zero block offset in the initial snapshot. */
+#plateMount [data-slate-chunk] { content-visibility: visible !important; }
 @media screen {
-  /* At high zoom the gutters alone can exceed the viewport. Keep a usable
-     column within the host's page width and let #preview scroll both axes. */
-  body[data-embedded-editor="document"] .document-zoom-surface {
-    --gutter-scale: min(1, 2 / var(--editor-scale));
-    --page-gutter: calc(40px * var(--gutter-scale));
-    --page-inset: calc(28px * var(--gutter-scale));
-    inline-size: max(100%, 320px);
-    max-inline-size: calc(var(--vn-embed-width, 720pt) + 2 * var(--page-gutter));
+  /* Give each group its own paint coordinate space. A 2D identity
+     transform preserves subpixel text on Windows. Offscreen prose must
+     remain available to native selection and whole-document copy. */
+  body[data-embedded-editor="document"] #plateMount [data-slate-chunk]:not(:only-child) {
+    transform: translate(0);
   }
-  @media (max-width: 850px) {
-    body[data-embedded-editor="document"] .document-zoom-surface {
-      --page-gutter: calc(24px * var(--gutter-scale));
-      --page-inset: var(--page-gutter);
+  @supports (overflow-clip-margin: 4em) {
+    /* Bound vertical paint and hit testing without a new scroll container.
+       Allow a full viewport of overhang above and below each group, and
+       leave wide math and tables unrestricted in the inline direction. */
+    body[data-embedded-editor="document"] #plateMount [data-slate-chunk]:not(:only-child) {
+      overflow-y: clip;
+      overflow-clip-margin: 100vh;
+    }
+    /* The viewport still sizes the line, and its paths remain in the DOM
+       for copying and export. Never skip an active drawing, a link or a
+       formula whose export needs geometry from inside its viewport. */
+    body[data-embedded-editor="document"] #plateMount [data-slate-chunk][data-vn-distant]:not(:only-child)
+      .inline-formula:not(:focus-within) > mjx-container >
+      svg[viewBox][width][height]:not(:has(.math-active-region, a, text, svg[data-table], svg[data-labels], line[data-line], rect[data-frame])) > g {
+      display: none;
     }
   }
-  /* Cap the visible margins at their 200% size. The minimum page height
-     should fill the viewport only once, even at 15x. */
+  /* Adding a vertical scrollbar at high zoom must not reduce the text
+     measure of an auto-sized column and trigger another line break. */
+  :root:not([style*="--vn-embed-width"]) body[data-embedded-editor="document"] #preview {
+    scrollbar-gutter: stable;
+  }
+  /* At high zoom the gutters alone can exceed the viewport. Keep a usable
+     column within the host's page width and let #preview scroll both axes. */
+  body[data-embedded-editor="document"] .document-view-extent {
+    /* Keep view chrome entirely outside the measured column. Including
+       scaled gutters in the width can change line wraps at fractional sizes. */
+    --page-gutter: 40px;
+    --page-inset: 28px;
+    --page-width: var(--vn-embed-width, var(--vn-auto-width,720pt));
+    box-sizing: content-box;
+    margin-inline: auto;
+  }
+  body[data-embedded-editor="document"] .document-view-scale {
+    inline-size: var(--page-width);
+    zoom: var(--vn-paper-unit,1);
+    transform-origin: top left;
+  }
+  body[data-embedded-editor="document"] .document-zoom-surface {
+    max-inline-size: none;
+    margin: 0;
+    min-height: inherit;
+  }
+  @media (max-width: 850px) {
+    body[data-embedded-editor="document"] .document-view-extent {
+      --page-gutter: 24px;
+      --page-inset: 24px;
+    }
+  }
+  /* Pass the view minimum through the Plate content wrapper so the
+     empty space below a short document remains clickable. */
+  body[data-embedded-editor="document"] .document-zoom-surface > :has(> [data-slate-editor]) {
+    min-height: inherit;
+  }
   body[data-embedded-editor="document"] #plateMount [data-slate-editor] {
-    padding: var(--page-inset) var(--page-gutter);
-    min-height: calc((100dvh - 36px) / var(--editor-scale));
+    padding: 0;
+    min-height: inherit;
   }
   body[data-embedded-editor="document"] #plateMount > .ignore-click-outside\/toolbar { overflow: visible; }
 }
 /* A host-specified page uses the same column ratios as print. Keep the
    editing controls outside the text measure and the saved widths intact. */
+.-ml-2 > [data-table-wrapper] { margin-left: .5rem; }
+/* The outer resize handle straddles the last column. Its invisible hit
+   area must not create a horizontal scrollbar or push the next line down. */
+#plateMount [data-table-cell-id]:last-child > [class~="group/resize"] {
+  overflow-x: clip;
+}
+:root[style*="--vn-embed-width"] #plateMount .-ml-2 > [data-table-wrapper] {
+  max-width: calc(100% - .5rem);
+}
 :root[style*="--vn-embed-width"] #plateMount [data-table-wrapper] {
   max-width: 100%;
 }
@@ -64,6 +119,8 @@
   .document-zoom-dock, .document-zoom-controls { display: none; }
   .editor-workspace > .document-editor-frame { display: block; height: auto; overflow: visible; }
   .editor-workspace > .document-editor-frame > #preview { height: auto; overflow: visible; }
+  .document-view-extent { width:auto!important; height:auto!important; padding:0!important; }
+  .document-view-scale { transform:none!important; min-height:0!important; }
   .document-zoom-surface { zoom: 1 !important; }
   .document-toc-link { padding-top: .15em; padding-bottom: .15em; background: transparent !important; }
 }

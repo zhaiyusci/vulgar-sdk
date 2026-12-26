@@ -3,6 +3,7 @@ import {equationNumberingEnabled,hostFeatures} from '../host-features';
 import {initLocale,locale} from '../i18n';
 import {createDocumentEditor,type LiveDocumentLayout} from '../document-editor-session';
 import type {PrintLayout,PrintRenderOptions} from '../print-document';
+import {installPaperScale} from '../paper-scale';
 import {blockDimensions} from '../block/block-geometry';
 import {layoutOfficeLists} from '../block/list-layout';
 import {installViewZoom} from '../block/view-zoom';
@@ -11,7 +12,9 @@ import {resetTransientUi} from '../block/reset-transient';
 import {installOfficeBridge} from '../block/office-bridge';
 import {installControls} from '../block/controls';
 import {checkBlockEquationRange,defaults,parseStyle,readBlock,typography,type BlockSource,type BlockStyle,type BlockContext} from '../block/style';
-import {blockHtml} from '../block/snapshot';
+import {readBlockLayout,paintBlock} from '../block/snapshot';
+import {paintPaper} from '../layout/paint';
+import {blockVectorScene} from '../layout/capture';
 import '../block/document.css';
 import '../block/block-content.css';
 
@@ -19,6 +22,7 @@ initLocale();
 const renderer=new URLSearchParams(location.search).has('renderOnly');
 document.body.dataset.documentView='editor';
 document.body.dataset.embeddedEditor='block';
+const releaseScale=installPaperScale(document);
 document.getElementById('documentHome')!.hidden=true;
 document.getElementById('openPreferences')?.remove();
 const {session,application}=createDocumentEditor();
@@ -222,25 +226,25 @@ function setEquationNumberOffset(equationNumberOffset:number|null){
   session.setEquationNumberOffset(equationNumberOffset);
   style=next;setEquationNumberPending(false);schedule();
 }
-async function exportBlock(vector=false){
+async function exportBlock(vector=false,combined=false){
   return captureLayout(async view=>{
     const data=snapshot(view.document);
-    if(view.root.querySelector('mjx-container .math-invalid-source,mjx-merror'))
+    if(view.root.querySelector('mjx-container .math-invalid-source,[data-mml-node="merror"]'))
       throw Error(locale==='zh-CN'?'内容块中有 MathJax 无法排版的公式。请修改其 LaTeX 后重试。':'Correct invalid formulas before exporting the block.');
     const box=dimensions();
     if(box.heightPt>14400)throw Error('Block height exceeds 14400 pt.');
     const common={...data,...box,latex:view.latex,equationNumberCount:view.equationNumberCount};
-    if(vector){
-      const {captureBlockVectorScene}=await import('../block/vector');
-      return {...common,vectorScene:await captureBlockVectorScene(view,style.layoutWidthPt-2*style.paddingPt)};
-    }
-    return {...common,html:await blockHtml(view.root,style,box.heightPt)};
+    const paper=await readBlockLayout(view.root,style,box.contentHeightPt,host.layoutContent(true,style.equationNumberOffset??0).content);
+    if(vector)return {...common,vectorScene:blockVectorScene(paper)};
+    const drawn=paintBlock(paper,style);
+    if(combined)return {...common,...drawn,svg:drawn.pages[0].svg};
+    return {...common,html:drawn.html};
   });
 }
 function dispose(){
   if(signal.aborted)return;
   listeners.clear();events.abort();resize.disconnect();mutation.disconnect();cancelAnimationFrame(frameRequest);
-  latexImport.dispose();session.dispose();
+  latexImport.dispose();session.dispose();releaseScale();
 }
 loadBlock({});
 if(renderer){
@@ -259,6 +263,7 @@ if(renderer){
   Object.assign(window,{vulgarBlockRenderer:{version:1,
     render:(input:BlockSource)=>run(input,()=>exportBlock()),
     renderVector:(input:BlockSource)=>run(input,()=>exportBlock(true)),
+    renderLayout:(input:BlockSource)=>run(input,()=>exportBlock(false,true)),
     measureEquationNumberCount:(input:BlockSource)=>run(input,measureEquationNumberCount),dispose}});
 }else{
   const setStyle=(patch:Partial<BlockStyle>)=>{
@@ -268,6 +273,31 @@ if(renderer){
     apply(next);
   };
   const saveBlock=()=>snapshot(session.save());
+  async function exportSheet(layout:PrintLayout,options?:PrintRenderOptions){
+    checkReady();
+    const contentWidth=style.layoutWidthPt-2*style.paddingPt;
+    if('widthPt' in layout&&layout.widthPt>=1&&
+      (layout.widthPt===style.layoutWidthPt||Math.abs(layout.widthPt-contentWidth)<1e-6)&&
+      (options?.lineSpacing??style.lineSpacing)===style.lineSpacing&&
+      (options?.textColor??style.color)===style.color&&
+      (options?.paragraphSpacing??'compact')==='compact'&&options?.invalidFormula!=='literal'&&
+      (options?.equationNumberOffset??style.equationNumberOffset)===style.equationNumberOffset){
+      return captureLayout(async view=>{
+        const paper=await readBlockLayout(view.root,style,dimensions().contentHeightPt,
+          host.layoutContent(true,style.equationNumberOffset??0).content);
+        if(layout.widthPt!==style.layoutWidthPt)return paintPaper(paper,{
+          ...layout,background:options?.background==='white'?'white':undefined,
+        });
+        return paintBlock(paper,style,{heightPt:layout.heightPt,background:options?.background});
+      });
+    }
+    return session.exportLayout(layout,{
+      ...options,
+      textColor:options?.textColor??style.color,
+      lineSpacing:options?.lineSpacing??style.lineSpacing,
+      paragraphSpacing:options?.paragraphSpacing??'compact',
+    });
+  }
   Object.assign(window,{vulgarEditor:{...session,version:1,dispose,load,loadBlock,saveBlock,settle,
     save:()=>JSON.stringify(saveBlock()),
     markSaved(json:string){
@@ -277,15 +307,7 @@ if(renderer){
       session.markSaved(saved.document);
       baseline=styleKey(saved.style);
     },
-    async print(layout:PrintLayout,options?:PrintRenderOptions){
-      checkReady();
-      return session.print(layout,{
-        ...options,
-        textColor:options?.textColor??style.color,
-        lineSpacing:options?.lineSpacing??style.lineSpacing,
-        paragraphSpacing:options?.paragraphSpacing??'compact',
-      });
-    },
+    async print(layout:PrintLayout,options?:PrintRenderOptions){return (await exportSheet(layout,options)).html;},
     isDirty:()=>!!invalid||styleKey(style)!==baseline||session.isDirty(),
     text:(text:string)=>loadBlock({...context,...style,equationNumberPending:!!numberingWait,document:JSON.stringify({version:1,value:[{type:'p',children:[{text}]}]})}),
     getStyle:()=>({...style}),setStyle,setPreviewFrame,setWidth:(layoutWidthPt:number)=>setStyle({layoutWidthPt}),
@@ -294,7 +316,8 @@ if(renderer){
     onStyleChange(listener:(style:BlockStyle)=>void){
       listeners.add(listener);return ()=>{listeners.delete(listener);};
     },
-    captureLayout,exportBlock:()=>exportBlock(),exportVectorBlock:()=>exportBlock(true),
+    captureLayout,exportLayout:(layout?:PrintLayout,options?:PrintRenderOptions)=>layout?exportSheet(layout,options):exportBlock(false,true),
+    exportBlock:()=>exportBlock(),exportVectorBlock:()=>exportBlock(true),
   }});
 }
 if(document.documentElement.hasAttribute('data-office-bridge')){

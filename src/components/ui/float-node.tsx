@@ -3,7 +3,8 @@ import {useState,type MouseEvent} from 'react';
 import {NodeApi,type TElement} from 'platejs';
 import {PlateElement,useEditorSelector,useReadOnly,type PlateElementProps} from 'platejs/react';
 import {deleteColumn,deleteRow,insertTableColumn,insertTableRow} from '@platejs/table';
-import {floatBody,floatNumbers,type FloatNode} from '@/document-floats';
+import {floatBody,type FloatNode} from '@/document-floats';
+import {editorReferences} from '@/references';
 import {locale,t} from '@/i18n';
 import {LabelMarker} from './label-marker';
 import {ContextMenu,ContextMenuTrigger,ContextMenuContent,ContextMenuItem,ContextMenuSeparator,ContextMenuCheckboxItem,ContextMenuLabel} from './context-menu';
@@ -49,8 +50,8 @@ export function FloatCaptionElement(props:PlateElementProps){
   const details=useEditorSelector(editor=>{
     const at=editor.api.findPath(props.element);if(!at||at.length<2)return undefined;
     const node=NodeApi.get(editor,at.slice(0,-1));if(node?.type!=='float')return undefined;
-    return floatNumbers(editor.children).get(String(node.id));
-  },[props.element]);
+    return editorReferences(editor.children).float(String(node.id));
+  },[props.element],{equalityFn:(a,b)=>a?.number===b?.number&&a?.kind===b?.kind});
   const empty=NodeApi.string(props.element)==='';
   return <PlateElement {...props} as="figcaption" className="document-float-caption" attributes={{...props.attributes,'data-caption-empty':String(empty),'data-caption-placeholder':t('Write a caption…')}}>
     {details?.number&&<span contentEditable={false} className="document-float-number">{locale==='zh-CN'?t(details.kind==='figure'?'Figure':'Table')+details.number+'　':t(details.kind==='figure'?'Figure':'Table')+' '+details.number+'. '}</span>}{props.children}

@@ -1,3 +1,23 @@
+@import "./layout/simsun.css";
+/* The UI palette is a device preference. Give the document and the
+   measurement frame the same ink, paper and table rules. A block still
+   supplies its own foreground and background through its host. */
+.document-zoom-surface {
+  color-scheme: light;
+  --app-ink: #202124;
+  --app-canvas: #fff;
+  --app-surface: #fff;
+  --app-link: #246ec2;
+  --background: var(--app-canvas);
+  --foreground: var(--app-ink);
+  --border: #d8dfe8;
+  --muted: #f4f4f5;
+  --muted-foreground: #64748b;
+}
+body[data-embedded-editor="document"] #preview {
+  color: #202124;
+  background: white;
+}
 #plateMount .document-zoom-surface[data-type-sizes] {
   font-family: var(--vn-body-font, inherit);
   font-size: var(--vn-body-size, inherit);

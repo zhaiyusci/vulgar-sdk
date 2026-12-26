@@ -4,6 +4,10 @@ Embed a rich document editor or a single-formula editor in a web app. Reflow sav
 
 [中文快速开始](README.zh-CN.md) · [Runnable example](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.8/examples/index.html) · [TypeScript API](client/index.d.ts) · [Releases](https://github.com/zhaiyusci/vulgar-sdk/releases)
 
+## Shared layout in the source build
+
+Build this checkout with `npm run build` to use `exportLayout()` and the matching assets. The downloads below refer to the published v0.7.8 API. See [Using the same pages for HTML, SVG and PDF](#using-the-same-pages-for-html-svg-and-pdf).
+
 ## Vulgar SDK v0.7.8
 
 Noto Sans Math fraction bars now retain their horizontal positions when Chromium or WebView2 prints a block or document to PDF. Previously, rounding each SVG origin separately could shift nested bars to either side of their numerators and denominators.
@@ -26,7 +30,7 @@ Older drawings and attachments appear as placeholders. Native saves preserve the
 
 ## Try the example
 
-Use Node.js 24 or newer and npm to build from source. The initial example opens an editable content block. Drag the right edge to adjust the width, adjust its typography or change the formula numbering. The bottom right of the canvas shows the measured size and zoom level. The HTML and vector exports use an independent offscreen renderer. The [long document example](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.8/examples/document.html) is linked from the footer.
+Use Node.js 24 or newer and npm to build from source. The initial example opens an editable content block. Drag the right edge to adjust the width, adjust its typography or change the formula numbering. The bottom right of the canvas shows the measured size and zoom level. HTML, SVG, vector export and printing read the active editor layout. The [long document example](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.8/examples/document.html) is linked from the footer.
 
 ```sh
 npm ci
@@ -35,6 +39,8 @@ npm run demo
 ```
 
 Open <http://127.0.0.1:4173/>. Set `PORT` to choose another port. The example server only listens on loopback.
+
+The [document editor](http://127.0.0.1:4173/document.html) opens at the text width of A4 paper with 20 mm margins. Changing the paper or choosing a custom width updates the editable column directly. HTML and printing include all pages. For a multi-page document, SVG export asks which page to save.
 
 ## Install in an existing web app
 
@@ -47,13 +53,14 @@ npx vulgar-sdk-assets public/vulgar
 
 Use an empty, dedicated directory. On upgrades, deploy to a fresh directory to avoid retaining obsolete scripts and assets. Serve the complete directory at `/vulgar/` on the **same origin** as your app, with the usual JavaScript, CSS and font MIME types. Keep the client and assets at the same version. A double-clicked `file:` URL cannot provide the required frame access.
 
-Add a preview iframe `<iframe id="preview"></iframe>` and give the editor a height, for example `<div id="editor" style="height: 70vh"></div>`. In a browser module with a bundler, mount the editor after the container is connected.
+Give the editor a container with a height, for example `<div id="editor" style="height: 70vh"></div>`. In a browser module with a bundler, mount the editor after the container is connected. The live editor displays the document at its export width.
 
 ```js
-import { mountDocumentEditor, createPrintRenderer } from 'vulgar-sdk'
+import { mountDocumentEditor } from 'vulgar-sdk'
 
 const options = { baseUrl: '/vulgar/', locale: 'en' }
 const editor = await mountDocumentEditor(document.querySelector('#editor'), options)
+editor.setWidth(360)
 editor.load(JSON.stringify({
   version: 1,
   value: [
@@ -66,22 +73,46 @@ editor.load(JSON.stringify({
   ]
 }))
 
+// Call from the host's Save button.
 const snapshot = editor.save()
-const renderer = await createPrintRenderer(options)
-try {
-  const html = await renderer.document(snapshot, { widthPt: 360 })
-  document.querySelector('#preview').srcdoc = html // <iframe id="preview"></iframe>
-} finally {
-  renderer.dispose()
-}
 // Call editor.dispose() when the host view unmounts.
 ```
 
 Persist the string returned by `save()` as a native `.vulgar` document or a `.vulgar-math` formula. After the write succeeds, call `editor.markSaved(snapshot)` with that exact string. Later edits remain dirty. Restore the string with `editor.load(snapshot)`. The host controls file access and unsaved-change prompts.
 
-When replacing a formula in document JSON, set its `texExpression` and remove that node's old `snapshot`. The editor uses the structured snapshot for editing and the source for printing. Older files that contain only the snapshot recover the missing source when opened. Keep both fields intact when storing a document without changes.
+When replacing a formula in document JSON, set its `texExpression` and remove that node's old `snapshot`. Editing and rendering both use the structured snapshot when present. Removing an obsolete snapshot makes the editor parse the replacement source. Older files that contain only the snapshot recover the missing source when opened. Keep both fields intact when storing a document without changes.
 
 TeX macros, environments and custom colors can be used by later formulas in the same document. A new document or a separate call to `svg.formula()` starts with fresh definitions. Disposing a frame rejects its pending calls.
+
+## Using the same pages for HTML, SVG and PDF
+
+The document and block editors use HTML `contenteditable` for prose. Plate and Slate manage the document and selection. MathJax renders equations as embedded SVG. Ordinary typing in prose preserves existing formula drawings. Editing a single equation normally updates only that equation. Changes to TeX macro definitions also trigger checks on later equations that depend on them.
+
+A document scrolls as a continuous column and receives page breaks at export. A block updates its frame height while you edit and typically fits on one sheet. View zoom up to 1500% preserves line breaks and page dimensions.
+
+At the same measure and settings, `exportLayout()` waits for fonts and math, reads line positions, baselines and advances from the mounted column and copies the displayed formula SVGs. The first export measures the full column. Subsequent exports can reuse unchanged paragraphs and tables. Typing does not trigger a full export. `settle()` waits for the editor to be ready. The formula editor also supports `exportLayout()`. Keep the result for all consumers of that revision.
+
+```js
+// The document editor already has this width. Only the page breaks are new.
+const layout = await editor.exportLayout({ widthPt: 360, heightPt: 540 })
+const pages = layout.pages.map(page => new Blob([page.svg], { type: 'image/svg+xml' }))
+const html = new Blob([layout.html], { type: 'text/html' })
+```
+
+For a document on A4 or Letter paper, set the text width before editing. A4 is 210 mm wide in portrait orientation. With 20 mm margins the text occupies 170 mm. Page numbers and margins can then be added without changing line breaks.
+
+```js
+const paper = { paper: 'a4', landscape: false, marginMm: 20, pageNumbers: true }
+editor.setWidth((210 - 2 * paper.marginMm) * 72 / 25.4)
+// In the export or print handler, capture the current revision once.
+const a4 = await editor.exportLayout(paper)
+```
+
+- `layout.html` contains the exact SVG string for each page, in order. It is a static file with no MathJax dependency. `editor.print(layoutOptions)` returns this HTML. In a PDF host, honor the CSS page size, disable browser headers and footers and use 100% scale.
+- `widthPt` and `heightPt` describe one sheet. `contentWidthPt` and `contentHeightPt` describe the continuous column before pagination, excluding block padding. Omitting `heightPt` fits one sheet. With a height, page breaks preserve whole rows where possible and repeat leading table header rows. Blocks also expose `page.svg` as shorthand for `page.pages[0].svg` when called without arguments.
+- Changing the width, font, styling or numbering can change line breaks and requires a new layout. For a saved block, call `renderLayout(block)` on the instance returned by `await createBlockRenderer(options)`. For saved documents and formulas, use `documentLayout(json, layout)` or `formulaLayout(input, layout)` on the instance returned by `await createPrintRenderer(options)`. Call `dispose()` when finished.
+- Body text stays selectable. SVG viewers need the same system fonts to reproduce the exact letter shapes. Math uses vector outlines with text for labels and fallback characters. For outlined blocks use the [Windows library](windows/README.md). The [native API](native/README.md) returns a page directly with `VN_SVG_PAGE`, or outlines it through Poppler with `VN_SVG`.
+- Antialiasing can vary at small sizes. Browsers can also round the physical size of a PDF sheet during printing. Check the page dimensions separately from text baselines and formula outlines.
 
 ## Document tools
 
@@ -107,10 +138,10 @@ Hover over a swatch to see its name and hex value, or enter a six-digit hex valu
 
 To disable equation numbering for a host, pass `features: { equationNumbering: false }` in the options for each editor and renderer. The setting applies to that instance, including imported formulas and typeset output. Editable snapshots can retain their original numbering settings. Numbering is enabled by default.
 
-Use the same editor and preview elements as above, with a separate editor mount.
+Mount the block editor in its own container with a height, as in the document example.
 
 ```js
-import { mountBlockEditor, createBlockRenderer } from 'vulgar-sdk'
+import { mountBlockEditor } from 'vulgar-sdk'
 
 const options = { baseUrl: '/vulgar/', locale: 'en' }
 const editor = await mountBlockEditor(document.getElementById('editor'), options)
@@ -126,20 +157,13 @@ editor.loadBlock({
     { type: 'equation', texExpression: 'F=ma', children: [{ text: '' }] }
   ] })
 })
-await editor.settle()
-const snapshot = editor.saveBlock()
-const renderer = await createBlockRenderer(options)
-try {
-  const preview = await renderer.render(snapshot)
-  document.getElementById('preview').srcdoc = preview.html
-  const { vectorScene } = await renderer.renderVector(snapshot)
-  console.log(vectorScene.items)
-} finally {
-  renderer.dispose()
-}
+const page = await editor.exportLayout()
+const svg = new Blob([page.svg], { type: 'image/svg+xml' })
+const { vectorScene } = await editor.exportVectorBlock()
+console.log(page.widthPt, page.heightPt, svg.size, vectorScene.items)
 ```
 
-`save()` and `load()` round-trip a block JSON string. The object APIs `saveBlock()` and `loadBlock()` expose the native document together with the surrounding layout. Height follows the content and twice the padding. Older fixed frame heights are ignored when loading a block. Block coordinates use points. A vector scene contains text runs with baseline coordinates, painted rectangles and formula SVGs relative to the unpadded content area. Offset the content by the padding on each axis when painting the scene. Use the HTML path for blocks with images. The host supplies numbering offsets and handles storage. Dispose the editor when closing the view.
+`save()` and `load()` round-trip a block JSON string. The object APIs `saveBlock()` and `loadBlock()` expose the native document together with the surrounding layout. Height follows the content and twice the padding. Older fixed frame heights are ignored when loading a block. Block coordinates use points. A vector scene contains text runs with baseline coordinates, painted rectangles and formula SVGs relative to the unpadded content area. Offset the content by the padding on each axis when painting the scene. Use `exportLayout()` for blocks with images. The host supplies numbering offsets and handles storage. Dispose the editor when closing the view.
 
 If you draw the vector scene yourself, use each text item's `x` position. A gap between items can represent a space. To refresh an existing SVG, reopen the editable block and export it again.
 
@@ -174,6 +198,8 @@ const result = await editor.captureLayout(({ root, formulas, document, latex }) 
 For an Office object, annotation or other fixed-width surface, `captureDocument` reflows the whole saved document in an isolated print view. Walk `root` to collect text ranges and images alongside equations. Use `root.ownerDocument` for ranges and its `defaultView` for computed styles. Finish DOM work inside the callback and return plain data. The temporary print view is released when the callback finishes.
 
 ```js
+import { createPrintRenderer } from 'vulgar-sdk'
+
 const print = await createPrintRenderer({ baseUrl: '/vulgar/', locale: 'en' })
 try {
   const metrics = await print.captureDocument(result.document, { widthPt: 280 },
@@ -219,8 +245,12 @@ For a host that requires glyph outlines, use `outlineOnly: true` on `svg.formula
 
 - `npm test` builds the local pages, type-checks the sources and runs the Node tests.
 - `npx playwright install chromium` followed by `npm run test:browser` exercises the editors, renderers and demo while blocking external requests. Set `BROWSER_CHANNEL=msedge` to use an installed Edge browser.
+- After building, run `npm run bench:editing` to measure continuous typing and deletion in a short block, a long document, a paper with headings, cross-references and endnotes, a document with a TeX macro, and two 720-formula documents with repeated and varied expressions. It waits for `settle()` on each fixture, sends 25 keys per second, checks the saved content and reports feedback times through the first observed frame with the expected text or SVG glyphs. Compare results on the same machine and browser.
+- Run `npm run bench:editing -- --navigation` to measure selecting a character, collapsing the range, selecting the whole document, and clearing that selection with Ctrl+Home. Each runs three times. The test checks formula highlights, scroll position and saved content. Scroll timings cover 144 frame intervals in each multi-paragraph document.
+- Run `npm run bench:editing -- --loading` to start typing as soon as the first formula is observed in a 720-formula document. It uses fresh pages for text and math. Times are in milliseconds from load for `firstDrawing` and `settled`, and from key dispatch for `firstKey`. `beforeSettle` counts keys with visible feedback before the initial layout completed.
+- Run `npm run bench:editing -- --ime` to test Chinese composition on the same six fixtures. Each run commits 12 two-character words. Pinyin and Chinese character feedback are measured from the browser’s `compositionupdate` event. System candidate window latency is outside the measurement.
 - `npm pack` builds a package from the checkout. Pages and local fonts are under `dist/assets/`.
-- [Native build and deployment](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.8/native/README.md) covers the optional Qt C ABI and the Poppler dependency for full-page SVG export.
+- [Native build and deployment](https://github.com/zhaiyusci/vulgar-sdk/blob/v0.7.8/native/README.md) covers the optional Qt C ABI and the Poppler dependency for outlined SVG export.
 
 The browser SDK needs a DOM and same-origin iframe access. Its assets include the MathJax runtime and fonts. Remote images and remote LanguageTool services require a network connection.
 

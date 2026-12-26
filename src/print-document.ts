@@ -1,22 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {cloneExportContent,embeddedStyles,escapeHtml,exportAssets,type HtmlExportOptions} from './html-export';
+import {cloneExportContent,exportAssets,type HtmlExportOptions} from './html-export';
+import {currentFormula} from './layout/math-result';
+import {checkFormulaWidth} from './layout/pages';
+import {capturePaper} from './layout/capture';
+import {readPaper} from './layout/live';
+import {paintPaper,type PaperSnapshot,type PaperSettings} from './layout/paint';
+import {paperUnit} from './paper-scale';
 import printContentCss from '../dist/print-content.css' with {type:'text'};
-import {positionFractionRules,printFrame,resourcesReady} from './print-frame';
-import {mathFontBase,mathFontOrDefault} from './document-typography';
+import {printFrame,resourcesReady} from './print-frame';
+import {mathFontOrDefault} from './document-typography';
 import documentPrintCss from './document-print.css' with {type:'text'};
-import {installUnicodeFonts} from './mathjax-unicode-fonts';
-import {installIntegralGroups,installMathLayout,mathLinebreaks,typesetAtLineWidth} from './mathjax-layout';
-import {installMathDelimiters} from './install-math-delimiters';
-import {installDinishInput} from './dinish-tex-input';
+import {mathConfiguration} from './mathjax-setup';
+import {typesetAtLineWidth} from './mathjax-layout';
 import {checkBlockEquationRange} from './block/style';
 import blockContentCss from './block/block-content.css' with {type:'text'};
-import {officeContentHeightPt} from './block/block-geometry';
+import {officeContentHeightPt,paperViewScale} from './block/block-geometry';
 import {layoutOfficeLists} from './block/list-layout';
 import {renderedEquationNumber} from './references';
-import {bindMhchemArrows} from './mathjax-mhchem-arrows';
-import {installUnnumberedTags,mathJaxTags} from './mathjax-unnumbered-tags';
 import {equationNumberingEnabled} from './host-features';
-import {mathJaxExtensionLoads,mathJaxTexPackages,mathJaxDisabledTexPackages,mathJaxRequireOptions} from './mathjax-extension-policy';
 
 export interface PrintOptions {paper:'a4'|'letter';landscape:boolean;marginMm:number;pageNumbers:boolean}
 export interface EmbedPage {widthPt:number;heightPt?:number}
@@ -108,55 +109,32 @@ export function preparePrintTables(root:HTMLElement,contentWidth:number):void {
 function nextLayout(view:Window):Promise<void>{return new Promise(resolve=>view.setTimeout(resolve,30));}
 
 function mathAssets(document:Document,mathJaxEntry?:URL){
-  const entry=mathJaxEntry?.href??[...document.scripts].find(script=>/\/tex-chtml\.js(?:[?#]|$)/.test(script.src))?.src;
+  const entry=mathJaxEntry?.href??[...document.scripts].find(script=>/\/tex-svg\.js(?:[?#]|$)/.test(script.src))?.src;
   if(!entry)throw Error('The MathJax runtime is unavailable for PDF export.');
-  const local=/\/vendor\/mathjax\/tex-chtml\.js(?:[?#]|$)/.test(entry);
-  const base=local?new URL('../',entry).href:'https://cdn.jsdelivr.net/npm/';
-  return {entry,local,bboldx:base+(local?'mathjax-bboldx':'@mathjax/mathjax-bboldx-font-extension@4.1.3'),
-    mhchem:base+(local?'mathjax-mhchem':'@mathjax/mathjax-mhchem-font-extension@4.1.3')};
+  return {entry,assets:new URL('../',entry)};
 }
 
 async function typesetPrintMath(frame:HTMLIFrameElement,owner:Document,signal:AbortSignal,options:PrintRenderOptions):Promise<void>{
   const doc=frame.contentDocument!,view=frame.contentWindow! as Window&typeof globalThis;
   const formulas=[...doc.querySelectorAll<HTMLElement>('[data-export-math-source]')];
   if(!formulas.length)return;
-  const assets=mathAssets(owner,options.mathJaxEntry);
+  const {entry,assets}=mathAssets(owner,options.mathJaxEntry);
   const block=owner.body.dataset.embeddedEditor==='block';
   const font=mathFontOrDefault(doc.querySelector('[data-math-font]')?.getAttribute('data-math-font'));
-  const fontBase=assets.local?new URL('../'+font,assets.entry).href:mathFontBase(font,owner);
   const runtime=()=>view.MathJax as unknown as MathJaxRuntime;
   await new Promise<void>((resolve,reject)=>{
-    const configuration={
-      output:{font:fontBase,fontExtensions:[assets.bboldx],...mathLinebreaks(),
-        // Keep block labels and \text runs in the same prose family as the live editor.
-        ...(block?{unknownFamily:'Times New Roman, SimSun, serif',mtextInheritFont:true}:{})},
-      loader:{paths:{[font]:fontBase,'mathjax-bboldx-extension':assets.bboldx,'mathjax-mhchem-extension':assets.mhchem},load:mathJaxExtensionLoads,failed:()=>reject(Error('MathJax could not be loaded for PDF export.'))},
-      chtml:{font:'['+font+']',fontURL:fontBase+'/chtml/woff2',dynamicPrefix:'['+font+']/chtml/dynamic'},
-      options:{enableMenu:false,enableSpeech:false,enableBraille:false,enableExplorer:false,enableExplorerHelp:false,renderActions:{explorable:[],attachSpeech:[]}},
-      tex:{packages:{'[+]':mathJaxTexPackages,'[-]':mathJaxDisabledTexPackages},require:mathJaxRequireOptions,textmacros:{packages:{'[+]':['textcomp']}},tags:mathJaxTags('cases',equationNumberingEnabled),mathStyle:'TeX',mathStyleGreekLC:true,mathStyleMathAlphabets:true},
-      startup:{typeset:false,ready:()=>{
-        try{
-          const math=runtime();
-          installUnicodeFonts(math._);
-          installMathDelimiters(math._);
-          if(!equationNumberingEnabled)installUnnumberedTags(math._);
-          math.startup.defaultReady();
-          installIntegralGroups(math.startup.input?.[0]);
-          bindMhchemArrows(math.startup.output?.font);
-          installMathLayout(math.startup.output,font);
-          if(font==='mathjax-dinish')installDinishInput(math);
-        }catch(error){reject(error);}
-      },
-        pageReady:async()=>{await runtime().startup.defaultPageReady();resolve();}},
-    };
+    const configuration=mathConfiguration({runtime,assets,font,office:block});
     // MathJax tests Object constructors while merging configuration. Objects
     // created in the editor's realm would fail that check in this iframe and
     // silently discard the local fonts, numbering and startup callbacks.
     const local=view.JSON.parse(JSON.stringify(configuration)) as typeof configuration;
-    local.startup.ready=configuration.startup.ready;local.startup.pageReady=configuration.startup.pageReady;
-    local.loader.failed=configuration.loader.failed;
+    local.startup.ready=()=>{
+      try{configuration.startup.ready();}catch(error){reject(error);}
+    };
+    local.startup.pageReady=()=>configuration.startup.pageReady().then(resolve,reject);
+    Object.assign(local.loader,{failed:()=>reject(Error('MathJax could not be loaded for PDF export.'))});
     view.MathJax=local;
-    const script=doc.createElement('script');script.src=assets.entry;
+    const script=doc.createElement('script');script.src=entry;
     script.addEventListener('error',()=>reject(Error('MathJax could not be loaded for PDF export.')),{once:true});
     signal.addEventListener('abort',()=>reject(signal.reason),{once:true});doc.head.append(script);
   });
@@ -167,9 +145,12 @@ async function typesetPrintMath(frame:HTMLIFrameElement,owner:Document,signal:Ab
     const seed=equationNumberingEnabled?(nextNumber??Number(formula.dataset.printFirstNumber??0)):0;
     if(!equationNumberingEnabled)formula.dataset.printFirstNumber='0';
     runtime().texReset(Number.isSafeInteger(seed)&&seed>=0?seed:0);
-    if(block)runtime().startup.output?.unknownCache?.clear();
-    await typesetAtLineWidth([formula],()=>runtime().typesetPromise([formula]));
-    if(formula.querySelector('mjx-merror')||!formula.querySelector('mjx-container')){
+    runtime().startup.output?.unknownCache?.clear();
+    await typesetAtLineWidth([formula],()=>{
+      formula.dataset.mathMeasure=String(formula.getBoundingClientRect().width);
+      return runtime().typesetPromise([formula]);
+    });
+    if(formula.querySelector('[data-mml-node="merror"]')||!formula.querySelector('mjx-container')){
       if(options.invalidFormula!=='literal')throw Error('A formula could not be typeset for PDF export.');
       runtime().typesetClear([formula]);
       formula.textContent=formula.getAttribute('data-slate-tex-expression')??'';
@@ -220,48 +201,63 @@ function fitPrintBlocks(root:HTMLElement,contentHeight:number):void {
       throw Error('A formula is taller than the printable page. Use a larger paper size or split the formula.');
   }
   const page=root.getBoundingClientRect();
-  for(const part of root.querySelectorAll<HTMLElement>('.inline-formula mjx-math,.inline-formula mjx-labels')){
+  for(const part of root.querySelectorAll<HTMLElement>('.inline-formula mjx-container > svg, .inline-formula svg[data-labels]')){
     const box=part.getBoundingClientRect();
-    if(box.width>0&&(box.right>page.right+2||box.left<page.left-2))
-      throw Error('A formula is wider than the printable page. Use landscape or a larger paper size.');
+    checkFormulaWidth((box.left-page.left)*.75,box.width*.75,page.width*.75);
   }
 }
 
-/** Finalize the fresh renderer's formula subtrees. The surrounding document
- * was sanitized before mounting and stays in place until serialization. */
-export async function collectPrintMath(doc:Document,root:HTMLElement,assets:ReturnType<typeof exportAssets>):Promise<string>{
-  const formulas=Array.from(root.querySelectorAll<HTMLElement>('[data-export-math-source]'));
-  if(!formulas.length)return '';
-  const style=doc.querySelector<HTMLStyleElement>('style#MJX-CHTML-styles');
-  if(!style?.sheet)throw Error('MathJax did not produce a print stylesheet.');
-  const elements=formulas.flatMap(formula=>Array.from(formula.querySelectorAll('mjx-container,mjx-container *')));
-  const usesSelector=(selector:string)=>{
-    const origin=selector.replace(/::?(?:before|after)\b/g,':where(*)');
-    return formulas.some(formula=>formula.querySelector(origin)!==null);
-  };
-  const css=await embeddedStyles(doc,[style.sheet],elements,assets,usesSelector);
-  for(const formula of formulas){
-    const {clone}=await cloneExportContent(formula,{mathRuntime:'none'},assets);
-    formula.replaceWith(clone);
-  }
-  return css;
+function columnWidth(editor:HTMLElement){
+  const style=editor.ownerDocument.defaultView!.getComputedStyle(editor);
+  return editor.getBoundingClientRect().width/paperViewScale(editor)-
+    parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)-parseFloat(style.borderLeftWidth)-parseFloat(style.borderRightWidth);
 }
 
-/** An isolated MathJax instance keeps print numbering, line breaks and loader
- * state independent of live typing. Only this export snapshot is re-typeset. */
-export async function preparePrintHtml(source:HTMLElement,content:HtmlExportOptions,options:PrintLayout,renderOptions:PrintRenderOptions={}):Promise<string>{
-  return preparePrintLayout(source,content,options,renderOptions,async ({page,root,heightPt},sheet,assets)=>{
-    const doc=page.ownerDocument;
-    const mathCss=await collectPrintMath(doc,root,assets);
-    positionFractionRules(page);
-    const dimensions='widthPt' in options?'<meta name="vn-page-height-pt" content="'+heightPt+'">':'';
-    const css=(sheet.textContent+'\n'+mathCss).replace(/<\/style/gi,'<\\/style');
-    const title=content.title??source.ownerDocument.title.replace(/^\* /,'');
-    return '<!doctype html><html lang="'+escapeHtml(doc.documentElement.lang)+'"><head><meta charset="utf-8">'+
-      dimensions+'<meta name="viewport" content="width=device-width,initial-scale=1">'+
-      '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; font-src data:; base-uri \'none\'; form-action \'none\'">'+
-      '<title>'+escapeHtml(title)+'</title><style>'+css+'</style></head><body>'+page.outerHTML+'</body></html>';
+/** Only new layout constraints require a measurement surface. All outputs
+ * with matching constraints consume the mounted document as it stands. */
+function matchesLive(source:HTMLElement,content:HtmlExportOptions,width:number|undefined,options:PrintRenderOptions){
+  const editor=source.querySelector<HTMLElement>('[data-slate-editor]')??(source.id==='textFlow'?source:null);
+  if(!source.ownerDocument.body.dataset.embeddedEditor||!editor?.isConnected||options.invalidFormula==='literal'||
+     options.textColor!==undefined||options.lineSpacing!==undefined||options.paragraphSpacing!==undefined)return false;
+  if(content.formulas?.some(item=>!currentFormula(item.element)))return false;
+  const first=content.formulas?.[0];
+  if(first&&options.equationNumberOffset!==undefined&&equationNumberingEnabled&&
+     currentFormula(first.element)?.firstNumber!==options.equationNumberOffset)return false;
+  return width===undefined||Math.abs(columnWidth(editor)-width)<.04;
+}
+
+export async function preparePaperSnapshot(source:HTMLElement,content:HtmlExportOptions,options?:PrintLayout,renderOptions:PrintRenderOptions={}):Promise<PaperSnapshot>{
+  const geometry=options&&layoutGeometry(options);
+  const sheet:PaperSettings={background:renderOptions.background==='white'?'white':''};
+  if(options&&'paper' in options&&geometry){
+    sheet.widthPt=geometry.widthMm*72/25.4;
+    sheet.heightPt=geometry.heightMm*72/25.4;
+    sheet.marginPt=options.marginMm*72/25.4;
+    sheet.pageNumbers=options.pageNumbers;
+  }else if(options&&'widthPt' in options){
+    sheet.widthPt=options.widthPt;
+    sheet.heightPt=options.heightPt;
+  }
+  const specified=source.ownerDocument.documentElement.style.getPropertyValue('--vn-embed-width');
+  const widthPt=geometry?geometry.contentWidth*72/96:specified.endsWith('pt')?parseFloat(specified):undefined;
+  const implicit=!options&&!source.ownerDocument.body.dataset.embeddedEditor;
+  if(implicit||matchesLive(source,content,geometry?.contentWidth,renderOptions)){
+    await resourcesReady(source.ownerDocument,source);
+    const layout=await readPaper(source,{content,widthPt});
+    return paintPaper(layout,sheet);
+  }
+  // A new paper width, different numbering or a headless input creates
+  // exactly one layout. Capture it before removing the measurement frame.
+  const page=options??{widthPt:widthPt??columnWidth(source.querySelector<HTMLElement>('[data-slate-editor]')??source)*.75};
+  return preparePrintLayout(source,content,page,renderOptions,async({root,formulas},_,assets)=>{
+    const layout=await capturePaper(root,{content:{title:content.title,lang:content.lang,formulas},
+      widthPt,embed:assets.embed,office:source.ownerDocument.body.dataset.embeddedEditor==='block'});
+    return paintPaper(layout,sheet);
   });
+}
+
+export async function preparePrintHtml(source:HTMLElement,content:HtmlExportOptions,options:PrintLayout,renderOptions:PrintRenderOptions={}):Promise<string>{
+  return (await preparePaperSnapshot(source,content,options,renderOptions)).html;
 }
 
 export function withPrintLayout<T>(source:HTMLElement,content:HtmlExportOptions,layout:PrintLayout,options:PrintRenderOptions,
@@ -302,6 +298,13 @@ async function preparePrintLayout<T>(source:HTMLElement,content:HtmlExportOption
     doc.head.append(sheet);
     const main=doc.createElement('main');main.id='plateMount';
     doc.body.append(main);main.append(root);
+    const unit=paperUnit(doc);
+    if(unit!==1){
+      main.style.setProperty('zoom',String(unit),'important');
+      main.style.setProperty('max-width','none','important');
+      main.style.setProperty('max-inline-size','none','important');
+      main.style.transformOrigin='top left';main.style.transform='scale('+(1/unit)+')';
+    }
     preparePrintTables(root,geometry.contentWidth);
     await resourcesReady(doc);abort.signal.throwIfAborted();
     // Measure marker gutters in the print frame even on an immediate print
@@ -313,17 +316,9 @@ async function preparePrintLayout<T>(source:HTMLElement,content:HtmlExportOption
     await nextLayout(owner);abort.signal.throwIfAborted();
     let heightPt=geometry.heightMm*72/25.4;
     if('widthPt' in options){
-      // Use the same painted bounds as HTML and SVG for blocks. MathJax's
-      // internal font boxes can extend the scroll area below the last line.
-      heightPt=options.heightPt??(block?officeContentHeightPt(main):
-        Math.max(1,Math.ceil(Math.max(main.scrollHeight,main.getBoundingClientRect().height)*72/96)+1));
+      heightPt=options.heightPt??officeContentHeightPt(main);
       if(heightPt>14400)throw Error('Content exceeds the single-sheet limit. Supply a PDF page height to paginate.');
       sheet.textContent+='\n@page{size:'+options.widthPt+'pt '+heightPt+'pt;margin:0}';
-      if(block&&options.heightPt===undefined){
-        // Don't paginate invisible CHTML overflow onto a second, blank
-        // sheet. Explicit page heights still allow normal pagination.
-        sheet.textContent+='\n@media print{#plateMount{height:'+heightPt+'pt;overflow-y:clip}}';
-      }
     }
     const formulas=[...root.querySelectorAll<HTMLElement>('[data-export-math-source]')].map(element=>({
       element,source:element.getAttribute('data-slate-tex-expression')??'',

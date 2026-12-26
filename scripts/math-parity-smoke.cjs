@@ -20,8 +20,8 @@ async function checkPalette(page) {
   const matrix = page.locator('button[data-category="矩阵与多行"]');
   const bounds = await matrix.evaluate(async button => {
     await document.fonts.ready;
-    const [open, close] = button.querySelectorAll('mjx-mo');
-    const table = button.querySelector('mjx-mtable').getBoundingClientRect();
+    const [open, close] = button.querySelectorAll('[data-mml-node=mo]');
+    const table = button.querySelector('[data-mml-node=mtable]').getBoundingClientRect();
     return [open.getBoundingClientRect().right, table.left, table.right, close.getBoundingClientRect().left];
   });
   const [open, left, right, close] = bounds;
@@ -34,13 +34,13 @@ async function checkPalette(page) {
 }
 
 async function checkColumns(page, source) {
-  const cells = page.locator('#preview .inline-formula .math-code :is(mjx-utext,mjx-c):not(mjx-mo *)');
+  const cells = page.locator('#preview .inline-formula .math-code text:not(:empty)');
   await page.waitForFunction(length => document.querySelectorAll(
-    '#preview .inline-formula .math-code :is(mjx-utext,mjx-c):not(mjx-mo *)'
+    '#preview .inline-formula .math-code text:not(:empty)'
   ).length === length, source.length);
   const glyphs = await cells.evaluateAll(async els => {
     await document.fonts.ready;
-    return els.map(el => [el.closest('mjx-mphantom') ? ' ' : el.textContent.normalize('NFKC'), el.getBoundingClientRect().width]);
+    return els.map(el => [el.closest('.math-code-space') ? ' ' : el.textContent.normalize('NFKC'), el.getComputedTextLength() * Math.abs(el.getScreenCTM().a)]);
   });
   assert.equal(glyphs.map(([letter]) => letter).join(''), source);
   assert.ok(glyphs.every(([,w]) => w > 0 && Math.abs(w - glyphs[0][1]) < 0.1), JSON.stringify(glyphs));
@@ -63,7 +63,7 @@ async function checkBlock(page) {
         editor.setStyle({bodyFont:family});
         const {vectorScene} = await editor.exportVectorBlock();
         const preview = Array.from(document.querySelectorAll('#plateMount .inline-formula'), el =>
-          Array.from(el.querySelectorAll('mjx-utext'), run => families(getComputedStyle(run).fontFamily)));
+          Array.from(el.querySelectorAll('text:not(:empty)'), run => families(getComputedStyle(run).fontFamily)));
         const svg = vectorScene.items.filter(item => item.kind === 'svg').map(item =>
           Array.from(new DOMParser().parseFromString(item.svg,'image/svg+xml').querySelectorAll('text'),
             run => families(run.getAttribute('font-family'))));
@@ -109,19 +109,34 @@ async function checkMathLayout(page, mathFont, {gap, rule, height, floorShift}) 
       ]});
     }
     const rows = [];
-    for (const fontSize of [9, 12, 16, 20, 24, 32, 42, 60, 72]) {
+    editor.setStyle({mathFont});
+    await editor.settle();
+    const output = MathJax.startup.output, original = output.processMath;
+    let gap, padding;
+    output.processMath = function(root, parent) {
+      const result = original.call(this, root, parent);
+      function visit(n) {
+        if (n.node.kind === 'msqrt') gap = n.getPQ(n.surd.getBBox())[1];
+        if (n.node.kind === 'munderover') {
+          const base = n.baseChild.getOuterBBox(), under = n.underChild.getOuterBBox();
+          padding = n.getBBox().d - (under.d * under.rscale - n.getUnderKV(base, under)[1]);
+        }
+        n.childNodes.forEach(visit);
+      }
+      visit(root);
+      return result;
+    };
+    try { for (const fontSize of [9, 12, 16, 20, 24, 32, 42, 60, 72]) {
       editor.loadBlock({mathFont,fontSize,layoutWidthPt:500,document:JSON.stringify({version:1,value})});
       await editor.settle();
-      const maths = document.querySelectorAll('#plateMount mjx-math');
-      const [root, custom, ...fractions] = maths;
+      const maths = document.querySelectorAll('#plateMount mjx-container > svg');
+      const [, custom, ...fractions] = maths;
       const [floor, ceil] = fractions;
-      const offset = node => Array.from(node.querySelectorAll('mjx-mo'), mo => parseFloat(mo.style.verticalAlign));
-      const gap = root.querySelector('mjx-sqrt > mjx-box').style.paddingTop;
-      const limit = getComputedStyle(root.querySelector('mjx-under'));
-      const padding = parseFloat(limit.paddingBottom) / parseFloat(limit.fontSize);
+      const offset = svg => Array.from(svg.querySelectorAll('[data-mml-node=mo]'),
+        mo => -svg.getScreenCTM().inverse().multiply(mo.getScreenCTM()).f/1000);
       const {vectorScene} = await editor.exportVectorBlock();
-      const lineWidths = Array.from(custom.querySelectorAll('mjx-line'), line =>
-        line.getBoundingClientRect().height / parseFloat(getComputedStyle(line).fontSize));
+      const lineWidths = Array.from(custom.querySelectorAll('[data-mml-node=mfrac] > rect'),
+        line => line.height.baseVal.value/1000);
       const differences = [];
       const vectors = vectorScene.items.filter(item => item.kind === 'svg').slice(2);
       if (vectors.length !== 8 || fractions.length !== 8) throw Error('Missing fractions for '+mathFont);
@@ -140,7 +155,7 @@ async function checkMathLayout(page, mathFont, {gap, rule, height, floorShift}) 
               return [r.top-y, r.bottom-y];
             }).sort(([a], [b]) => a-b).flat();
           };
-          for (const [htmlTag, svgTag, count] of [['mjx-c','use',5], ['mjx-line','rect',2]]) {
+          for (const [htmlTag, svgTag, count] of [['use','use',5], ['rect','rect',2]]) {
             const preview = edges(math, htmlTag), exported = edges(svg, svgTag);
             if (preview.length !== 2*count || exported.length !== 2*count) throw Error('Missing fraction elements for '+mathFont);
             differences.push(...preview.map((y, j) => Math.abs(y-exported[j])));
@@ -150,16 +165,16 @@ async function checkMathLayout(page, mathFont, {gap, rule, height, floorShift}) 
       });
       rows.push({fontSize, floor:offset(floor), ceil:offset(ceil), gap, padding, heights, lineWidths,
         maxDifference: Math.max(...differences)});
-    }
+    } } finally { output.processMath = original; }
     return rows;
   }, {formulas:cases, mathFont});
   for (const row of checks) {
-    assert.equal(row.gap, gap+'em', mathFont);
+    assert.ok(Math.abs(row.gap-gap) < 0.001, JSON.stringify(row));
     assert.ok(Math.abs(row.padding - 0.1) < 0.001, JSON.stringify(row));
     assert.ok(row.floor.length === 2 && row.floor.every(y => y < floorShift), JSON.stringify(row));
     assert.ok(row.ceil.length === 2 && row.ceil.every(y => y > 0.3), JSON.stringify(row));
     assert.deepEqual(row.heights.slice(0, 4), Array(4).fill(height), mathFont);
-    assert.ok(row.maxDifference < 0.5, JSON.stringify(row));
+    assert.ok(row.maxDifference < 0.05, JSON.stringify(row));
     assert.equal(row.lineWidths.length, 2);
     assert.ok(Math.abs(row.lineWidths[0] - rule) < 0.002, JSON.stringify(row));
     assert.ok(Math.abs(row.lineWidths[1] - 0.12) < 0.002, JSON.stringify(row));
@@ -176,38 +191,32 @@ async function checkPrintedFractionCenters(page) {
     editor.loadBlock({fontSize:10, mathFont:'mathjax-noto', layoutWidthPt:204.82, paddingPt:3.2,
       document:JSON.stringify({version:1,value})});
     await editor.settle();
-    const block = await editor.exportBlock();
+    const live = document.querySelector('#plateMount mjx-container > svg');
+    const original = live.outerHTML, block = await editor.exportBlock();
     const print = await editor.print({widthPt:198.42});
-    if (document.querySelector('#plateMount mjx-dstrut > svg > rect[x], iframe[title="PDF preparation"]'))
+    const {vectorScene} = await editor.exportVectorBlock();
+    if (live.outerHTML !== original || document.querySelector('iframe[title="PDF preparation"]'))
       throw Error('Export modified the live fractions or left a print frame behind');
-    return [block.html, print];
+    return [original, block.html, print, vectorScene.items.find(item => item.kind === 'svg').svg];
   });
   const output = await page.context().browser().newPage();
+  let reference;
   try {
     await output.emulateMedia({media:'print'});
     for (const html of snapshots) {
       assert.doesNotMatch(html, /<script\b/i);
       await output.setContent(html);
-      const rows = await output.evaluate(async () => {
-        await document.fonts.ready;
-        return Array.from(document.querySelectorAll('mjx-dstrut > svg > rect'), rect => {
-          const viewport = rect.ownerSVGElement.getBoundingClientRect();
-          const ink = rect.getBoundingClientRect();
-          // Compare the printed position to the original, unshifted SVG ink.
-          // mjx-line uses two margins, whose rounding may differ by 1/64 px
-          // from the SVG's single width calculation.
-          const printed = Math.round(viewport.left) + rect.x.baseVal.value + ink.width/2;
-          rect.removeAttribute('x');
-          rect.ownerSVGElement.style.left = '-.1em';
-          const original = rect.getBoundingClientRect();
-          return {layout:original.left+original.width/2, ink:ink.left+ink.width/2, printed};
-        });
-      });
+      const rows = await output.evaluate(() =>
+        Array.from(document.querySelectorAll('[data-mml-node=mfrac] > rect'), rect => {
+          const svg = rect.ownerSVGElement;
+          const ctm = svg.getScreenCTM().inverse().multiply(rect.getScreenCTM());
+          const {x,y,width,height} = rect.getBBox();
+          const center = new DOMPoint(x+width/2, y+height/2).matrixTransform(ctm);
+          return [center.x, center.y, width*ctm.a, height*Math.abs(ctm.d)];
+        }));
       assert.equal(rows.length, 4);
-      for (const {layout,ink,printed} of rows) {
-        assert.ok(Math.abs(ink-layout) < 0.001, JSON.stringify(rows));
-        assert.ok(Math.abs(printed-layout) < 0.001, JSON.stringify(rows));
-      }
+      reference ??= rows;
+      rows.flat().forEach((n,i) => assert.ok(Math.abs(n-reference.flat()[i]) < 0.001, JSON.stringify(rows)));
     }
   } finally { await output.close(); }
 }
@@ -233,31 +242,25 @@ async function checkNotoFractions(page) {
       await new Promise(resolve => { frame.onload = resolve; frame.srcdoc = html; });
       await Promise.all([document.fonts.ready, frame.contentDocument.fonts.ready]);
       const gap = (b, line) => b.getBoundingClientRect().top - line.getBoundingClientRect().bottom;
-      const measure = doc => Array.from(doc.querySelectorAll('#plateMount mjx-math'), math => {
-        const b = math.querySelector('.mjx-c1D44F');
-        const line = b.closest('mjx-dtable').querySelector(':scope > mjx-line');
-        const strut = b.closest('mjx-den').querySelector(':scope > mjx-dstrut');
-        const rect = strut.querySelector(':scope > svg > rect');
-        const style = doc.defaultView.getComputedStyle(line);
-        const box = line.getBoundingClientRect(), ink = rect.getBoundingClientRect();
-        if (Math.abs(box.left-ink.left) > 0.04 || Math.abs(box.width-ink.width) > 0.04 ||
-            rect.ownerSVGElement.getBoundingClientRect().top !== strut.getBoundingClientRect().bottom) {
-          throw Error('Noto fraction rule lost its width or denominator baseline');
-        }
-        return {gap:gap(b,rect), boxGap:gap(b,line), thickness:rect.getBoundingClientRect().height,
-          em:parseFloat(style.fontSize), border:style.borderTopWidth,
-          hint:doc.defaultView.getComputedStyle(rect).shapeRendering.toLowerCase()};
-      });
-      const live = measure(document), print = measure(frame.contentDocument);
+      const measure = math => {
+        const b = math.querySelector('use[data-c="1D44F"]');
+        const fraction = b.closest('[data-mml-node=mfrac]');
+        const line = fraction.querySelector(':scope > rect');
+        const numerator = fraction.querySelector('use');
+        const ink = line.getBoundingClientRect();
+        return {gap:gap(b,line), above:gap(line,numerator), thickness:ink.height, width:ink.width,
+          em:Math.abs(line.getScreenCTM().a)*1000,
+          hint:line.ownerDocument.defaultView.getComputedStyle(line).shapeRendering.toLowerCase()};
+      };
+      const live = Array.from(document.querySelectorAll('#plateMount .inline-formula'), measure);
+      const print = Array.from(frame.contentDocument.querySelectorAll('svg.inline-formula'), measure);
       return expressions.map((tex, i) => {
         const item = vectors[i];
         const svg = new DOMParser().parseFromString(item.svg, 'image/svg+xml').documentElement;
         svg.style.cssText = 'position:absolute;visibility:hidden;width:'+item.width+'pt;height:'+item.height+'pt';
         document.body.append(svg);
         try {
-          const b = svg.querySelector('use[data-c="1D44F"]');
-          const line = b.closest('[data-mml-node="mfrac"]').querySelector(':scope > rect');
-          return {tex, live:live[i], print:print[i], vector:gap(b,line)};
+          return {tex, live:live[i], print:print[i], vector:measure(svg)};
         } finally { svg.remove(); }
       });
     } finally { frame.remove(); }
@@ -265,25 +268,25 @@ async function checkNotoFractions(page) {
   for (const {tex,live,print,vector} of rows) {
     // Noto's b reaches the minimum clearance of one rule in text style
     // and three rules in display style. Measure the ink as well as its box.
-    for (const sample of [live,print]) {
+    for (const sample of [live,print,vector]) {
       const rule = sample.em * Number(tex.match(/\{([\d.]+)em\}/)?.[1] ?? 0.071);
       const clearance = rule * (tex.includes('dfrac') ? 3 : 1);
-      assert.ok(sample.border === '0px' && Math.abs(sample.thickness-rule) < 0.05 &&
-        Math.abs(sample.boxGap-sample.gap) < 0.05 && Math.abs(sample.gap-clearance) < 0.06 &&
-        Math.abs(sample.gap-vector) < 0.08, JSON.stringify({tex,live,print,vector}));
+      assert.ok(sample.above > 0 && Math.abs(sample.thickness-rule) < 0.05 &&
+        Math.abs(sample.width-vector.width) < 0.05 && Math.abs(sample.gap-clearance) < 0.06 &&
+        Math.abs(sample.gap-vector.gap) < 0.08, JSON.stringify({tex,live,print,vector}));
+      assert.equal(sample.hint, 'auto', tex);
     }
-    // The test page uses one screen pixel per CSS pixel. At this scale
-    // snapping a subpixel rule to the grid can make it disappear.
-    assert.equal(live.hint, live.thickness >= 1 ? 'crispedges' : 'auto', tex);
   }
   const zoom = page.locator('#documentZoomDock select');
-  const rule = page.locator('#plateMount mjx-dstrut > svg > rect').last();
+  const rule = page.locator('#plateMount [data-mml-node=mfrac] > rect').last();
   const hint = () => rule.evaluate(el => getComputedStyle(el).shapeRendering.toLowerCase());
   try {
-    await zoom.selectOption('50');
-    assert.equal(await hint(), 'auto');
-    await zoom.selectOption('100');
-    assert.equal(await hint(), 'crispedges');
+    for (const scale of [50,100,1500]) {
+      await zoom.selectOption(String(scale));
+      assert.equal(await hint(), 'auto');
+      const height = await rule.evaluate(el => el.getBoundingClientRect().height);
+      assert.ok(Math.abs(height*100/scale - rows.at(-1).live.thickness) < 0.005);
+    }
     await page.emulateMedia({media:'print'});
     assert.equal(await hint(), 'auto');
   } finally {
@@ -308,10 +311,12 @@ async function checkFontCycle(page) {
         {text:''},{type:'inline_equation',id:'cycle'+i,texExpression,children:[{text:''}]},{text:''},
       ]}));
     editor.loadBlock({fontSize:18,layoutWidthPt:500,bodyFont:'Arial',document:JSON.stringify({version:1,value})});
-    const glyphs = doc => JSON.stringify(Array.from(doc.querySelectorAll('#plateMount mjx-c'), el => {
-      const style = doc.defaultView.getComputedStyle(el), before = doc.defaultView.getComputedStyle(el,'::before');
-      const box = el.getBoundingClientRect();
-      return [el.textContent,style.fontFamily,style.fontStyle,style.fontWeight,before.content,before.fontFamily,box.width,box.height];
+    const glyphs = doc => JSON.stringify(Array.from(doc.querySelectorAll(
+      doc === document ? '#plateMount .inline-formula use' : 'svg.inline-formula use'
+    ), el => {
+      const glyph = doc.getElementById(el.href.baseVal.slice(1));
+      if (!glyph) throw Error('Unresolved SVG glyph '+el.href.baseVal);
+      return [el.dataset.c,glyph.getAttribute('d')];
     }));
     const preview = document.createElement('iframe');
     preview.style.cssText = 'position:absolute;left:-4000px;width:1000px;height:850px';
@@ -334,34 +339,30 @@ async function checkFontCycle(page) {
           // The script stack and under-accent rows must allow negative glyph
           // metrics. Compare baselines, independent of the font's design.
           if (index===3 || index===4) {
-            const root=svg, web=formulas[index];
-            const base=web.querySelector('mjx-c');
-            const mark=web.querySelector(index===3?'mjx-script mjx-c':'mjx-under mjx-c');
-            const y=c=>c.getBoundingClientRect().top+parseFloat(getComputedStyle(c).paddingTop);
-            const distance=(y(mark)-y(base))/parseFloat(getComputedStyle(base).fontSize);
-            document.body.append(root);
+            const positions = root => Array.from(root.querySelectorAll('use'), c =>
+              root.getScreenCTM().inverse().multiply(c.getScreenCTM()).f/1000);
+            const live = positions(formulas[index].querySelector('mjx-container > svg'));
+            document.body.append(svg);
             try {
-              const svgY=c=>{
-                const code=c.className.match(/mjx-c([A-F0-9]+)/)[1];
-                const glyph=root.querySelector('use[data-c="'+code+'"]');
-                return root.getScreenCTM().inverse().multiply(glyph.getScreenCTM()).f/1000;
-              };
-              if (Math.abs(distance-(svgY(mark)-svgY(base)))>0.008)
-                throw Error('Script or accent baseline drift: '+mathFont+' '+index);
-            } finally { root.remove(); }
+              for (const root of [svg, preview.contentDocument.querySelectorAll('svg.inline-formula')[index]]) {
+                const ys = positions(root);
+                if (live.length < 2 || ys.length !== live.length || ys.some((y,i) => Math.abs(y-live[i]) > 0.001))
+                  throw Error('Script or accent baseline drift: '+mathFont+' '+index);
+              }
+            } finally { svg.remove(); }
           }
           if (index===5) {
-            const web=formulas[index].querySelectorAll('mjx-sqrt');
-            const print=preview.contentDocument.querySelectorAll('mjx-sqrt');
+            const web=formulas[index].querySelectorAll('[data-mml-node=msqrt],[data-mml-node=mroot]');
+            const print=preview.contentDocument.querySelectorAll('[data-mml-node=msqrt],[data-mml-node=mroot]');
             const roots=svg.querySelectorAll('[data-mml-node="msqrt"],[data-mml-node="mroot"]');
             if (web.length!==5 || print.length!==5 || roots.length!==5) throw Error('Missing radicals: '+mathFont);
             const fences=svg.querySelectorAll('[data-mml-node="mo"] > path[fill-rule="evenodd"]');
             if (fences.length!==6) throw Error('Missing tall parentheses, brackets or braces: '+mathFont);
-            for (const tree of [formulas[index],print[0].closest('mjx-math')]) {
-              const nodes=tree.querySelectorAll('mjx-stretchy-v');
+            for (const tree of [formulas[index],print[0].closest('svg.inline-formula')]) {
+              const nodes=tree.querySelectorAll('[data-mml-node=mo]:has(> path[fill-rule="evenodd"])');
               if (nodes.length!==fences.length) throw Error('Missing web or print fences: '+mathFont);
               for (const [i,node] of nodes.entries()) {
-                const path=node.querySelector(':scope > svg > path:only-child');
+                const path=node.querySelector(':scope > path:only-child');
                 const d=path?.getAttribute('d');
                 if (!d || !/^M[^MmZz]+Z$/.test(d) || d!==fences[i].getAttribute('d') ||
                     node.ownerDocument.defaultView.getComputedStyle(node).clipPath!=='none' ||
@@ -384,13 +385,11 @@ async function checkFontCycle(page) {
                 if (!(end>inside && weight>0 && Math.abs(stroke-weight)<0.01))
                   throw Error('Uneven radical weight: '+mathFont+' '+i);
                 for (const sqrt of [web[i],print[i]]) {
-                  const view=sqrt.ownerDocument.defaultView;
-                  const paths=sqrt.querySelectorAll(':scope > mjx-surd > svg > path');
-                  const box=sqrt.querySelector(':scope > mjx-box');
+                  const paths=sqrt.querySelectorAll(':scope > path[data-c="221A"]');
                   if (paths.length!==1 || paths[0].getAttribute('d')!==d ||
-                      parseFloat(view.getComputedStyle(box).borderTopWidth) ||
-                      view.getComputedStyle(box,'::before').content!=='none' ||
-                      Math.abs(paths[0].getBoundingClientRect().right-box.getBoundingClientRect().right)>0.1)
+                      sqrt.querySelector(':scope > rect:not([data-bgcolor])') ||
+                      (i===1 && Math.abs(sqrt.querySelector('[data-bgcolor]').getBoundingClientRect().right-
+                        paths[0].getBoundingClientRect().right)>Math.abs(sqrt.getScreenCTM().a)))
                     throw Error('Web/print radical differs from SVG: '+mathFont+' '+i);
                 }
                 // Even with a wide index the rule must end at the right
@@ -406,9 +405,9 @@ async function checkFontCycle(page) {
             // three pairs. A clipped or shortened sign can still be connected.
             document.body.append(svg);
             try {
-              const web=formulas[index], printed=preview.contentDocument.querySelectorAll('mjx-math')[index];
+              const web=formulas[index], printed=preview.contentDocument.querySelectorAll('svg.inline-formula')[index];
               for (const tree of [web,printed,svg]) {
-                const paths=tree.querySelectorAll(tree===svg?'[data-mml-node="mo"] > path':'mjx-stretchy-v path');
+                const paths=tree.querySelectorAll('[data-mml-node="mo"] > path');
                 if (paths.length!==6) throw Error('Missing square, floor or ceiling outlines: '+mathFont);
                 const {top,bottom}=paths[0].getBoundingClientRect();
                 for (const path of paths) {
@@ -486,7 +485,7 @@ async function checkFormulaWorkspace(page) {
     const flow = document.querySelector('#textFlow'), preview = document.querySelector('#preview');
     flow.scrollLeft = flow.scrollWidth;
     return flow.scrollLeft > 0 && preview.scrollWidth === preview.clientWidth &&
-      flow.querySelector('mjx-math').getBoundingClientRect().right <= flow.getBoundingClientRect().right + 1;
+      flow.querySelector('mjx-container > svg').getBoundingClientRect().right <= flow.getBoundingClientRect().right + 1;
   });
   assert.ok(fits,'The end of a long inline formula should remain visible on the sheet.');
 }
@@ -576,7 +575,7 @@ async function checkSingle(page, family) {
     const svg = await sdk.createSvgRenderer(options), print = await sdk.createPrintRenderer(options);
     try {
       const current = () => editor.frame.contentWindow.MathJax.startup.output.font.constructor.NAME;
-      const mathFont = 'mathjax-'+family.toLowerCase(), prefix = 'MJX-'+family.toUpperCase()+'-';
+      const mathFont = 'mathjax-'+family.toLowerCase(), prefix = family === 'Lete' ? '-MJF-' : '-'+family.toUpperCase()+'-';
       const latex = family === 'Dinish'
         ? 'A\\otimes B\\ne C^2\\quad{\\textstyle\\int f}\\quad{\\displaystyle\\idotsint_D g}' +
           '\\quad\\micro\\perthousand\\celsius\\circledS\\boldsymbol{\\alpha}\\quad a\\smile b\\smallsmile c'
@@ -598,52 +597,43 @@ async function checkSingle(page, family) {
         // Check the gaps after the operator and relation in the restored
         // editor and in both print paths, including the superscript group.
         const live = editor.frame.contentDocument.querySelector('#preview');
+        // In detached print pages getScreenCTM() is unavailable. Accumulate
+        // the actual local SVG transforms without touching the live tree.
+        const position = el => {
+          let m = new DOMMatrix();
+          for (; el && el.localName !== 'svg'; el = el.parentElement) {
+            const list = el.transform?.baseVal;
+            for (let i = (list?.numberOfItems || 0)-1; i >= 0; i--)
+              m = DOMMatrix.fromMatrix(list.getItem(i).matrix).multiply(m);
+          }
+          return m;
+        };
+        const uses = (root, id) => Array.from(root.querySelectorAll('use[data-c]')).filter(c =>
+          c.href.baseVal.endsWith(prefix+id));
         for (const root of [live, ...html.map(text => new DOMParser().parseFromString(text, 'text/html'))]) {
-          // Ignore invisible multiplication inserted by semantic enrichment.
-          const glyphs = Array.from(root.querySelectorAll('mjx-c'), c => c.textContent).join('').replaceAll('\u2062','');
+          const letters = Array.from(root.querySelectorAll('use[data-c]'));
+          const glyphs = letters.map(c => String.fromCodePoint(parseInt(c.dataset.c,16))).join('').replaceAll('\u2062','');
           if (!glyphs.includes('µ‰℃Ⓢ𝜶')) throw Error('Missing DINish unit symbols or bold Greek: '+glyphs);
-          if (root.querySelectorAll('mjx-c.DINISH-DNO').length !== 3) {
-            throw Error('Missing compact DINish operators in preview or print');
+          for (const id of ['normal-2297','normal-2260','normal-2323','-tex-variant-2323','-smallop-222B']) {
+            if (uses(root,id).length !== 1) throw Error('Missing DINish operator or variant: '+id);
           }
-          for (const family of ['DNO', 'DNV']) {
-            if (!root.querySelector('mjx-c.DINISH-'+family+'.mjx-c2323')) {
-              throw Error('Missing DINish arc form in preview or print: '+family);
-            }
-          }
-          if (root.querySelectorAll('mjx-c.DINISH-DNL').length !== 1 ||
-              root.querySelectorAll('mjx-c.DINISH-DNLD').length !== 2) {
-            throw Error('Missing inline or display integral in preview or print');
-          }
-          // The enriched editor wraps the right side of the relation in
-          // an mrow. Printed TeX can put the gap directly on the msup.
-          const spaces = Array.from(root.querySelectorAll('mjx-mi,mjx-msup,mjx-mrow'), node => node.style.marginLeft);
-          if (!spaces.includes('0.083em') || !spaces.includes('0.139em')) {
-            throw Error('Missing DINish spacing in preview or print: '+JSON.stringify(spaces));
-          }
-          const dots = root.querySelector('.mjx-c22EF')?.closest('mjx-mo');
-          if (dots?.style.marginLeft !== '-0.088em' || dots.nextElementSibling?.style.marginLeft !== '-0.088em') {
+          // The DINish operator and relation have 0.083 and 0.139 em of
+          // space on either side. Verify actual advances through the msup.
+          const x = letters.slice(0,5).map(c => position(c).e);
+          if ([0,659.3,1336.7,2027.6,2663.4].some((expected,i) => Math.abs(expected-x[i]) > 0.6))
+            throw Error('Missing DINish spacing in preview or print: '+JSON.stringify(x));
+          const integrals = uses(root,'-largeop-222B'), dots = uses(root,'normal-22EF');
+          if (integrals.length !== 2 || dots.length !== 1 ||
+              Math.abs(position(dots[0]).e - position(integrals[0]).e - 384) > 0.5 ||
+              Math.abs(position(integrals[1]).e - position(dots[0]).e - 742) > 0.5) {
             throw Error('Asymmetric or missing DINish idotsint spacing');
           }
         }
-        // The two sizes share a code point and a font file, but using
-        // the same CSS padding for both clips the display integral.
-        const height = cls => live.querySelector('mjx-c.'+cls).getBoundingClientRect().height;
-        if (height('DINISH-DNLD') < 1.9 * height('DINISH-DNL')) {
-          throw Error('DINish display integral clipped by inline CSS');
-        }
-        // Changing formulas replaces the active font faces. Check the
-        // variant while this expression still uses both forms of U+2323.
-        await live.ownerDocument.fonts.ready;
-        const faces = Array.from(live.ownerDocument.fonts);
-        for (const suffix of ['DNO', 'DNL', 'DNV']) {
-          if (!faces.some(face => face.family === prefix+suffix && face.status === 'loaded')) {
-            throw Error('DINish operator font was not loaded: '+suffix);
-          }
-        }
-        const arcWidth = suffix => live.querySelector('mjx-c.mjx-c2323.DINISH-'+suffix).getBoundingClientRect().width;
-        if (Math.abs(arcWidth('DNV') / arcWidth('DNO') - 386 / 520) > 0.01) {
+        const ink = id => uses(live,id)[0].getBBox();
+        if (ink('-largeop-222B').height < 1.9 * ink('-smallop-222B').height)
+          throw Error('DINish display integral clipped to inline height');
+        if (Math.abs(ink('-tex-variant-2323').width / ink('normal-2323').width - 322 / 452) > 0.01)
           throw Error('Incorrect DINish arc widths in preview');
-        }
         const symbols = await svg.formula({latex,mathFont,fontSizePt:18,outlineOnly:true});
         const paths = new DOMParser().parseFromString(symbols.svg,'image/svg+xml');
         const arcs = Array.from(paths.querySelectorAll('path[data-c="2323"]'), p => p.getAttribute('d'));
@@ -678,7 +668,7 @@ async function checkSingle(page, family) {
           await editor.settle();
           editor.load(editor.save());
           await editor.settle();
-          if (op === '⨉' && !live.querySelector('mjx-munderover')) throw Error('Lost DINish product limits');
+          if (op === '⨉' && !live.querySelector('[data-mml-node=munderover]')) throw Error('Lost DINish product limits');
           if (await outline(expr) !== await outline(editor.content().source)) {
             throw Error('DINish operator changed after saving '+expr);
           }
@@ -688,22 +678,16 @@ async function checkSingle(page, family) {
         for (const latex of ['\\underbrace{x+y}_{k}', '\\underparen{AB}']) {
           editor.latex(latex,{mathFont,display:true});
           await editor.settle();
-          const web = live.querySelector('mjx-math');
-          const base = web.querySelector('mjx-munder mjx-base mjx-c');
-          const accent = web.querySelector('mjx-under mjx-c');
-          const y = c => c.getBoundingClientRect().top + parseFloat(editor.frame.contentWindow.getComputedStyle(c).paddingTop);
-          const em = parseFloat(editor.frame.contentWindow.getComputedStyle(base).fontSize);
+          const web = live.querySelector('[data-mml-node=munder]');
+          const base = web.querySelector('use');
+          const accent = web.querySelector('use[data-c="F0E74"],use[data-c="F0E7C"]');
           const result = await svg.formula({latex,mathFont,display:true,fontSizePt:18,outlineOnly:true});
           const root = new DOMParser().parseFromString(result.svg,'image/svg+xml').documentElement;
-          document.body.append(root);
-          try {
-            const pathFor = c => root.querySelector('path[data-c="'+c.className.match(/mjx-c([A-F0-9]+)/)[1]+'"]');
-            const baseline = p => root.getScreenCTM().inverse().multiply(p.getScreenCTM()).f/1000;
-            const distance = baseline(pathFor(accent)) - baseline(pathFor(base));
-            if (Math.abs((y(accent)-y(base))/em - distance) > 0.008) throw Error('DINish under-accent drift: '+latex);
-          } finally {
-            root.remove();
-          }
+          const pathFor = c => root.querySelector('path[data-c="'+c.dataset.c+'"]');
+          const distance = position(pathFor(accent)).f - position(pathFor(base)).f;
+          if (!accent || !pathFor(accent) || !pathFor(base) ||
+              Math.abs(position(accent).f-position(base).f - distance) > 0.5)
+            throw Error('DINish under-accent drift: '+latex);
         }
         for (const pair of ['⟨⟩','⟪⟫','⟮⟯','⦃⦄','⦅⦆','⦇⦈','⦉⦊','⦋⦌','⦍⦎','⦏⦐','⦑⦒',
           '⦓⦔','⦕⦖','⦗⦘','⧘⧙','⧚⧛','⧼⧽','⦀⦀','⧸⧹','⟬⟭','❲❳']) {
@@ -718,9 +702,9 @@ async function checkSingle(page, family) {
         await editor.settle();
         const primePrint = await print.formula({nativeJson:primes},layout);
         for (const root of [live,new DOMParser().parseFromString(primePrint,'text/html')]) {
-          const marks = root.querySelectorAll('.mjx-c2032.DINISH-DNV');
-          if (!root.querySelector('.mjx-c2032.DINISH-N') || marks.length !== 2 ||
-              marks[1].closest('mjx-mi')?.style.marginLeft !== '-0.082em') {
+          const marks = uses(root,'-tex-variant-2032');
+          if (uses(root,'normal-2032').length !== 1 || marks.length !== 2 ||
+              Math.abs(position(marks[1]).e-position(marks[0]).e-175.3) > 0.5) {
             throw Error('Incorrect DINish prime position or spacing in preview or print');
           }
         }
@@ -729,8 +713,8 @@ async function checkSingle(page, family) {
         await editor.settle();
         const printed = await print.formula({latex:pasted,mathFont},layout);
         for (const root of [live,new DOMParser().parseFromString(printed,'text/html')]) {
-          if (root.querySelector('mjx-utext,mjx-merror') || !root.querySelector('mjx-mover') ||
-              !root.querySelector('mjx-msup') || !root.querySelector('mjx-c.mjx-c228A.DINISH-DNV')) {
+          if (root.querySelector('text:not(:empty),[data-mml-node=merror]') || !root.querySelector('[data-mml-node=mover]') ||
+              !root.querySelector('[data-mml-node=msup]') || !uses(root,'-tex-variant-228A').length) {
             throw Error('Missing DINish Unicode sequence in preview or print: '+root.nodeName);
           }
         }
@@ -775,8 +759,9 @@ async function checkSingle(page, family) {
         const printed = await print.formula(formula,layout);
         for (const root of [editor.frame.contentDocument.querySelector('#preview'),
           new DOMParser().parseFromString(printed,'text/html')]) {
-          if (root.querySelector('mjx-merror') || !root.querySelector('mjx-stretchy-h')) {
-            throw Error('Missing '+family+' chemistry arrow in preview or print');
+          if (root.querySelector('[data-mml-node=merror]') || !root.querySelector(
+              '[data-mml-node=mo]:has(> use[data-c="E402"]):has(> use[data-c="E404"]) > svg use[data-c="E403"]')) {
+            throw Error('Missing '+family+' chemistry arrow in '+root.nodeName+': '+Array.from(root.querySelectorAll('[data-mml-node=mo] use'),c=>c.dataset.c));
           }
         }
         const vector = await svg.formula({...formula,fontSizePt:18,outlineOnly:true});
@@ -796,16 +781,17 @@ async function checkSingle(page, family) {
       await editor.settle();
       const doc = editor.frame.contentDocument, preview = doc.querySelector('#preview');
       await doc.fonts.ready;
-      const faces = Array.from(doc.fonts).filter(face => face.family.startsWith(prefix) && !face.family.endsWith('-ZERO'));
-      const loaded = faces.some(face => face.status === 'loaded') && !faces.some(face => face.status === 'error');
+      const uses = Array.from(preview.querySelectorAll('use[data-c]'));
+      const loaded = uses.some(c => c.href.baseVal.includes(prefix)) &&
+        uses.every(c => doc.getElementById(c.href.baseVal.slice(1))?.hasAttribute('d'));
       const vector = await svg.formula({latex:matrix,mathFont,display:true,fontSizePt:18,outlineOnly:true});
       const image = new DOMParser().parseFromString(vector.svg,'image/svg+xml');
       return {initial,switched,dirty,restored,font,invalid,loaded,
-        missing:preview.querySelectorAll('mjx-utext,mjx-merror').length,
-        braces:Array.from(preview.querySelectorAll('mjx-stretchy-v > svg > path'),p=>p.getAttribute('d')),
+        missing:preview.querySelectorAll('text:not(:empty),[data-mml-node=merror]').length,
+        braces:Array.from(preview.querySelectorAll('[data-mml-node="mo"] > path:is([data-c="7B"],[data-c="7D"])'),p=>p.getAttribute('d')),
         outlined:Array.from(image.querySelectorAll('[data-mml-node="mo"] > path:is([data-c="7B"],[data-c="7D"])'),
           p=>p.getAttribute('d')),
-        printed:html.map(value => value.includes(prefix) && value.includes('mjx-container')),
+        printed:html.map(value => value.includes(prefix) && value.includes('data-vn-page')),
         widths:rendered.map(item => item.widthPt)};
     } finally {
       editor.dispose(); svg.dispose(); print.dispose(); host.remove();
@@ -816,7 +802,7 @@ async function checkSingle(page, family) {
   assert.equal(result.dirty,true);
   assert.equal(result.restored,result.initial);
   assert.equal(result.font,'mathjax-'+family.toLowerCase());
-  assert.ok(result.loaded, family+' WOFF2 was not loaded');
+  assert.ok(result.loaded, family+' glyphs were not resolved locally');
   assert.equal(result.missing,0, family+' used fallback text in a math expression');
   assert.equal(result.braces.length,2,family+' missing tall braces');
   assert.ok(result.braces.every(d=>/^M[^MmZz]+Z$/.test(d)),family+' split brace');
@@ -852,7 +838,7 @@ async function checkDefinitionScope(page) {
       const doc = new DOMParser().parseFromString(html,'text/html');
       const fresh = await outcome(block.render(source(use)));
       const recovered = await outcome(block.render(together));
-      return {independent,colors,displayed:doc.querySelectorAll('mjx-math .mjx-c1D45E').length,
+      return {independent,colors,displayed:doc.querySelectorAll('[data-mml-node=math] use[data-c="1D45E"]').length,
         vectors:scene.items.filter(item=>item.kind==='svg'&&item.svg.includes('data-c="1D45E"')).length,
         fresh,recovered};
     } finally { svg.dispose(); block.dispose(); }
@@ -931,9 +917,10 @@ async function checkRestrictedTags(page) {
         const vector = await svg.formula({latex, display:true, fontSizePt:18});
         const image = new DOMParser().parseFromString(vector.svg,'image/svg+xml');
         result.push({
-          text:doc.querySelector('mjx-mtext')?.textContent,
+          text:Array.from(doc.querySelectorAll('[data-mml-node=mtext] use'),
+            el => String.fromCodePoint(parseInt(el.dataset.c,16))).join(''),
           firstNumber:doc.querySelector('[data-print-first-number]')?.dataset.printFirstNumber,
-          printTags:doc.querySelectorAll('mjx-mlabeledtr, mjx-labels mjx-c').length,
+          printTags:doc.querySelectorAll('[data-mml-node=mlabeledtr],svg[data-labels] use').length,
           svgTags:image.querySelectorAll('[data-mml-node="mlabeledtr"]').length,
           viewBox:image.documentElement.getAttribute('viewBox'),
           paths:Array.from(image.querySelectorAll('path'), path => path.getAttribute('d')),
@@ -981,15 +968,9 @@ async function checkMathFontPolicy(page) {
         const root = new DOMParser().parseFromString(markup,'image/svg+xml');
         return Array.from(root.querySelectorAll('path'),path => path.getAttribute('d'));
       }
-      async function printFamilies(html) {
-        const frame = document.createElement('iframe');
-        try {
-          const loaded = new Promise(resolve => {frame.onload=resolve;});
-          frame.srcdoc=html;document.body.append(frame);
-          await loaded;await frame.contentDocument.fonts.ready;
-          return [...new Set(Array.from(frame.contentDocument.querySelectorAll('mjx-c'),el =>
-            frame.contentWindow.getComputedStyle(el,'::before').fontFamily))];
-        } finally {frame.remove();}
+      function printFamilies(html) {
+        const doc = new DOMParser().parseFromString(html,'text/html');
+        return [...new Set(Array.from(doc.querySelectorAll('use[data-c]'), el => el.href.baseVal))];
       }
       try {
         all.latex(latex,{display:true,mathFont:'mathjax-fira'});
@@ -1033,7 +1014,7 @@ async function checkMathFontPolicy(page) {
     assert.deepEqual(result.restrictedOutlines,result.newcm);
     assert.notDeepEqual(result.fira,result.newcm);
     for (const families of [result.nativePrint,result.editorPrint]) {
-      assert.ok(families.length && families.every(family => /NCM/i.test(family)), JSON.stringify(families));
+      assert.ok(families.length && families.every(family => /-NCM-/i.test(family)), JSON.stringify(families));
     }
     assert.deepEqual([...restrictedRequests],['mathjax-newcm']);
   } finally {
@@ -1092,7 +1073,7 @@ async function main() {
           window.vulgarEditor.commit();
           await window.vulgarEditor.settle();
         });
-        assert.equal(await page.locator('#preview .math-code,#preview mjx-merror').count(),0);
+        assert.equal(await page.locator('#preview .math-code,#preview [data-mml-node=merror]').count(),0);
         await checkFormulaWorkspace(page);
       }
     }

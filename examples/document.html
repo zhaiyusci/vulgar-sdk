@@ -1,68 +1,86 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="data:,">
-  <title>Vulgar SDK · Document editor</title>
+  <title>Vulgar SDK · 长文档编辑器</title>
   <style>
     * { box-sizing: border-box; }
-    body { margin: 0; color: #202a37; background: #f3f5f7; font: 15px/1.5 system-ui, sans-serif; }
-    header, .tools { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-    header { background: white; padding: 15px 24px; border-bottom: 1px solid #d7dee5; }
-    h1 { font-size: 19px; margin: 0 auto 0 0; font-weight: 650; }
-    button, input { font: inherit; border: 1px solid #c6ced8; border-radius: 6px; color: inherit; background: white; padding: 7px 12px; }
-    input { width: 80px; padding-inline: 8px; }
-    button, summary { cursor: pointer; }
-    #render { color: white; background: #176652; border-color: #176652; }
-    button:disabled { opacity: .55; cursor: wait; }
-    main { display: grid; grid-template-columns: minmax(0, 3fr) minmax(340px, 2fr); gap: 18px; padding: 18px 24px; }
-    section { min-width: 0; }
-    h2 { font-size: 16px; font-weight: 600; margin: 0; }
-    .tools { justify-content: space-between; min-height: 44px; margin-bottom: 10px; }
-    #editor, #preview { display: block; width: 100%; background: white; border: 1px solid #d7dee5; border-radius: 8px; overflow: hidden; }
-    #editor { height: max(500px, calc(100dvh - 170px)); }
-    #preview { height: max(320px, calc(100dvh - 340px)); }
-    #status, #metrics { color: #576577; font-size: 14px; }
-    #status[data-error] { color: #b32828; }
-    #metrics { margin: 12px 0; min-height: 1.5em; }
-    details { border-top: 1px solid #d7dee5; padding-top: 12px; }
-    pre { margin: 12px 0; padding: 12px; background: white; overflow: auto; max-height: 320px; font-size: 13px; }
-    @media (max-width: 900px) {
-      main { grid-template-columns: 1fr; padding: 12px; }
-      header { padding: 12px; }
-      #editor { height: 65dvh; min-height: 480px; }
+    [hidden] { display: none !important; }
+    body { margin: 0; height: 100dvh; display: flex; flex-direction: column; color: #1f3043; background: white; font: 14px/1.5 system-ui, "Microsoft YaHei", sans-serif; }
+    header, footer, h1, label, .actions { display: flex; align-items: center; gap: 9px; }
+    header { flex-wrap: wrap; gap: 12px; padding: 12px 18px; border-bottom: 1px solid #d6dee6; }
+    h1 { margin: 0 12px 0 0; font-size: 18px; letter-spacing: -.4px; white-space: nowrap; }
+    h1 span { font-size: 14px; font-weight: 500; color: #596c7c; border-left: 1px solid #d6dee6; padding-left: 12px; }
+    button, input, select { color: inherit; font: inherit; background: white; border: 1px solid #ccd6df; border-radius: 6px; min-height: 33px; padding: 5px 12px; }
+    select, button { cursor: pointer; }
+    input { width: 88px; padding-inline: 8px; }
+    button:hover:not(:disabled), select:hover { background: #f2f7f6; border-color: #85aea6; }
+    :focus-visible { outline: 2px solid #31796d; outline-offset: 2px; }
+    :disabled { opacity: .55; cursor: wait; }
+    .actions { margin-left: auto; flex-wrap: wrap; }
+    .primary { color: white; background: #17695a; border-color: #17695a; }
+    .primary:hover:not(:disabled) { background: #105447; }
+    #editor { flex: 1; min-width: 0; min-height: 0; }
+    footer { flex-wrap: wrap; min-height: 36px; padding: 7px 18px; border-top: 1px solid #d3dce4; color: #596c7c; background: #f9fbfd; font-size: 12px; }
+    footer a { margin-left: auto; text-decoration: none; color: #285e89; }
+    #status { color: #1c675a; font-weight: 600; margin-right: 8px; }
+    #status[data-error] { color: #a83227; }
+    dialog { color: inherit; border: 1px solid #d6dee6; border-radius: 10px; padding: 20px; min-width: min(320px, 90vw); }
+    dialog::backdrop { background: #142d4233; }
+    dialog h2 { font-size: 17px; margin: 0; }
+    dialog label { margin: 18px 0 24px; }
+    dialog select { flex: 1; }
+    dialog .actions { justify-content: flex-end; }
+    @media (max-width: 960px) {
+      header { gap: 8px; padding: 8px 12px; }
+      .actions { margin-left: 0; }
+      button, input, select { padding-inline: 8px; font-size: 13px; }
+      footer { padding-inline: 12px; }
     }
   </style>
 </head>
 <body>
   <header>
-    <a href="/index.html">← 返回内容块</a><h1>Vulgar SDK</h1>
-    <span id="status" role="status">Loading the editor…</span>
-    <button id="save" disabled>Download .vulgar</button>
-    <button id="render" disabled>Capture &amp; render</button>
+    <h1>
+      <svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#17695a"/><path d="M5 16h5l4 9L21 8h6" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="23" cy="18" r="2" fill="#a7ded0"/></svg>
+      Vulgar SDK <span>长文档</span>
+    </h1>
+    <label>纸张
+      <select id="paper" disabled>
+        <option value="a4">A4</option>
+        <option value="letter">Letter</option>
+        <option value="">自定义宽度</option>
+      </select>
+    </label>
+    <label id="measure" hidden>正文宽度 <input id="width" type="number" min="120" max="14400" step="any" value="320" required disabled> pt</label>
+    <div class="actions">
+      <button id="save" class="primary" disabled>保存文档</button>
+      <button id="html" disabled>导出 HTML</button>
+      <button id="svg" disabled>导出 SVG</button>
+      <button id="pdf" disabled>打印 / PDF</button>
+    </div>
   </header>
-  <main>
-    <section>
-      <div class="tools"><h2>Document editor</h2></div>
-      <div id="editor"></div>
-    </section>
-    <section>
-      <div class="tools">
-        <h2>Print preview</h2>
-        <label>Width <input id="width" type="number" min="120" max="14400" value="320" required> pt</label>
+  <main id="editor" aria-label="长文档编辑区"></main>
+  <footer>
+    <span id="status" role="status">正在加载编辑器…</span>
+    <span id="format"></span>
+    <a href="/index.html">← 返回内容块</a>
+  </footer>
+  <dialog id="pages" aria-labelledby="pagesTitle">
+    <form method="dialog">
+      <h2 id="pagesTitle">导出单页 SVG</h2>
+      <label>选择页码 <select id="page" autofocus></select></label>
+      <div class="actions">
+        <button type="button" id="cancel">取消</button>
+        <button value="export" class="primary" id="exportPage">导出</button>
       </div>
-      <iframe id="preview" sandbox title="Rendered document"></iframe>
-      <p id="metrics"></p>
-      <details>
-        <summary>Captured editor layout</summary>
-        <pre id="layout"></pre>
-      </details>
-      <p><button id="html" disabled>Download preview HTML</button></p>
-    </section>
-  </main>
+    </form>
+  </dialog>
   <script type="module">
-    import {mountDocumentEditor, createPrintRenderer} from '/client/index.js';
+    import {mountDocumentEditor} from '/client/index.js';
+    import {bindPrintShortcut, download, printSheet} from '/output.js';
 
     // Draw an offline illustration for the sample's native image node.
     function wavePlot() {
@@ -91,82 +109,109 @@
     const sample = {
       version: 1,
       value: [
-        {type: 'h2', children: [{text: 'A damped oscillation'}]},
+        {type: 'h1', children: [{text: '阻尼振动'}]},
         {type: 'p', children: [
-          {text: 'The amplitude starts at '},
+          {text: '振动的初始振幅为 '},
           {type: 'inline_equation', texExpression: 'A=1', children: [{text: ''}]},
-          {text: ' and decays at a rate of '},
+          {text: '，衰减系数为 '},
           {type: 'inline_equation', texExpression: '\\lambda=0.4', children: [{text: ''}]},
-          {text: ' per second.'},
+          {text: '。下图显示了前六秒内位移随时间的变化。'},
         ]},
         {type: 'equation', texExpression: 'y(t)=Ae^{-\\lambda t}\\cos(2\\pi t)', numbered: true, children: [{text: ''}]},
-        {type: 'img', url: wavePlot(), alt: 'A cosine wave with decreasing amplitude', width: '100%', children: [{text: ''}]},
-        {type: 'p', children: [{text: 'Figure 1. ', bold: true}, {text: 'Displacement over six seconds.'}]},
+        {type: 'img', url: wavePlot(), alt: '振幅随时间减小的余弦曲线', width: '100%', children: [{text: ''}]},
+        {type: 'p', children: [{text: '图 1　', bold: true}, {text: '阻尼振动的位移曲线'}]},
       ],
     };
 
     const get = id => document.getElementById(id);
     const status = get('status');
-    let editor, renderer, html;
+    const controls = document.querySelectorAll('header button, header select, header input');
+    const paper = get('paper'), width = get('width');
+    let editor, layout;
 
-    function showError(error) {
-      status.dataset.error = '';
-      status.textContent = error.message || String(error);
-    }
-    function download(name, contents, type) {
-      const url = URL.createObjectURL(new Blob([contents], {type}));
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = name;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    function message(text, error = false) {
+      status.textContent = text;
+      status.toggleAttribute('data-error', error);
     }
 
-    // Measure the live DOM during capture. The renderer accepts the same native
-    // snapshot at a different width, independently of the editor's viewport.
-    async function render() {
-      if (!get('width').reportValidity()) return;
-      const widthPt = get('width').valueAsNumber;
-      get('render').disabled = true;
-      delete status.dataset.error;
-      status.textContent = 'Rendering…';
+    // Set the live text measure immediately. Typing, resizing and paper
+    // changes never request a snapshot or create a second document.
+    function setMeasure() {
+      const marginMm = 20;
+      get('measure').hidden = !!paper.value;
+      if (paper.value) {
+        const textMm = (paper.value === 'a4' ? 210 : 215.9) - 2 * marginMm;
+        editor.setWidth(textMm * 72 / 25.4);
+        layout = {paper: paper.value, landscape: false, marginMm, pageNumbers: true};
+        get('format').textContent = '正文宽 ' + textMm + ' mm · 页边距 ' + marginMm + ' mm · 导出时分页';
+      } else {
+        if (!width.validity.valid) return;
+        editor.setWidth(width.valueAsNumber);
+        layout = {widthPt: width.valueAsNumber};
+        get('format').textContent = '单页输出 · 高度随内容调整';
+      }
+    }
+
+    // Pick a page from this export only. Keep the editor inert while the
+    // dialog is open so a page number cannot refer to an older revision.
+    async function selectPage(count) {
+      const dialog = get('pages'), page = get('page');
+      const previous = page.selectedIndex;
+      page.replaceChildren(...Array.from({length: count}, (_, i) => new Option('第 ' + (i + 1) + ' 页，共 ' + count + ' 页')));
+      page.selectedIndex = Math.max(0, Math.min(previous, count - 1));
+      dialog.returnValue = '';
+      dialog.showModal();
+      await new Promise(resolve => dialog.addEventListener('close', resolve, {once: true}));
+      return dialog.returnValue === 'export' ? page.selectedIndex : -1;
+    }
+
+    async function output(kind) {
+      if (!paper.value && !width.reportValidity()) return;
+      controls.forEach(el => el.disabled = true);
+      message('正在准备文档…');
       try {
-        const snapshot = await editor.captureLayout(({root, formulas, equationNumberCount, document}) => {
-          const origin = root.getBoundingClientRect();
-          const positions = Array.from(formulas, ([element, formula]) => {
-            const box = element.getBoundingClientRect();
-            return {display: formula.display, x: box.x - origin.x, y: box.y - origin.y, width: box.width, height: box.height};
-          });
-          return {document, positions, equationNumberCount};
-        });
-        const result = await renderer.document(snapshot.document, {widthPt});
-        const parsed = new DOMParser().parseFromString(result, 'text/html');
-        const height = parsed.querySelector('meta[name="vn-page-height-pt"]').content;
-        get('preview').srcdoc = html = result;
-        get('metrics').textContent = widthPt + ' × ' + height + ' pt · ' + snapshot.positions.length +
-          ' formulas · ' + snapshot.equationNumberCount + ' numbered';
-        get('layout').textContent = JSON.stringify({units: 'CSS pixels', formulas: snapshot.positions}, null, 2);
-        get('html').disabled = false;
-        status.textContent = 'Preview ready';
+        const sheet = await editor.exportLayout(layout);
+        if (kind === 'html') {
+          download('document.html', sheet.html, 'text/html');
+          message('已生成 HTML');
+        } else if (kind === 'svg') {
+          const count = sheet.pages.length;
+          const index = count === 1 ? 0 : await selectPage(count);
+          if (index < 0) return message('已取消导出');
+          const name = count === 1 ? 'document.svg' : 'document-' + (index + 1) + '.svg';
+          download(name, sheet.pages[index].svg, 'image/svg+xml');
+          message('已生成 SVG');
+        } else {
+          await printSheet(sheet.html);
+          message('可在打印对话框中选择另存为 PDF');
+        }
       } catch (error) {
-        showError(error);
+        message(error.message || String(error), true);
       } finally {
-        get('render').disabled = false;
+        controls.forEach(el => el.disabled = false);
       }
     }
 
     try {
-      const options = {baseUrl: '/assets/', locale: 'en', features: window.vulgarDemoFeatures};
+      const options = {baseUrl: '/assets/', locale: 'zh-CN', features: window.vulgarDemoFeatures};
       editor = await mountDocumentEditor(get('editor'), options);
+      setMeasure();
       editor.load(JSON.stringify(sample));
+      await editor.settle();
       get('save').onclick = () => download('document.vulgar', editor.save(), 'application/json');
-      get('save').disabled = false;
-      renderer = await createPrintRenderer(options);
-      get('html').onclick = () => download('preview.html', html, 'text/html');
-      get('render').onclick = render;
-      await render();
+      get('cancel').onclick = () => get('pages').close();
+      paper.onchange = width.oninput = () => {
+        setMeasure();
+        message('编辑就绪');
+      };
+      for (const kind of ['html', 'svg', 'pdf']) get(kind).onclick = () => output(kind);
+      bindPrintShortcut(get('pdf'));
+      bindPrintShortcut(get('pdf'), editor.frame.contentWindow);
+      controls.forEach(el => el.disabled = false);
+      message('编辑就绪');
+      status.dataset.ready = 'true';
     } catch (error) {
-      showError(error);
+      message(error.message || String(error), true);
     }
   </script>
 </body>

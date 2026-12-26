@@ -20,13 +20,13 @@ Set-Location build/installed
 windeployqt --release vulgar_embed.dll
 ```
 
-CMake copies the complete `dist/assets` tree to `build/installed/assets`. If you already have the matching prebuilt assets, set `-DVN_ASSETS_DIR=...` at configure time to the complete assets folder containing `block.html`, `block-svg.html`, `document.html` and `formula.html`. The native runtime uses these local files, so Node.js is only a build dependency.
+CMake copies the complete `dist/assets` tree to `build/installed/assets`. If you already have the matching prebuilt assets, set `-DVN_ASSETS_DIR=...` at configure time to the complete assets folder containing `block.html`, `block.js`, `document.html` and `formula.html`. The native runtime uses these local files, so Node.js is only a build dependency.
 
-Deploy the Qt runtime, plugins, WebEngine helper, locales and resources alongside the native library. For SVG export, put Poppler's `pdftocairo` executable and its runtime dependencies beside the host executable or on `PATH`.
+Deploy the Qt runtime, plugins, WebEngine helper, locales and resources alongside the native library. For outlined SVG (`VN_SVG`), put Poppler's `pdftocairo` executable and its runtime dependencies beside the host executable or on `PATH`.
 
-## Verify block rendering
+## Verify native rendering
 
-With the Qt runtime on `PATH` and matching assets in place, run the hidden-widget regression test from the SDK root. It covers loading a mixed document, saving and reopening it, invalid input, formula counting, frame style, HTML, SVG fragments and automatic height at two widths. The test uses the Qt web engine and requires no Poppler installation.
+With the Qt runtime on `PATH` and matching assets in place, run the hidden-widget regression test from the SDK root. It opens all three editors, exports a formula and a long document as SVG and PDF, and checks that pagination includes content outside the initial viewport. For a block it checks saving and reopening, invalid input, formula counting, frame style, automatic height at two widths and exact agreement between the standalone SVG and the page embedded in HTML. The test uses Qt WebEngine and Qt PDF and requires no Poppler installation.
 
 ```powershell
 cmake -S native -B build/native -DVN_BUILD_TESTS=ON
@@ -73,13 +73,15 @@ Pass a path to the dedicated installed assets directory. The example resolves `a
 
 For a Win32 child window, pass the parent HWND as the third argument to `vn_create`. Call `vn_show` when the parent is shown or resized, using Qt device-independent pixels. A Qt Widgets host can pass zero and place the borrowed `QWidget` from `vn_qwidget` into a layout. Keep the parent alive until `vn_destroy` returns.
 
+When measuring typing latency, time the first load, interactive editing and export separately. The browser benchmark (`npm run bench:editing`) measures editing after initial layout. For native integrations, test the Qt widget at the host's actual size and display scale. Record any graphics overrides such as `--disable-gpu` separately. Software rendering can change the time between input and paint.
+
 Run SDK calls on the GUI thread. A Qt application uses its existing event loop. A Win32 host should call `vn_process_events` from its message loop while the editor is visible. Synchronous load and export functions process events while waiting. A reentrant call on a busy editor reports an error. Read the borrowed UTF-8 string returned by `vn_last_error` immediately after a failure. Destroy every editor and call `vn_shutdown` before unloading the DLL.
 
 ## Exchange content and render
 
 Use `vn_set_text` for a plain paragraph in `VN_DOCUMENT` or `VN_BLOCK` mode, or `vn_set_latex` in `VN_FORMULA` mode. `vn_load` accepts UTF-8 JSON in the corresponding native format, `.vblock`, `.vulgar` or `.vulgar-math`. Save editable JSON with `vn_save` and free that returned string with `vn_free`. The host controls persistence.
 
-`vn_set_layout_width` controls the widget's editing width. In document and formula modes each `vn_export` call chooses its own width in typographic points (72 per inch). A height of zero fits content to one sheet. A positive PDF height paginates longer documents. SVG uses height zero and converts the single PDF page to outlines with Poppler. Raster images remain raster images. Nonzero dimensions range from 1 to 14,400 pt. A formula that cannot fit within the requested measure can produce a layout error.
+`vn_set_layout_width` controls the widget's editing width. In document and formula modes each `vn_export` call chooses its own width in typographic points (72 per inch). A height of zero fits content to one sheet. A positive PDF height paginates longer documents. Both SVG formats use height zero. `VN_SVG_PAGE` returns the original SVG page used in HTML and PDF, with positioned text and the formula outlines. It needs no Poppler installation. Body fonts must be available to the SVG viewer. The existing `VN_SVG` option converts the same page to outlines with Poppler for readers without those fonts. Raster images remain raster images. Nonzero dimensions range from 1 to 14,400 pt. A formula that cannot fit within the requested measure can produce a layout error.
 
 ## Content blocks
 

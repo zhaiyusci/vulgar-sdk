@@ -58,6 +58,12 @@ const atomicCommands=new Set((
 ).split(/\s+/));
 const ordinaryCommands=new Set(('alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa varkappa lambda mu nu xi omicron pi varpi rho varrho sigma varsigma tau upsilon phi varphi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega infty partial nabla emptyset varnothing aleph hbar ell imath jmath wp prime backprime').split(' '));
 
+/** MathJax treats a contiguous decimal as one number atom. Do not use
+ * this for an unbraced argument, which consumes exactly one TeX token. */
+export function mathNumberAt(source:string,start:number):string {
+  if(!/[0-9.]/.test(source[start]))return '';
+  return /^(?:\d+(?:\.\d*)?|\.\d+)/.exec(source.slice(start))?.[0]??'';
+}
 interface ParsedAtom {items:MathItem[];group?:boolean;scriptable:boolean;operator?:MathNode}
 
 /**
@@ -140,6 +146,8 @@ export function importMath(source:string):EditorModel|null {
       return {items:unicodeOperatorBase(body)?[node('tex-group',[body])]:body,group:true,scriptable:true};
     }
     if(/[{}_^%#$&~']/.test(ch))return fail();
+    const number=mathNumberAt(source,i-ch.length);
+    if(number.length>1){i+=number.length-1;return {items:Array.from(number),scriptable:true};}
     return {items:[ch],scriptable:true};
   };
   const sequence=(end?:string):MathItem[]=>{

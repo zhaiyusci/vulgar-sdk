@@ -1,3 +1,5 @@
+import {paperUnit} from '../paper-scale';
+
 // Keep native list markers and their counter styles. Reserve their measured
 // width, not a fixed paragraph indent; same-level text shares one small gutter.
 const widths=new Map<string,number>();
@@ -28,6 +30,7 @@ export function layoutOfficeLists(root:HTMLElement):Map<HTMLElement,number> {
         // RTL scrolling includes overflow to the left, where the native
         // outside marker lives; the list item itself keeps LTR text layout.
         probe.style.cssText='position:fixed;left:-20000px;top:0;visibility:hidden;pointer-events:none;margin:0;padding:0;width:1000px;overflow:auto;direction:rtl';
+        probe.style.zoom=String(paperUnit(doc));
         probe.start=number;Object.assign(probe.style,font);
         const li=doc.createElement('li');li.style.cssText='display:list-item;list-style-position:outside;margin:0;padding:0;width:100%;direction:ltr';li.style.listStyleType=type;
         li.textContent='\u00a0';

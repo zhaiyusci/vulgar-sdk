@@ -220,7 +220,7 @@ namespace VulgarSdk
             root.SetAttributeValue("y", Number(item.y));
             root.SetAttributeValue("width", Number(item.width));
             root.SetAttributeValue("height", Number(item.height));
-            root.SetAttributeValue("preserveAspectRatio", "none");
+            root.SetAttributeValue("preserveAspectRatio", "xMidYMid meet");
             return root;
         }
 

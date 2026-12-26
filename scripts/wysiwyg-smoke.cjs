@@ -22,28 +22,37 @@ function close(a, b, message, tolerance = .5) {
 // including blank lines, list indents and the positions of individual glyphs.
 async function geometry(page) {
   return page.evaluate(() => {
-    const root = document.querySelector('[data-slate-editor], #textFlow, .document-zoom-surface');
+    const output = document.querySelector('svg[data-vn-page]');
+    const root = output || document.querySelector('[data-slate-editor], #textFlow, .document-zoom-surface');
     const paragraphs = [...root.querySelectorAll('.slate-p')];
     const formulas = [...root.querySelectorAll('.inline-formula')];
-    const first = (paragraphs[0] || formulas[0]).getBoundingClientRect();
-    const x = paragraphs.length ? first.left : formulas[0].parentElement.getBoundingClientRect().left;
-    const box = el => {
-      const r = el.getBoundingClientRect();
-      return [r.left - x, r.top - first.top, r.width, r.height];
+    function screenRect(el, recorded = false) {
+      if (!output) return el.getBoundingClientRect();
+      if (recorded || el.matches('svg.inline-formula')) {
+        const [x, y, w, h] = recorded ? el.dataset.vnBox.split(' ').map(Number)
+          : ['x','y','width','height'].map(attr => +el.getAttribute(attr));
+        const m = el.parentElement.getScreenCTM();
+        return new DOMRect(m.e+x*m.a,m.f+y*m.d,w*m.a,h*m.d);
+      }
+      return el.getBoundingClientRect();
+    }
+    const first = screenRect(paragraphs[0] || formulas[0],true);
+    const x = paragraphs.length ? first.left : root.getBoundingClientRect().left;
+    const box = (el, recorded) => {
+      const r = screenRect(el,recorded);
+      return [r.left-x,r.top-first.top,r.width,r.height];
     };
-    const math = formulas.map(el => el.querySelector('mjx-math'));
+    const math = formulas.map(el => output ? el : el.querySelector('mjx-container > svg'));
     const paper = document.querySelector('#officePaperStage');
     return {
-      boxes: [...paragraphs, ...formulas, ...math, ...root.querySelectorAll('mjx-math mjx-c, mjx-math mjx-utext')].map(box),
-      rows: math.map(el => Array.from(el.querySelectorAll('mjx-linebox'), line => line.querySelectorAll('mjx-c').length)),
-      heights: math.map(el => {
-        const style = getComputedStyle(el);
-        return box(el)[3] - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-      }),
-      paragraphs: paragraphs.map(box),
+      boxes: [...paragraphs,...formulas].map(el => box(el,true)).concat(
+        math.map(el => box(el)),math.flatMap(el => [...el.querySelectorAll('use,text:not(:empty),g[data-mml-node=mfrac]>rect')].map(glyph => box(glyph)))),
+      rows: math.map(el => Array.from(el.querySelectorAll('[data-mjx-linebox]'), line => line.querySelectorAll('use').length)),
+      heights: math.map(el => box(el)[3]),
+      paragraphs: paragraphs.map(el => box(el,true)),
       heightPt: paper ? Math.round(paper.getBoundingClientRect().height * 3 / 4)
         : Number(document.querySelector('meta[name="vn-page-height-pt"]')?.content),
-      color: getComputedStyle(paragraphs[0] || formulas[0]).color,
+      color: output ? getComputedStyle(root.querySelector('text') || formulas[0]).fill : getComputedStyle(paragraphs[0] || formulas[0]).color,
     };
   });
 }
@@ -129,7 +138,7 @@ async function checkWrapping(page, output) {
     await page.evaluate(w => window.vulgarEditor.setWidth(w), width);
     // No settle() here. Width-only changes must update the visible editor.
     await page.waitForFunction(wrap => [...document.querySelectorAll('#plateMount .inline-formula')]
-      .every(el => !!el.querySelector('mjx-linebox') === wrap), wrapped);
+      .every(el => !!el.querySelector('[data-mjx-linebox]') === wrap), wrapped);
   };
   await resize(162, true);
   const live = await compare(page, output, 162, true);
@@ -138,14 +147,14 @@ async function checkWrapping(page, output) {
   assert.equal(await page.evaluate(() => window.vulgarEditor.saveBlock().document), saved, 'Reflow edited the document');
   for (const [i, lines] of live.rows.entries()) {
     const formula = page.locator('#plateMount .inline-formula').nth(i);
-    const first = formula.locator('mjx-linebox').first();
+    const first = formula.locator('[data-mjx-linebox]').first();
     const last = await first.locator('.math-item').last().boundingBox();
     await page.mouse.click(last.x + last.width * .8, last.y + last.height / 2);
     const end = await formula.locator('.math-caret').boundingBox();
     assert.equal(await page.locator('#mathInput').evaluate(input => input.selectionStart), lines[0]);
     close(end.x, last.x + last.width, 'Clicking the end of row one jumped to row two');
     assert.ok(end.y >= last.y && end.y <= last.y + last.height + .5);
-    const line = formula.locator('mjx-linebox').nth(1);
+    const line = formula.locator('[data-mjx-linebox]').nth(1);
     const area = await formula.boundingBox(), r = await line.boundingBox();
     await page.mouse.click(area.x + 1, r.y + r.height / 2);
     assert.equal(await page.locator('#mathInput').evaluate(input => input.selectionStart), lines[0],
@@ -222,14 +231,14 @@ async function checkMathTokens(page, output) {
   ], 137.5);
   await compare(page, output, 137.5, true);
   for (const target of [page, output]) {
-    const dots = target.locator('#plateMount mjx-c.mjx-c22EF');
+    const dots = target.locator('#plateMount use[data-c="22EF"]');
     assert.deepEqual(await dots.evaluateAll(nodes => nodes.map(dot =>
-      (dot.closest('mjx-linebox') || dot.closest('mjx-math')).querySelectorAll('.mjx-c222B').length)), [2, 2]);
+      (dot.closest('[data-mjx-linebox]') || dot.closest('[data-mml-node=math]')).querySelectorAll('use[data-c="222B"]').length)), [2, 2]);
   }
   await loadBlock(page, [row('decimal', '123.45'), row('digits', '1+2+3+4+5+6+7+8+9+10+11+12+13+14+15', true)], 162);
   await checkVector(page, await compare(page, output, 162), 162);
   const number = page.locator('#plateMount .inline-formula').first();
-  assert.equal(await number.locator('mjx-mn').count(), 1);
+  assert.equal(await number.locator('[data-mml-node=mn]').count(), 1);
   assert.equal(await number.locator('.math-item').count(), 6);
   const dot = await number.locator('.math-item').nth(3).boundingBox();
   await page.mouse.click(dot.x + dot.width / 4, dot.y + dot.height / 2);
@@ -267,11 +276,12 @@ async function checkTable(page, output) {
   const narrow = await page.evaluate(() => window.vulgarEditor.print({widthPt: 260}));
   await outputGeometry(output, narrow, 260);
   const metrics = await output.evaluate(() => {
-    const root = document.querySelector('#plateMount').getBoundingClientRect();
-    const table = document.querySelector('table');
-    const cells = Array.from(table.querySelectorAll('td'), td => td.getBoundingClientRect());
-    return {width: root.width, right: table.getBoundingClientRect().right - root.left,
-      ratio: cells[0].width / cells[1].width, lines: table.querySelectorAll('mjx-linebox').length};
+    const root = document.querySelector('svg[data-vn-page]').viewBox.baseVal;
+    const table = document.querySelector('g[role=table]');
+    const [left,,width] = table.dataset.vnBox.split(' ').map(Number);
+    const cells = Array.from(table.querySelectorAll('[role=cell]'), cell => +cell.dataset.vnBox.split(' ')[2]);
+    return {width: root.width, right: left+width,ratio: cells[0]/cells[1],
+      lines: table.querySelectorAll('[data-mjx-linebox]').length};
   });
   close(metrics.right, metrics.width, 'Resized table must fit on the page');
   close(metrics.ratio, 237 / 290, 'Printed column ratio', .001);

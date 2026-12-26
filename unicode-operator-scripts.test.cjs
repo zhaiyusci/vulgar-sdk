@@ -18,6 +18,21 @@ const api = {exports: {}};
 vm.runInNewContext(outputFiles[0].text, {module: api, exports: api.exports, TextEncoder});
 const {structureTex, convertMath, importMath, encodeFormulaFile, decodeFormulaFile} = api.exports;
 
+test('decimal bases group the same digits in typed, strict and mixed-source input', () => {
+  const typed=importMath('');
+  typed.replaceInput(0,0,'13.25^2');
+  for(const model of [typed,importMath('13.25^2'),convertMath('13.25^2+\\unknownMacro')]){
+    const power=model.root.items[0];
+    assert.equal(power.type,'power');
+    assert.equal(power.regions[0].items.join(''),'13.25');
+    assert.equal(power.regions[1].items.join(''),'2');
+  }
+  // Unbraced arguments and explicit user groups still bind a single token.
+  assert.equal(importMath('x^23').exportLatex(),'{x}^{2}3');
+  assert.equal(importMath('1{3}^2').exportLatex(),'1{3}^{2}');
+  assert.equal(importMath('\\frac12').exportLatex(),'\\frac{1}{2}');
+});
+
 test('literal Unicode operators retain their own script placement through import, preview and save', () => {
   for (const op of '⨉⨝⨞') {
     for (const suffix of ['_{i}', '^{n}', '_{i=1}^{n}']) {

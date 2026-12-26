@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {isCustomMathFont,mathFontOrDefault} from './mathjax-font-assets';
+import {mathFontOrDefault} from './mathjax-font-assets';
 import {equationNumberingEnabled} from './host-features';
 import {paperViewScale} from './block/block-geometry';
 
 export interface HtmlExportTarget {element:Element;id:string}
 export interface HtmlExportLink {element:Element;href:string;equation?:'ref'|'eqref'}
-export interface HtmlExportFormula {element:Element;source:string;typesetSource?:string;firstNumber?:number}
+export interface HtmlExportFormula {element:Element;source:string;typesetSource?:string|(()=>string);firstNumber?:number}
 export interface HtmlExportOptions {
   title?:string;
   lang?:string;
@@ -28,12 +28,12 @@ const editOnly=[
   '.math-caret','.document-zoom-controls','.document-zoom-dock',
 ].join(',');
 const transientClasses=new Set(['math-active-region','math-selected','flow-selected','font-warning','math-region','math-item','opacity-50','first-block-drop-target']);
-const transientAttribute=/^(?:on|data-(?:reference-selected|formula-selected|endnote-selected|nav-|metadata-dragging|table-selecting|table-resizing)|aria-(?:selected|expanded|haspopup|invalid)|contenteditable$|draggable$|spellcheck$|tabindex$|autofocus$)/i;
+const transientAttribute=/^(?:on|data-(?:vn-(?:source|paint|ink)|reference-selected|formula-selected|endnote-selected|nav-|metadata-dragging|table-selecting|table-resizing)|aria-(?:selected|expanded|haspopup|invalid)|contenteditable$|draggable$|spellcheck$|tabindex$|autofocus$)/i;
 export const escapeHtml=(value:string)=>value.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const dataUrl=/^data:/i;
 const fontFamilies=(source:string):string[]=>Array.from(source.matchAll(/(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^,])+/g),match=>match[0].trim().replace(/^(['"])(.*)\1$/,'$2').replace(/\\(['"\\])/g,'$1').toLowerCase()).filter(Boolean);
 
-function staticLink(value:string,base:string):string|null {
+export function staticLink(value:string,base:string):string|null {
   if(!value.trim())return null;
   if(value.startsWith('#'))return value;
   try{const url=new URL(value,base);return /^(?:https?:|mailto:|tel:)$/.test(url.protocol)?url.href:null;}catch{return null;}
@@ -182,7 +182,8 @@ export async function cloneExportContent(root:HTMLElement,options:HtmlExportOpti
     // final snapshot needs its glyphs and embedded fonts.
     if(options.mathRuntime==='none')element.replaceChildren();
     element.setAttribute('data-slate-tex-expression',formula.source);
-    element.setAttribute('data-export-math-source',formula.typesetSource??'\\('+formula.source+'\\)');
+    const input=typeof formula.typesetSource==='function'?formula.typesetSource():formula.typesetSource;
+    element.setAttribute('data-export-math-source',input??'\\('+formula.source+'\\)');
     if(formula.firstNumber!==undefined)element.setAttribute('data-print-first-number',String(formula.firstNumber));
   }
   for(const original of originals){
@@ -219,6 +220,7 @@ export async function cloneExportContent(root:HTMLElement,options:HtmlExportOpti
       if(transientAttribute.test(attribute.name)||attribute.name==='srcdoc'||attribute.name==='srcset'||attribute.name==='formaction')element.removeAttribute(attribute.name);
     }
     for(const name of Array.from(element.classList))if(transientClasses.has(name)||element.closest('mjx-container')&&/^(?:region-|item-|structure-(?:node$|n\d))/.test(name))element.classList.remove(name);
+    element.removeAttribute('data-vn-distant');
     element.removeAttribute('data-heading-path');element.removeAttribute('data-editor-zoom');
     element.removeAttribute('data-metadata-placeholder');element.removeAttribute('data-caption-placeholder');
     element.removeAttribute('data-formula-source');element.removeAttribute('data-formula-reader-active');
@@ -304,9 +306,9 @@ export async function embeddedStyles(document:Document,sheets:CSSStyleSheet[],el
 }
 
 export async function exportRenderedHtml(root:HTMLElement,options:HtmlExportOptions={}):Promise<string>{
-  const document=root.ownerDocument,view=document.defaultView!,base=document.baseURI;
-  const assets=exportAssets(base,options),{fetchResource}=assets;
-  const {clone,hasMath,originals,copies}=await cloneExportContent(root,options,assets);
+  const document=root.ownerDocument,base=document.baseURI;
+  const assets=exportAssets(base,options);
+  const {clone,originals,copies}=await cloneExportContent(root,options,assets);
   const retained=originals.filter(original=>{const copy=copies.get(original);return !!copy&&clone.contains(copy);});
   const css=await embeddedStyles(document,[...document.styleSheets,...document.adoptedStyleSheets??[]],retained,assets);
   const exportCss=`
@@ -325,22 +327,14 @@ html,body{width:auto!important;height:auto!important;max-width:none!important;ma
 `;
   const htmlRoot=document.documentElement;
   const lang=options.lang||htmlRoot.lang||'en';
-  // The standard MathJax component supplies its own source/copy menu. Keep the
-  // already-rendered output as the initial view while the native runtime loads.
   const font=mathFontOrDefault(clone.dataset.mathFont??clone.querySelector('[data-math-font]')?.getAttribute('data-math-font'));
-  // Standalone reader HTML has no vendor directory, so retain the embedded
-  // glyphs for fonts that are unavailable from the MathJax CDN.
-  const readerMath=hasMath&&options.mathRuntime!=='none'&&!isCustomMathFont(font);
-  const mathConfig=readerMath?await(await fetchResource(new URL('mathjax-export-config.js',base).href)).text():'';
-  const random=new Uint8Array(16);if(readerMath)view.crypto.getRandomValues(random);
-  const nonce=readerMath?Array.from(random,byte=>byte.toString(16).padStart(2,'0')).join(''):'';
   const mathFont=font==='mathjax-newcm'?'':' data-math-font="'+font+'"';
   const attributes=mathFont+(equationNumberingEnabled?'':' data-equation-numbering="0"')+' lang="'+escapeHtml(lang)+'"'+
     (htmlRoot.className?' class="'+escapeHtml(htmlRoot.className)+'"':'')+
     (htmlRoot.dataset.colorScheme?' data-color-scheme="'+escapeHtml(htmlRoot.dataset.colorScheme)+'"':'');
   return '<!doctype html>\n<html'+attributes+'><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
-    '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; '+(readerMath?'script-src \'nonce-'+nonce+'\' https://cdn.jsdelivr.net; connect-src https://cdn.jsdelivr.net; ':'')+'style-src \'unsafe-inline\'; img-src data:; font-src data:'+(readerMath?' https://cdn.jsdelivr.net':'')+'; base-uri \'none\'; form-action \'none\'">'+
+    '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; font-src data:; base-uri \'none\'; form-action \'none\'">'+
     '<title>'+escapeHtml(options.title??document.title.replace(/^\* /,''))+'</title><style>'+((css+'\n'+exportCss).replace(/<\/style/gi,'<\\/style'))+'</style>'+
-    (readerMath?'<script nonce="'+nonce+'">'+mathConfig.replace(/<\/script/gi,'<\\/script')+'</script><script defer src="https://cdn.jsdelivr.net/npm/mathjax@4.1.3/tex-chtml.js"></script>':'')+'</head>'+
+    '</head>'+
     '<body><main id="plateMount">'+clone.outerHTML+'</main></body></html>';
 }

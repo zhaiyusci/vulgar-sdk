@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {paperUnit} from './paper-scale';
 import type {MathFont} from './mathjax-font-assets';
 import type {AbstractMmlTokenNode,MmlNode} from '@mathjax/src/js/core/MmlTree/MmlNode.js';
 import type ParseOptions from '@mathjax/src/js/input/tex/ParseOptions.js';
-import {installMathFontLayout} from './install-math-delimiters';
+import {installSvgFontLayout} from './install-math-delimiters';
 import {installMathOutlines} from './math-outlines';
 
 // Use MathJax's line boxes for wide formulas. Browser-inserted breakpoints
@@ -133,8 +134,7 @@ function installEditorLinebreaks(factory:OutputFactory,visitor:LinebreakVisitor)
       else visitor.visitDefault(row,line);
     });
   }
-  // CHTML drops a space used as a line break. The shared line metrics
-  // would otherwise add its width to the next line of the SVG.
+  // A space used as a line break contributes no advance on the next line.
   const SpaceBase=factory.getNodeClass('mspace');
   factory.setNodeClass('mspace',class extends SpaceBase {
     override computeLineBBox(i:number){
@@ -156,7 +156,7 @@ function installEditorLinebreaks(factory:OutputFactory,visitor:LinebreakVisitor)
       row.breakToWidth(width);
       box.updateFrom(row.getBBox());
       // MathJax includes display leading in the shared bounding box but
-      // neither renderer paints it between inline lines.
+      // the SVG does not paint it between inline lines.
       for(const line of row.lineBBox.slice(0,-1))box.d-=line.lineLeading;
       // Keep the natural width and baseline of the longest line. A 100%
       // SVG viewport would stretch the rows to the entire paragraph.
@@ -179,38 +179,58 @@ function installEditorLinebreaks(factory:OutputFactory,visitor:LinebreakVisitor)
   });
 }
 
-interface TextMeasurer {
+interface SvgMetrics {
   name:string;
-  measureTextNode(node:HTMLElement):{w:number;h:number;d:number};
+  font:{params:{x_height:number}};
+  ex(value:number):string;
+  measureTextNode(text:SVGTextElement):{w:number;h:number;d:number};
+  measureMetrics(probe:HTMLElement,family:boolean):{em:number;ex:number;scale:number;containerWidth:number};
 }
 
-// MathJax strips "MJXZERO" from its measuring node, but the per-font
-// families are named MJX-*-ZERO and may be prefixed twice. Once loaded,
-// their space advance can change the measured width on a second render.
-// Use only the prose family for the probe, keeping the painted node and
-// the explicit-font cache key (also used by SVG) intact.
-function installTextMeasurements(jax:TextMeasurer){
-  if(jax.name!=='CHTML'||!jax.measureTextNode)return;
-  const measure=jax.measureTextNode;
+/** One em is the requested type size in every output. MathJax's browser
+ * default fits the math x-height to the surrounding prose (and its device
+ * rounded ex probe). That also changes wrapping when the prose face changes.
+ * Keep its family discovery, but supply the actual logical em and measure. */
+function installSvgMetrics(jax:SvgMetrics){
+  if(jax.name!=='SVG'||!jax.measureMetrics)return;
+  const measure=jax.measureMetrics;
+  jax.measureMetrics=function(node,family){
+    const metrics=measure.call(this,node,family);
+    metrics.ex=metrics.em*this.font.params.x_height;
+    metrics.scale=1;
+    const width=Number(node.parentElement?.dataset.mathMeasure);
+    if(width>0)metrics.containerWidth=width;
+    return metrics;
+  };
+  jax.ex=value=>Number(value.toFixed(6))+'em';
+  const upstream=jax.measureTextNode;
   jax.measureTextNode=function(node){
-    const family=node.style?.fontFamily;
-    const prose=family?.replace(/^(?:MJX-[\w-]+-ZERO,\s*)+/,'');
-    if(!prose||prose===family)return measure.call(this,node);
-    const probe=node.cloneNode(true) as HTMLElement;
-    probe.style.fontFamily=prose;
-    return measure.call(this,probe);
+    // Measure explicit text (including equation labels) in local glyph
+    // coordinates. A 1ex viewport rounds the probe at the monitor's DPI.
+    const doc=node.ownerDocument;
+    if(!doc?.body||!node.getComputedTextLength)return upstream.call(this,node);
+    const svg=doc.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.style.cssText='position:absolute;left:0;top:0;visibility:hidden;pointer-events:none;width:1000px;height:1000px';
+    svg.style.zoom=String(paperUnit(doc));
+    const text=node.cloneNode(true) as SVGTextElement;
+    text.removeAttribute('transform');
+    text.setAttribute('text-rendering','geometricPrecision');
+    svg.append(text);
+    doc.body.append(svg);
+    try{return {w:text.getComputedTextLength()/1000,h:.75,d:.2};}
+    finally{svg.remove();}
   };
 }
 
 /** Configure every output instance, including processors created on font switches. */
 export function installMathLayout(output:unknown,font:MathFont):void {
   if(!output)return;
-  installTextMeasurements(output as TextMeasurer);
+  installSvgMetrics(output as SvgMetrics);
   const {factory,linebreaks,options}=output as {
     factory:OutputFactory;linebreaks:LinebreakVisitor;options?:{displayOverflow?:string};
   };
   // Standalone SVGs are sized to their contents and have no page width.
   if(options?.displayOverflow==='linebreak')installEditorLinebreaks(factory,linebreaks);
-  installMathFontLayout(output,font);
+  installSvgFontLayout(output,font);
   installMathOutlines(output,font);
 }
