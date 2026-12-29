@@ -3,11 +3,60 @@
    negative vertical alignment and lifts every subscript by its depth. */
 mjx-container[jax="SVG"] > svg { display:inline; max-width:none; }
 mjx-container[jax="SVG"] text { text-rendering:geometricPrecision; }
+/* The absolute highlight layer precedes the drawing. Keep the SVG in
+   the same painting phase so opaque theme colors stay behind the ink. */
+.inline-formula > mjx-container[jax="SVG"] { position:relative; }
 mjx-container[jax="SVG"] :is(.math-region, .math-item, .math-placeholder) { pointer-events:bounding-box; }
 mjx-container[jax="SVG"] :is(.math-placeholder,.math-code-space) { fill:transparent; stroke:transparent; }
-[data-math-highlight] { pointer-events:none; border-radius:2px; }
+/* A paper transform scales even a non-scaling SVG stroke. Keep editing
+   strokes between one and two screen pixels without resizing their boxes. */
+:is(.math-placeholder,.math-caret,[data-math-highlight]) {
+  --math-pixel:calc(1 / var(--office-view-scale,var(--editor-scale,1)));
+  --math-stroke:clamp(var(--math-pixel),1,calc(2 * var(--math-pixel)));
+}
+/* SVG outlines on a group shrink with MathJax's 1000-unit em. Stroke
+   the actual slot in screen units, including in the small board icons. */
+mjx-container[jax="SVG"] .math-placeholder > rect {
+  fill:transparent;
+  stroke:var(--app-placeholder,#8b9cb0);
+  stroke-width:calc(1px * var(--math-stroke));
+  stroke-dasharray:clamp(calc(1.5px * var(--math-pixel)),2px,calc(5px * var(--math-pixel)))
+    clamp(calc(1px * var(--math-pixel)),1.5px,calc(3.5px * var(--math-pixel)));
+  vector-effect:non-scaling-stroke;
+  transform-box:fill-box;
+  transform-origin:center;
+  transform:scale(.8,.92);
+}
+:is(.structure-preview,.variant-preview) mjx-container[jax="SVG"] .math-placeholder > rect {
+  stroke:var(--app-muted,#64748b);
+}
+mjx-container[jax="SVG"] .math-placeholder.math-active-region > rect {
+  stroke:var(--app-link,#246ec2);
+  stroke-dasharray:none;
+  fill:var(--app-math-active,rgba(36,110,194,.065));
+}
+.math-caret { left:0; top:0; transform:scaleX(var(--math-stroke)); }
+[data-math-highlight] {
+  position:absolute;
+  left:0;
+  top:0;
+  transform-origin:top left;
+  pointer-events:none;
+  border-radius:min(2px,calc(3px * var(--math-pixel)));
+}
 [data-math-highlight="selection"] { background:var(--app-selection,rgba(36,110,194,.2)); }
 [data-math-highlight="region"] {
   background:var(--app-math-active,rgba(36,110,194,.065));
-  box-shadow:0 2px 0 var(--app-math-edge,rgba(36,110,194,.45));
+}
+[data-math-highlight="region"]::after {
+  content:'';
+  position:absolute;
+  inset:100% 0 auto;
+  height:2px;
+  transform-origin:top;
+  transform:scaleY(var(--math-pixel));
+  background:var(--app-math-edge,rgba(36,110,194,.45));
+}
+@media print {
+  [data-math-highlight], .math-caret, .math-placeholder { visibility:hidden; }
 }

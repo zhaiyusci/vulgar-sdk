@@ -671,6 +671,7 @@ export interface FontWarning {region:string;index:number;message:string}
     get current():Region { const r=this.regions.get(this.cursor.region); if(!r)throw new Error('Invalid cursor region'); return r; }
     get range():[number,number] { return [Math.min(this.cursor.offset, this.cursor.anchor), Math.max(this.cursor.offset, this.cursor.anchor)]; }
     setCursor(id:string, offset:number, anchor = offset) {
+      if(!Number.isInteger(offset)||!Number.isInteger(anchor))return;
       if(id===this.root.id&&offset===anchor&&this.formulaLayout()){
         const node=this.root.items[0] as MathNode,child=node.regions[offset<=0?0:node.regions.length-1];
         if(child){id=child.id;offset=anchor=offset<=0?0:child.items.length;}

@@ -227,13 +227,6 @@
 :root[data-color-scheme] .variant-menu [role="separator"] { border-color: var(--app-border); }
 :root[data-color-scheme] .math-caret::after { background: var(--app-link); }
 :root.dark :is(.math-code,.command-menu code,.formula-source-dialog textarea) { color:#82b5ff; }
-:root[data-color-scheme] .math-active-region {
-  background: var(--app-math-active);
-  box-shadow: 0 2px 0 var(--app-math-edge);
-}
-:root[data-color-scheme] .math-placeholder { outline-color: var(--app-placeholder); }
-:root[data-color-scheme] .math-active-region .math-placeholder { outline-color: var(--app-link); }
-:root[data-color-scheme] .math-selected,
 :root[data-color-scheme] .inline-formula.flow-selected,
 :root[data-color-scheme] :where([data-slate-editor]:focus) .inline-formula[data-formula-selected="true"],
 :root[data-color-scheme] :where([data-slate-editor]:focus) .tex-reference[data-reference-selected="true"] .tex-reference-content {
@@ -346,9 +339,6 @@
   /* The .dark class also enables Plate syntax utilities. Reset those colors
      for printing, without touching inline colors saved in the document. */
   :root[data-color-scheme] [class*="hljs-"] { color: inherit; background: transparent; }
-  :root[data-color-scheme] .math-active-region { background: transparent; box-shadow: none; }
-  :root[data-color-scheme] .math-caret,
-  :root[data-color-scheme] .math-placeholder,
   :root[data-color-scheme] .font-warning::after { visibility: hidden; }
   :root[data-color-scheme] .inline-formula.flow-selected,
   :root[data-color-scheme] .inline-formula[data-formula-selected="true"],

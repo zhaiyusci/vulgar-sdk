@@ -82,6 +82,15 @@ test('arbitrary JSON, articles, unsupported versions and malformed envelope fiel
   for(const value of invalid)assert.throws(()=>decodeFormulaFile(JSON.stringify(value)),undefined,JSON.stringify(value));
 });
 
+test('invalid hit offsets cannot corrupt a saveable cursor',()=>{
+  const model=parsed('x+y'),before=model.snapshot();
+  for(const invalid of [NaN,Infinity,.5]){
+    model.setCursor(model.root.id,invalid);
+    model.setCursor(model.root.id,0,invalid);
+    assert.equal(model.snapshot(),before);
+  }
+});
+
 test('invalid tree shape, cursor, IDs and illegal standalone nesting never open as an empty or rewritten formula',()=>{
   const region=(id,items)=>({id,items});
   const node=(type,regions,extra={})=>({id:'n900001',type,regions,...extra});

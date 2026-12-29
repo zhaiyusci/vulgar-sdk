@@ -65,10 +65,12 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
   // Editing decorations never enter TeX: even a zero-width kern changes a
   // single-character base into an mrow and changes accent/script placement.
   const caret=document.createElement('span');caret.className='math-caret';caret.setAttribute('aria-hidden','true');caret.hidden=true;
-  let decorated:Element[]=[];
+  const decorated=new Set<Element>();
   const highlights=document.createElement('span');
   highlights.dataset.editorUi='';highlights.setAttribute('aria-hidden','true');
-  highlights.style.cssText='position:absolute;inset:0;pointer-events:none';
+  // A band or underline outside the line box must never make the host
+  // grow a vertical scrollbar and re-centre the equation. Allow wide rows.
+  highlights.style.cssText='position:absolute;inset:0;pointer-events:none;overflow-y:clip';
   const commandMenu=document.createElement('div');
   commandMenu.id=idFor('commandMenu');commandMenu.className='command-menu';commandMenu.hidden=true;
   commandMenu.setAttribute('role','listbox');commandMenu.setAttribute('aria-label',t('LaTeX 命令候选'));overlayRoot.append(commandMenu);
@@ -278,12 +280,21 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
   // A soft wrap has two visual positions for the same model offset. Track
   // the clicked side only for this cursor, never in the saved expression.
   let trailingCursor:EditorModel['cursor']|undefined;
-  function begin(id:string, offset:number, anchor = offset, trailing = false) {
+  // A macro can paint one argument twice (both orders of a derivative).
+  // Preserve the clicked occurrence across redraws of that argument.
+  let clickedCopy:{id:string;index:number}|undefined;
+  function begin(id:string, offset:number, anchor = offset, trailing = false, target?:Element) {
     if(flow?.readOnly)return;
     model.pendingFont=undefined;
     if (!editing) sessionStart = model.snapshot();
     editing = true; model.setCursor(id, offset, anchor);
     trailingCursor=trailing?model.cursor:undefined;
+    clickedCopy=undefined;
+    if(target&&id!==model.root.id){
+      const selector='.region-'+id,region=target.closest(selector);
+      const index=region?[...formula.querySelectorAll(selector)].indexOf(region):-1;
+      if(index>0)clickedCopy={id,index};
+    }
     input.hidden = false; syncInput(); input.focus({preventScroll:true}); update(true,'cursor');
   }
   function finish(cancel = false) {
@@ -662,16 +673,44 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
   buildBoard();
   function decorateEditing(){
     for(const element of decorated)element.classList.remove('math-active-region','math-selected');
-    decorated=[];
+    decorated.clear();
     if(!editing||disposed){highlights.remove();caret.hidden=true;return;}
-    for(const region of formula.querySelectorAll<HTMLElement>('.region-'+model.cursor.region)){
-      region.classList.add('math-active-region');decorated.push(region);
+    for(const region of formula.querySelectorAll('.region-'+model.cursor.region)){
+      region.classList.add('math-active-region');decorated.add(region);
     }
     const [start,end]=model.range;
-    for(let index=start;index<end;index++){
-      const item=formula.querySelector<HTMLElement>(`.item-${model.cursor.region}-${index}`);
-      if(item){item.classList.add('math-selected');decorated.push(item);}
+    if(start===end)return;
+    // A joined glyph can carry several offsets, and a wrapped item can
+    // occur on multiple lines. Visit the matching glyphs just once.
+    const prefix='item-'+model.cursor.region+'-';
+    for(const item of formula.querySelectorAll(`[class*="${prefix}"]`)){
+      if(![...item.classList].some(name=>{
+        if(!name.startsWith(prefix))return false;
+        const index=Number(name.slice(prefix.length));
+        return start<=index&&index<end;
+      }))continue;
+      item.classList.add('math-selected');decorated.add(item);
     }
+  }
+  // Use one continuous band per visual line, including the spaces between
+  // operators. A minus sign alone still gets a caret-height selection.
+  function selectionBounds(selector:string){
+    const rows=new Map<Element,{left:number;top:number;right:number;bottom:number;inset:number}>();
+    for(const item of decorated){
+      if(!item.classList.contains('math-selected'))continue;
+      const row=item.closest(selector)??item,r=item.getBoundingClientRect();
+      let range=rows.get(row);
+      if(!range){
+        const line=row instanceof window.SVGGraphicsElement?row.getScreenCTM():null;
+        const em=line?1000*Math.hypot(line.a,line.b):0;
+        range={left:r.left,right:r.right,top:line?line.f-.8*em:r.top,bottom:line?line.f+.2*em:r.bottom,inset:.04*em};
+        rows.set(row,range);
+      }
+      range.left=Math.min(range.left,r.left);range.right=Math.max(range.right,r.right);
+      // Leave a little leading above and below tall structures as well.
+      range.top=Math.min(range.top,r.top-range.inset);range.bottom=Math.max(range.bottom,r.bottom+range.inset);
+    }
+    return [...rows.values()];
   }
   // Work in screen coordinates for the outer scrollport. A block scales
   // the entire paper, while a document scales only its content column.
@@ -706,13 +745,21 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
   function positionInput(currentReady=false){
     if(disposed||!editing)return;
     if(!formula.isConnected){caret.hidden=true;return;}
-    let next=formula.querySelector<HTMLElement>(`.item-${model.cursor.region}-${model.cursor.offset}`);
-    const previous=model.cursor.offset?formula.querySelector<HTMLElement>(`.item-${model.cursor.region}-${model.cursor.offset-1}`):null;
+    if(clickedCopy?.id!==model.cursor.region)clickedCopy=undefined;
+    const find=(query:string)=>{
+      if(!clickedCopy)return formula.querySelector<HTMLElement>(query);
+      const copies=formula.querySelectorAll<HTMLElement>(query);
+      return copies[clickedCopy.index]??copies.item(0);
+    };
+    let next=find(`.item-${model.cursor.region}-${model.cursor.offset}`);
+    const previous=model.cursor.offset?find(`.item-${model.cursor.region}-${model.cursor.offset-1}`):null;
     // MathJax repeats the region wrapper on each line. Probe the baseline
     // of the fragment containing the insertion point, including at the end.
     const selector='.region-'+model.cursor.region;
-    if(trailingCursor===model.cursor&&previous&&next&&previous.closest(selector)!==next.closest(selector))next=null;
-    const region=(next??previous)?.closest<HTMLElement>(selector)??formula.querySelector<HTMLElement>(selector);
+    // End a forward selection at its last glyph, before any operator space.
+    if(previous&&next&&(model.cursor.offset>model.cursor.anchor||
+      (trailingCursor===model.cursor&&previous.closest(selector)!==next.closest(selector))))next=null;
+    const region=(next??previous)?.closest<HTMLElement>(selector)??find(selector);
     if(!region){caret.hidden=true;return;}
     const empty=region.querySelector<HTMLElement>('.math-placeholder');
     const reference=next??previous??empty??region,rect=reference.getBoundingClientRect();
@@ -732,11 +779,17 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     const baseline=matrix.f,em=1000*Math.hypot(matrix.a,matrix.b),fontSize=(em/scale)+'px';
     const left=(px:number)=>(px-box.left)/scale+formula.scrollLeft-formula.clientLeft;
     const top=(px:number)=>(px-box.top)/scale+formula.scrollTop-formula.clientTop;
-    // Paint selection behind the formula without editing its drawing tree.
-    const marks=decorated.map(element=>{
-      const r=element.getBoundingClientRect(),mark=document.createElement('span');
-      mark.style.cssText=`position:absolute;left:${left(r.left)}px;top:${top(r.top)}px;width:${r.width/scale}px;height:${r.height/scale}px`;
-      mark.dataset.mathHighlight=element.classList.contains('math-selected')?'selection':'region';
+    const selecting=model.cursor.offset!==model.cursor.anchor;
+    const ranges=selecting?selectionBounds(selector):[...decorated]
+      .filter(el=>!el.classList.contains('math-placeholder')).map(el=>el.getBoundingClientRect());
+    const marks=ranges.map(r=>{
+      const mark=document.createElement('span');
+      // Chromium snaps CSS backgrounds before the paper transform. Keep
+      // fractional edges in the transform so 1500% zoom preserves them.
+      const w=(r.right-r.left)/scale,h=(r.bottom-r.top)/scale;
+      const width=Math.max(1,Math.round(w)),height=Math.max(1,Math.round(h));
+      mark.style.cssText=`width:${width}px;height:${height}px;transform:translate(${left(r.left)}px,${top(r.top)}px) scale(${w/width},${h/height})`;
+      mark.dataset.mathHighlight=selecting?'selection':'region';
       return mark;
     });
     // The input and caret share a screen point. Read all coordinates before
@@ -753,8 +806,7 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     const inputLeft=(screenX-originX)/zoom;
     highlights.replaceChildren(...marks);
     if(highlights.parentElement!==formula)formula.prepend(highlights);
-    caret.style.left=caretLeft+'px';
-    caret.style.top=caretTop+'px';
+    caret.style.translate=caretLeft+'px '+caretTop+'px';
     caret.style.fontSize=fontSize;caret.hidden=false;
     if(caret.parentElement!==formula)formula.append(caret);
     input.style.left=inputLeft+'px';
@@ -1020,12 +1072,15 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
   function regionId(element:Element):string { return [...element.classList].find(c => c.startsWith('region-'))?.slice(7) || ''; }
   function itemIndex(element:Element, id:string) {
     const prefix = 'item-' + id + '-';
-    return Number([...element.classList].find(c => c.startsWith(prefix))?.slice(prefix.length));
+    const marker=[...element.classList].find(c=>c.startsWith(prefix));
+    return marker?Number(marker.slice(prefix.length)):-1;
   }
   function hit(target:Element, x:number, y:number):{id:string;offset:number;trailing?:boolean}|null {
     if(!formula.contains(target))return null;
     const rows=formula.querySelectorAll<HTMLElement>('.region-'+model.root.id);
-    if(rows.length<=1&&!formula.classList.contains('display-formula')){
+    // At low zoom an entire script slot can fall inside the 2px edge
+    // shortcut. A direct hit on a slot always belongs to that slot.
+    if(rows.length<=1&&!formula.classList.contains('display-formula')&&!target.closest('.math-placeholder')){
       const box=formula.getBoundingClientRect();
       const edgeWidth=Math.min(2,box.width/4);
       if(edgeWidth>0&&x>=box.left&&x<=box.left+edgeWidth)return {id:model.root.id,offset:0};
@@ -1043,11 +1098,15 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     }
     if (!regionElement || !formula.contains(regionElement)) return null;
     const id = regionId(regionElement), region = model.regions.get(id); if (!region) return null;
+    // A text slot can share one SVG group with its parent's item. It
+    // has a valid insertion point but no item index of its own.
+    if(!region.items.length)return {id,offset:0};
     const owner=model.parents.get(id)?.node;
     if(owner && isChemical(owner) && !formula.querySelector(`.item-${id}-0`))return {id,offset:region.items.length};
     const itemElement = target.closest('.math-item');
-    if (itemElement && itemElement.closest('.math-region') === regionElement) {
-      const index = itemIndex(itemElement, id), item = region.items[index];
+    const index=itemElement?itemIndex(itemElement,id):-1;
+    if (itemElement && index>=0 && itemElement.closest('.math-region') === regionElement) {
+      const item = region.items[index];
       if (typeof item !== 'string' && item && !item.atom && item.regions.length) return {id: item.regions[0].id, offset: 0};
       const rect = itemElement.getBoundingClientRect();
       const count=itemElement.classList.contains('item-'+id+'-'+(index+1))?2:1;
@@ -1074,7 +1133,7 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     const point = hit(eventElement(event), event.clientX, event.clientY) || {id:model.root.id,offset:model.root.items.length};
     event.preventDefault(); event.stopPropagation();
     const anchor = event.shiftKey && editing && model.cursor.region === point.id ? model.cursor.anchor : point.offset;
-    begin(point.id, point.offset, anchor, point.trailing);
+    begin(point.id, point.offset, anchor, point.trailing, eventElement(event));
     drag = {id: point.id, anchor, x: event.clientX, y: event.clientY};
     formula.setPointerCapture(event.pointerId);
   });
@@ -1384,7 +1443,7 @@ export function createMathEditor(options:MathEditorOptions):MathEditor {
     disposed=true;editing=false;composing=false;inputEdit=null;revision++;
     events.abort();resizeObserver.disconnect();window.clearTimeout(startupTimer);
     colorControl?.dispose();
-    highlights.remove();caret.remove();for(const element of decorated)element.classList.remove('math-active-region','math-selected');decorated=[];
+    decorateEditing();caret.remove();
     if(frame!==undefined)window.cancelAnimationFrame(frame);
     if(activeStage){try{MathJax.typesetClear([activeStage]);}catch{/* A failed renderer cannot prevent component disposal. */}finally{activeStage.remove();activeStage=undefined;}}
     closeSourceSession();defaultSource?.dialog.remove();defaultSource?.button.remove();variantMenu.remove();commandMenu.remove();fontHint.remove();

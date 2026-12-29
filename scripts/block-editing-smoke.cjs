@@ -258,8 +258,14 @@ async function checkEditing(page) {
   const digit = math.locator('[data-mml-node=msub] text:not(.math-placeholder *)');
   assert.ok(await slot.isVisible());
   assert.ok(await digit.isHidden());
+  await slot.click();
+  const emptySubscript = await save();
   const {vectorScene} = await page.evaluate(()=>window.vulgarEditor.exportVectorBlock());
-  assert.doesNotMatch(vectorScene.items.find(item=>item.kind==='svg').svg,/>0<\/text>/);
+  const drawing = vectorScene.items.find(item=>item.kind==='svg').svg;
+  assert.doesNotMatch(drawing,/>0<\/text>|<use\b[^>]*data-c="30"|data-bgcolor|math-placeholder/);
+  const html = await page.evaluate(async ()=>(await window.vulgarEditor.exportBlock()).html);
+  assert.doesNotMatch(html,/math-placeholder|data-math-highlight|data-bgcolor/);
+  await load(emptySubscript);
   await slot.click();
   await press('Control+a');
   assert.equal(await page.evaluate(()=>document.activeElement?.id),'mathInput');
@@ -272,6 +278,18 @@ async function checkEditing(page) {
   await settle();
   assert.ok(await slot.isVisible());
   assert.ok(await digit.isHidden());
+
+  // At 50% the centre of a small exponent lies in the formula's edge
+  // click zone. Typing must fill the exponent, not append a baseline 2.
+  await load({latex:'x^{}',fontSize:10,mathFont:'mathjax-dinish'});
+  const zoom = page.locator('#documentZoomDock select');
+  await zoom.selectOption('50');
+  await slot.click();
+  await page.keyboard.insertText('2');
+  await settle();
+  assert.equal(await slot.count(),0);
+  assert.equal(await math.locator('[data-mml-node=msup] use[data-c="32"]').count(),1);
+  await zoom.selectOption('100');
 }
 
 async function main() {

@@ -1,7 +1,13 @@
 'use client';
 import {useLayoutEffect,useRef,useSyncExternalStore,type ReactNode} from 'react';
-import {getEditorZoom,subscribeEditorZoom} from '@/editor-zoom';
+import {EDITOR_ZOOM_LEVELS,getEditorZoom,subscribeEditorZoom} from '@/editor-zoom';
 import {installPaperScale} from '@/paper-scale';
+
+// Changing an inherited variable on the paper invalidates every paragraph
+// and SVG path. Match the existing zoom attribute only on editing controls.
+const mathZoomRules=EDITOR_ZOOM_LEVELS.map(percent=>
+  `.document-view-scale [data-editor-zoom="${percent}"] :is(.math-placeholder,.math-caret,[data-math-highlight]){--editor-scale:${percent/100}}`
+).join('\n');
 
 // Keep the complete text column and all SVG viewports in layout. A native
 // selection can otherwise force the browser to lay out every offscreen
@@ -141,5 +147,6 @@ export function DocumentZoomSurface({children}:{children:ReactNode}){
       transform:`scale(calc(${scale} / var(--vn-paper-unit,1)))`,
       minHeight:`calc((100dvh - 36px - 2 * ${inset}) / ${scale})`,
     }}>{body}</div>
+    <style>{mathZoomRules}</style>
   </div>;
 }

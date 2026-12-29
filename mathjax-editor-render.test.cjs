@@ -34,7 +34,7 @@ test('the actual editor region renderer preserves MathJax alignment and argument
         const before=source;source=source.replace(/  \/\/ A numbered-cases body[\s\S]*?(?=  const descriptive=)/,'');assert.notEqual(source,before,'Reproduce the previous grouped cases-body rendering in memory');
       }
       return {contents:source.replace('return {initialModel,hooks,connect,openSource,render,renderedLayout,setEquationNumberOffset,notifyLoadFailure,dispose};',`
-const inspect={regionTex,
+const inspect={regionTex,placeholderTex,
 async prepareRegionTex(editor:EditorModel){model=editor;await validateChemistry();},
 async renderFormulaDocument(editors:EditorModel[],active=-1,capture=false){
   const previous={flow,model,formula,editing};
@@ -66,11 +66,16 @@ return {initialModel,hooks,connect,openSource,render,renderedLayout,setEquationN
     assert.equal(api.formulaEntries.find(entry=>entry.kind==='multline')?.defaultType,'formula-multline','Long equations remain available through the whole-formula entry');
     assert.ok(visible.some(entry=>entry.type==='aligned')&&visible.some(entry=>entry.type==='gathered'),'Ordinary unnumbered inner alignment structures remain components');
     for(const entry of visible){
-      const sample=entry.atom?entry.tex:entry.render(entry.previewArgs||entry.labels.map(()=>String.raw`\class{math-placeholder}{\phantom{0}}`));
+      const sample=entry.atom?entry.tex:entry.render(entry.previewArgs||entry.labels.map(()=>api.placeholderTex));
       runtime.texReset(0);
       const output=await runtime.tex2mmlPromise('\\displaystyle '+sample,{display:false});
       assert.doesNotMatch(output,/<merror\b/,'The visible component or variant must render: '+entry.type+'\n'+sample+'\n'+output);
       assert.doesNotMatch(output,/<mlabeledtr\b|id="mjx-eqn:/,'A component or its variant cannot create a formula number: '+entry.type+'\n'+sample);
+      if(sample.includes(api.placeholderTex)){
+        const preview=await runtime.tex2svgPromise(sample,{display:false});
+        assert.equal(preview.querySelector('[data-mml-node="merror"]'),null,entry.type);
+        assert.ok(preview.querySelector('.math-placeholder > rect'),entry.type+' has no slot frame');
+      }
     }
   });
   const samples=[

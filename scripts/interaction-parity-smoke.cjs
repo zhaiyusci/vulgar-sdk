@@ -14,6 +14,111 @@ const display = {
 };
 const long = prefix => Array.from({length: 70}, (_, i) => paragraph(prefix + ' line with spaces ' + i));
 
+// DOM bounds alone pass when a transparent slot has no frame, or an
+// absolutely positioned selection completely covers the formula.
+async function mathPaint(page, target) {
+  const png = await target.screenshot({scale: 'css'});
+  return page.evaluate(async base64 => {
+    const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+    const image = await createImageBitmap(new Blob([bytes], {type: 'image/png'}));
+    const ctx = new OffscreenCanvas(image.width, image.height).getContext('2d');
+    ctx.drawImage(image, 0, 0);
+    const {data} = ctx.getImageData(0, 0, image.width, image.height);
+    image.close();
+    let ink = 0, frame = 0, tint = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      if (Math.max(r, g, b) < 110) ink++;
+      if (g < 215 && b > r) frame++;
+      if (r > 160 && b - r > 25) tint++;
+    }
+    return {ink, frame, tint};
+  }, png.toString('base64'));
+}
+
+async function checkMathPaint(page, kind) {
+  const tex = 'x+\\frac{a}{b}+\\sqrt{y}+z_1';
+  const value = [{type: 'p', children: [
+    {text: ''}, {type: 'inline_equation', texExpression: tex, children: [{text: ''}]}, {text: ''},
+  ]}];
+  const mathFont = 'mathjax-dinish';
+  if (kind === 'block') {
+    await load(page, value, {mathFont, fontSize: 24, lineSpacing: 1.2, paddingPt: 0});
+  } else {
+    await page.evaluate(async ({kind, tex, value, mathFont}) => {
+      const editor = window.vulgarEditor;
+      if (kind === 'formula') editor.latex(tex, {display: false, mathFont});
+      else editor.load(JSON.stringify({version: 1, value, typography: {mathFont, bodyPt: 18, bodyFont: 'Arial', mathPt: null}}));
+      await editor.settle();
+    }, {kind, tex, value, mathFont});
+  }
+  const math = page.locator('#textFlow .inline-formula').first();
+  const before = await mathPaint(page, math);
+  await math.locator('.math-item').first().click();
+  await page.keyboard.press('Control+a');
+  await math.locator('[data-math-highlight="selection"]').waitFor();
+  const after = await mathPaint(page, math);
+  assert.ok(before.ink > 10 && after.ink >= before.ink * .9, kind + ' selection obscured the math');
+  assert.ok(after.tint > before.tint + 10, kind + ' selection has no visible background');
+  if (kind === 'document') {
+    const theme = await page.evaluate(() => document.documentElement.dataset.colorScheme);
+    await page.evaluate(() => { document.documentElement.dataset.colorScheme = 'dark'; });
+    const dark = await mathPaint(page, math);
+    assert.ok(dark.tint > before.tint + 10, 'A dark menu theme made the paper selection dark');
+    await page.evaluate(old => { document.documentElement.dataset.colorScheme = old; }, theme);
+  }
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+ArrowRight');
+  const band = await math.locator('[data-math-highlight="selection"]').boundingBox();
+  const caret = await math.locator('.math-caret').boundingBox();
+  assert.ok(Math.abs(band.x + band.width - caret.x) < 1, 'Caret jumped across the space before +');
+  await page.locator('[data-category="上下标"]').click();
+  // The power template consists entirely of two empty slots.
+  const power = page.locator('[data-insert="power"] .structure-preview svg').first();
+  await power.waitFor();
+  assert.equal(await power.locator('.math-placeholder').count(), 2);
+  assert.ok((await mathPaint(page, power)).frame > 5, kind + ' power template is blank');
+}
+
+async function checkDerivativeSlots(page) {
+  await load(page, [{type: 'p', children: [
+    {text: ''}, {...display.children[1], display: false, texExpression: 'f='}, {text: ''},
+  ]}], {fontSize: 24, mathFont: 'mathjax-dinish'});
+  const math = page.locator('#plateMount .inline-formula');
+  await math.locator('.math-item').first().click();
+  await page.keyboard.press('End');
+  await page.locator('[data-category="物理记号"]').click();
+  await page.locator('[data-insert="physics-fdv"]').click({button: 'right'});
+  const option = page.locator('[data-variant="physics-fdvOrderFlat"]');
+  await option.locator('mjx-container').waitFor();
+  assert.equal(await option.locator('[data-mml-node=merror]').count(), 0);
+  assert.equal(await option.locator('.math-placeholder').count(), 4);
+  await option.click();
+  const type = async text => {
+    await page.keyboard.insertText(text);
+    await page.evaluate(() => window.vulgarEditor.settle());
+  };
+  await math.locator('.math-placeholder.math-active-region').waitFor();
+  await type('F');
+  await page.keyboard.press('Tab');
+  await type('x');
+  // The same order is rendered twice. Clicking the right-hand copy
+  // should keep the caret there while updating both copies.
+  const slots = math.locator('.math-placeholder');
+  assert.equal(await slots.count(), 2);
+  await slots.last().click();
+  const right = await slots.last().boundingBox();
+  const caret = math.locator('.math-caret');
+  assert.ok(Math.abs((await caret.boundingBox()).x - right.x) < 1);
+  await type('2');
+  assert.equal(await slots.count(), 0);
+  assert.ok((await caret.boundingBox()).x > right.x);
+  await page.keyboard.press('Shift+ArrowLeft');
+  assert.equal(await math.locator('[data-math-highlight="selection"]').count(), 2);
+  await type('3');
+  assert.equal(await math.locator('use[data-c="33"]').count(), 2);
+}
+
 async function load(page, value, style = {}) {
   await page.evaluate(async input => {
     window.vulgarEditor.loadBlock(input);
@@ -465,16 +570,21 @@ async function main() {
     await checkReuse(page);
     console.log('Passed block replacement focus, selection, scroll, dialog and history checks.');
     await checkParagraphEndClick(page, true);
+    await checkMathPaint(page, 'block');
+    await checkDerivativeSlots(page);
     const presets = await blockPresets(page);
     await page.evaluate(() => window.vulgarEditor.dispose());
     await page.goto(origin + '/assets/document.html?locale=en');
     await page.waitForFunction(() => window.vulgarEditor?.version === 1);
     await checkParagraphEndClick(page, false);
     await checkDocumentZoom(page);
+    await checkMathPaint(page, 'document');
     console.log('Passed paragraph-end clicks after inline math in blocks and documents.');
     await checkDocumentColor(page, presets);
     await page.goto(origin + '/assets/formula.html?locale=en');
     await page.waitForFunction(() => window.vulgarEditor?.version === 1);
+    await checkMathPaint(page, 'formula');
+    console.log('Passed visible slot and selection ink checks in all three editors.');
     await checkFormulaPresets(page, presets);
     console.log('Passed shared xcolor palette with shades, tints and grays, mixed document colors and undo checks.');
     assert.deepEqual(errors, []);

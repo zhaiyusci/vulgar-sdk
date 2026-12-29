@@ -15,10 +15,8 @@ textarea{width:100%;box-sizing:border-box;padding:10px;font-family:monospace}
 .document-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px}.document-actions label{font-size:13px;color:#475569}.document-actions select{font:inherit;padding:4px;border:1px solid #cbd5e1;border-radius:5px;background:white}
 .document-heading{display:flex;align-items:center;justify-content:space-between;margin:18px 0 8px}.document-heading h3{font-size:17px;margin:0}
 .document-heading button{font-size:13px;padding:5px 10px;border:1px solid #cbd5e1;border-radius:5px;background:#fff}
-.math-region,.math-item{cursor:text}.math-selected{background:rgba(36,110,194,.2)}
+.math-region,.math-item{cursor:text}
 .math-code,.command-menu code,.formula-source-dialog textarea{color:#246ec2}
-/* Mark only the sequence containing the caret, without changing math layout. */
-.math-active-region{background:rgba(36,110,194,.065);box-shadow:0 2px 0 rgba(36,110,194,.45);border-radius:2px}
 .font-warning{position:relative}
 .font-warning::after{content:"";position:absolute;left:0;right:0;bottom:-.13em;height:3px;pointer-events:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='3'%3E%3Cpath d='M0 2Q1.5 0 3 2T6 2' fill='none' stroke='%23c83535' stroke-width='1'/%3E%3C/svg%3E") repeat-x left bottom}
 :is(#fontHint,.math-font-hint){font-size:13px;color:#a52d2d;min-height:1.4em;margin:4px 0}:is(#fontHint,.math-font-hint):empty{display:none}
@@ -92,9 +90,6 @@ body>details{margin:22px 0;font-size:14px;line-height:1.6}summary{cursor:pointer
 .chemical-card code{font:11px ui-monospace,monospace;color:#64748b}
 .chemical-hint{flex-basis:100%;margin:3px 4px;font-size:12px;color:#64748b}
 @media(pointer:coarse){.structure-card.compact-card{width:36px;height:36px}.alphabet-label{line-height:36px}}
-.math-placeholder{outline:1px dashed #9aa9bb;outline-offset:1px;border-radius:1px;min-height:.65em;min-width:.4em}
-.math-active-region .math-placeholder{outline-color:#5686bc}
-.structure-preview .math-placeholder,.variant-preview .math-placeholder{outline-offset:0}
 body{max-width:1680px;margin:24px auto;padding:0 20px}
 .editor-workspace{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;align-items:start;margin-top:18px}
 #preview{grid-column:1;grid-row:1;min-width:0}

@@ -3,7 +3,10 @@ import {catalog,structureTex,texChar,type EditorModel,type MathNode,type Region}
 import {textNormal} from './letter-variants';
 import {dinishScript,joinsDinishBase} from './dinish-tex-input';
 
-export const placeholderTex='\\class{math-placeholder}{0}';
+// Keep the ordinary zero atom: a bare \rule is a space and can be
+// discarded as a script base (e.g. \fdv*). Its transparent background
+// supplies a native SVG rectangle at the font's advance and script size.
+export const placeholderTex='\\class{math-placeholder}{\\mmlToken{mn}[mathbackground="transparent"]{0}}';
 export const isChemical=(node:MathNode)=>node.type==='chem-ce'||node.type==='chem-pu';
 
 interface InputOptions {
@@ -137,8 +140,6 @@ export function structuredTex(model:EditorModel,options:InputOptions,root=model.
       const structureMarker=typeof item==='string' || item.atom?'':` structure-node structure-${item.id}`;
       tex += `\\class{math-item ${marker}${structureMarker}}{${content}}`;
     });
-    // Inside a text command, \phantom measures the digit in the text font
-    // without painting it in either the editor or the exported SVG.
     if (!region.items.length) tex += placeholderTex;
     // The editable region wrapper separates a leading relation from the
     // ordinary atom that AMS inserts at the start of a right-hand cell.
